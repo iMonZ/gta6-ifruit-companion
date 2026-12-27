@@ -10,6 +10,13 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
+import java.security.cert.CertificateException;
+import java.security.cert.X509Certificate;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.X509TrustManager;
 
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocket;
@@ -22,8 +29,51 @@ final class HttpWire {
 
     private HttpWire() {}
 
+    // A pending QR applies only to its redemption thread. A cancelled or failed
+    // proposal must never replace the current pairing, even for the same IP.
+    private static final class Pin {
+        final String origin, digest;
+        Pin(String origin, String digest) { this.origin = origin; this.digest = digest; }
+    }
+    private static final ThreadLocal<Pin> proposal = new ThreadLocal<>();
+    private static volatile Pin saved = new Pin("", "");
+
+    static void paired(String origin, String digest) { saved = new Pin(origin, digest); }
+    static void beginPair(String origin, String digest) { proposal.set(new Pin(origin, digest)); }
+    static void endPair() { proposal.remove(); }
+
+    private static SSLSocketFactory pinned(String host, String digest) throws IOException {
+        try {
+            SSLContext ctx = SSLContext.getInstance("TLS");
+            ctx.init(null, new TrustManager[]{new X509TrustManager() {
+                public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
+                public void checkClientTrusted(X509Certificate[] c, String type) throws CertificateException {
+                    throw new CertificateException("Unexpected client certificate");
+                }
+                public void checkServerTrusted(X509Certificate[] chain, String type) throws CertificateException {
+                    if (chain == null || chain.length == 0) throw new CertificateException("Missing certificate");
+                    X509Certificate leaf = chain[0];
+                    leaf.checkValidity();
+                    try {
+                        byte[] bytes = MessageDigest.getInstance("SHA-256").digest(leaf.getEncoded());
+                        StringBuilder hex = new StringBuilder();
+                        for (byte b : bytes) hex.append(String.format(Locale.ROOT, "%02x", b & 255));
+                        if (!digest.equals(hex.toString())) throw new CertificateException("New pairing required");
+                    } catch (java.security.NoSuchAlgorithmException e) { throw new CertificateException(e); }
+                    // Custom trust managers on Android can skip normal hostname checks.
+                    if (leaf.getSubjectAlternativeNames() != null)
+                        for (java.util.List<?> san : leaf.getSubjectAlternativeNames())
+                            if (Integer.valueOf(7).equals(san.get(0)) && host.equals(san.get(1))) return;
+                    throw new CertificateException("Unexpected relay address");
+                }
+            }}, null);
+            return ctx.getSocketFactory();
+        } catch (GeneralSecurityException e) { throw new IOException("TLS setup failed", e); }
+    }
+
     static final class Endpoint {
-        final String key, authority, path;
+        final String key, authority, path, poolKey;
+        private final String digest;
         private final String host;
         private final boolean tls;
         private final int port;
@@ -47,6 +97,10 @@ final class HttpWire {
             port = uri.getPort() == -1 ? (tls ? 443 : 80) : uri.getPort();
             authority = uri.getRawAuthority();
             key = uri.getScheme() + "://" + authority;
+            Pin pin = proposal.get();
+            if (pin == null) pin = saved;
+            digest = tls && key.equals(pin.origin) ? pin.digest : "";
+            poolKey = key + "#" + digest;
             path = (uri.getRawPath().isEmpty() ? "/" : uri.getRawPath())
                     + (uri.getRawQuery() == null ? "" : "?" + uri.getRawQuery());
         }
@@ -57,7 +111,8 @@ final class HttpWire {
             raw.setSoTimeout(3500);
             raw.connect(new InetSocketAddress(host, port), 3000);
             if (!tls) return raw;
-            SSLSocketFactory factory = (SSLSocketFactory) SSLSocketFactory.getDefault();
+            SSLSocketFactory factory = digest.isEmpty() ? (SSLSocketFactory) SSLSocketFactory.getDefault()
+                    : pinned(host, digest);
             SSLSocket socket = (SSLSocket) factory.createSocket(raw, host, port, true);
             socket.setSoTimeout(3500);
             SSLParameters parameters = socket.getSSLParameters();

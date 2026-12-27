@@ -1,0 +1,128 @@
+<!doctype html>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob:">
+<style>
+body{background:#122342;color:white;font-family:monospace}
+canvas,video{width:45%;height:auto}
+pre{white-space:pre-wrap}
+</style>
+<h2>iFruit Grid · local WebRTC</h2>
+<canvas id="source" width="512" height="1024"></canvas>
+<video id="sink" autoplay muted playsinline></video>
+<pre id="result"></pre>
+<script>
+const report = s => {
+    document.querySelector('#result').textContent += s + '\n';
+    console.log('GRID: ' + s);
+};
+const source = document.querySelector('#source'), sink = document.querySelector('#sink');
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+const c = source.getContext('2d', {alpha:false});
+function draw() {
+    const t = Math.floor(performance.now());
+    c.fillStyle = '#122342';
+    c.fillRect(0, 0, 512, 1024);
+    c.fillStyle = 'white';
+    c.font = '32px monospace';
+    c.fillText('Local test ' + t + ' ms', 18, 112);
+    for (let i=0; i<16; ++i) {
+        c.fillStyle = (t >> i) & 1 ? 'white' : 'black';
+        c.fillRect(i*32, 196, 32, 68);
+    }
+    for (let r=0; r<9; ++r) for (let i=0; i<8; ++i) {
+        c.fillStyle = (r+i)&1 ? '#337aa1' : '#204d7f';
+        c.fillRect(16+i*60, 300+r*60, 58, 58);
+    }
+    c.fillStyle = '#88f4c6';
+    c.fillRect(16+(t%1600)*.3, 300, 12, 540);
+    c.fillStyle = '#fd5682';
+    c.beginPath();
+    c.arc(256+185*Math.sin(t*.006), 570+218*Math.cos(t*.005), 45, 0, 2*Math.PI);
+    c.fill();
+}
+async function trial() {
+    if (!window.isSecureContext) return report('Local secure context unavailable');
+    report('Secure local page. Waiting for host candidates.');
+    const a = new RTCPeerConnection({iceServers:[]}), b = new RTCPeerConnection({iceServers:[]});
+    const stream = source.captureStream(30);
+    const track = stream.getVideoTracks()[0];
+    const ages = [];
+    const tmp = document.createElement('canvas');
+    tmp.width = 16;
+    tmp.height = 1;
+    const extract = tmp.getContext('2d', {willReadFrequently:true});
+    let run = true, offers = 0, connected = false;
+    function read() {
+        if (!run) return;
+        extract.drawImage(sink, 0, sink.videoHeight*230/1024, sink.videoWidth, 1, 0, 0, 16, 1);
+        let t = 0;
+        const rgb = extract.getImageData(0, 0, 16, 1).data;
+        for (let i=0; i<16; ++i) t |= (rgb[i*4] > 127 ? 1 : 0) << i;
+        const age = (Math.floor(performance.now()) - t) & 65535;
+        if (connected && age < 2000) ages.push(age);
+        sink.requestVideoFrameCallback(read);
+    }
+    const timer = setInterval(draw, 1000 / 30);
+    try {
+        const pending = [];
+        for (const [here, peer] of [[a,b],[b,a]]) {
+            here.onicecandidate = async event => {
+                if (event.candidate && event.candidate.type === 'host') {
+                    ++offers;
+                    if (!peer.remoteDescription) {
+                        pending.push([peer, event.candidate]);
+                        return;
+                    }
+                    try { await peer.addIceCandidate(event.candidate); } catch(e) { report(e.name); }
+                }
+            };
+        }
+        b.ontrack = event => {
+            sink.srcObject = new MediaStream([event.track]);
+            if (sink.requestVideoFrameCallback) sink.requestVideoFrameCallback(read);
+        };
+        a.addTrack(track, stream);
+        // Exchange the original descriptions without embedded candidates.
+        // Add only host candidates produced inside this document.
+        const offer = await a.createOffer();
+        await a.setLocalDescription(offer);
+        await b.setRemoteDescription(offer);
+        const answer = await b.createAnswer();
+        await b.setLocalDescription(answer);
+        await a.setRemoteDescription(answer);
+        for (const [peer, candidate] of pending) await peer.addIceCandidate(candidate);
+        for (let i=0; i<80 && a.connectionState !== 'connected'; ++i) await pause(125);
+        if (a.connectionState !== 'connected') {
+            report('Loopback unavailable ('+a.connectionState+', '+offers+' local candidates, gathering '+
+                a.iceGatheringState+'/'+b.iceGatheringState+')');
+            return;
+        }
+        connected = true;
+        report('Connected ('+offers+' local candidates). Measuring 10 seconds.');
+        const start = performance.now();
+        await pause(10000);
+        const seconds = (performance.now() - start) / 1000;
+        const send = await a.getStats(), recv = await b.getStats();
+        for (const obj of send.values()) if (obj.type === 'outbound-rtp') {
+            const codec = send.get(obj.codecId);
+            report((codec?.mimeType || 'Video')+' '+(obj.framesEncoded/seconds).toFixed(1)+' fps, '+
+                (obj.bytesSent * .008 / seconds).toFixed(0)+' kbps, encode average '+
+                (obj.totalEncodeTime * 1000 / obj.framesEncoded).toFixed(1)+' ms');
+        }
+        for (const obj of recv.values()) if (obj.type === 'inbound-rtp')
+            report('Decoded '+obj.framesDecoded+', '+(obj.totalDecodeTime * 1000 / obj.framesDecoded).toFixed(1)+' ms average');
+        ages.sort((x,y)=>x-y);
+        if (ages.length) report('Canvas to video ('+ages.length+' samples) p50/p95 '+
+            ages[Math.floor(ages.length*.5)]+' / '+ages[Math.floor(ages.length*.95)]+' ms');
+    } finally {
+        run = false;
+        clearInterval(timer);
+        a.close();
+        b.close();
+        track.stop();
+    }
+}
+draw();
+trial().catch(error=>report('Local trial failed: '+error.name));
+</script>

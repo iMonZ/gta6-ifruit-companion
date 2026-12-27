@@ -1,0 +1,59 @@
+package com.gta6.ifruit;
+
+import java.nio.ByteBuffer;
+import java.util.zip.CRC32;
+
+/** Scale once in the virtual display. The output texture always has the game's dimensions. */
+final class ShareFrames {
+    static final int WIDTH = 512, HEIGHT = 1024;
+    final int width, height;
+    private final CRC32 crc = new CRC32();
+    private long previous = -1, motion, sent = -1;
+
+    ShareFrames(int sourceWidth, int sourceHeight) {
+        if (sourceWidth <= 0 || sourceHeight <= 0) throw new IllegalArgumentException("Empty display");
+        double scale = Math.min((double) WIDTH / sourceWidth, (double) HEIGHT / sourceHeight);
+        width = Math.max(2, (int)(sourceWidth * scale) & ~1);
+        height = Math.max(2, (int)(sourceHeight * scale) & ~1);
+    }
+
+    int left() { return (WIDTH - width) / 2; }
+    int top() { return (HEIGHT - height) / 2; }
+
+    // Some devices omit the padding after the last row. Never include padding in the pixels.
+    static void pack(ByteBuffer source, int stride, int width, int height, ByteBuffer packed) {
+        int row = width * 4;
+        if (stride < row || source.remaining() < (long)(height - 1) * stride + row)
+            throw new IllegalArgumentException("Incomplete RGBA plane");
+        ByteBuffer pixels = source.duplicate();
+        packed.clear();
+        if (stride == row) {
+            packed.put(pixels.limit(pixels.position() + row * height));
+        } else {
+            for (int y = 0; y < height; ++y) {
+                int start = source.position() + y * stride;
+                packed.put(pixels.limit(start + row).position(start));
+            }
+        }
+        packed.flip();
+    }
+
+    boolean changed(ByteBuffer pixels, long now) {
+        crc.reset();
+        crc.update(pixels);
+        pixels.rewind();
+        long current = crc.getValue();
+        if (current == previous) return false;
+        previous = current;
+        motion = now;
+        return true;
+    }
+
+    int period(long now) {
+        if (previous < 0 || now - motion < 350) return 33;
+        return now - motion < 2000 ? 80 : 160;
+    }
+
+    boolean heartbeat(long now) { return sent < 0 || now - sent >= 650; }
+    void sent(long now) { sent = now; }
+}

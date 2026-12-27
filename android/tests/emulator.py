@@ -131,7 +131,12 @@ class Fixture(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header('Content-Length', str(len(data)))
         self.end_headers()
-        self.wfile.write(data)
+        try:
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            # A pause can deliberately cancel an in-flight status poll.
+            if url.path != '/api/status':
+                raise
 
     do_POST = do_GET
 

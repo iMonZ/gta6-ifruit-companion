@@ -1,0 +1,108 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"image"
+	"image/jpeg"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+)
+
+func TestAndroidFrameBounds(t *testing.T) {
+	for _, w := range []int{1, 510, 512, 513} {
+		var b bytes.Buffer
+		jpeg.Encode(&b, image.NewRGBA(image.Rect(0, 0, w, 1024)), nil)
+		p, err := androidPixels(b.Bytes())
+		if (err == nil) != (w == 512) || err == nil && len(p) != 512*1024*4 {
+			t.Fatal(w)
+		}
+	}
+	if _, err := androidPixels([]byte("bad")); err == nil {
+		t.Fatal("bad jpeg accepted")
+	}
+}
+func TestAndroidPairAndRoute(t *testing.T) {
+	s := &relay{creds: credentials{"game-credential", "pin"}, public: "127.0.0.1:1234"}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer game-credential:pin" {
+			t.Error("upstream authorization")
+		}
+		if r.URL.Path == "/internal/android" {
+			w.Write([]byte("0"))
+			return
+		}
+		if r.URL.Path == "/internal/android/paired" {
+			if r.Header.Get("X-iFruit-Share") != "42" {
+				w.WriteHeader(409)
+				return
+			}
+			w.WriteHeader(204)
+			return
+		}
+		if r.URL.Path != "/internal/android/start" {
+			t.Error(r.URL.Path)
+		}
+		w.WriteHeader(204)
+	}))
+	defer server.Close()
+	s.connect("tcp4", server.Listener.Addr().String())
+	cfg, err := ensureSelfSignedTLS(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := newAndroid(s, "127.0.0.1:9768", cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	link, err := a.issue("0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := url.Parse(link)
+	if err != nil || u.Query().Get("host") != "https://127.0.0.1:9768" || len(u.Query().Get("cert")) != 64 {
+		t.Fatal("pin missing")
+	}
+	request := func(path, auth string, secure bool) int {
+		r := httptest.NewRequest("POST", path, nil)
+		r.Host = "127.0.0.1:9768"
+		r.TLS = &tls.ConnectionState{}
+		if !secure {
+			r.TLS = nil
+		}
+		r.Header.Set("Authorization", auth)
+		r.Header.Set("X-iFruit-Share", strings.Repeat("1", 32))
+		w := httptest.NewRecorder()
+		a.ServeHTTP(w, r)
+		return w.Code
+	}
+	code := "Pair " + u.Query().Get("code")
+	if request("/pair", code, false) != 403 || request("/pair", code, true) != 200 || request("/pair", code, true) != 403 {
+		t.Fatal("pair must be encrypted and single use")
+	}
+	if request("/api/share/start", "Bearer game-credential:pin", true) != 403 || request("/api/share/start", a.bearer(), true) != 204 {
+		t.Fatal("bearer separation")
+	}
+	if request("/internal/android/start", a.bearer(), true) != 404 {
+		t.Fatal("exposed private route")
+	}
+	if _, err = a.issue("41"); err != nil {
+		t.Fatal(err)
+	}
+	if a.redeem(context.Background(), "Pair "+a.ticket.code) {
+		t.Fatal("expired QR accepted")
+	}
+	if _, err = a.issue("42"); err != nil {
+		t.Fatal(err)
+	}
+	if !a.redeem(context.Background(), "Pair "+a.ticket.code) {
+		t.Fatal("live tile QR refused")
+	}
+	if request("/api/share/frame", a.bearer(), false) != 403 {
+		t.Fatal("cleartext frame accepted")
+	}
+}

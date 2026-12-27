@@ -1,0 +1,276 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Host-side lifecycle tests using the pinned public VISE ABI. No game required.
+#include "../android_tile.hpp"
+#include <cassert>
+#include <cstring>
+
+namespace {
+constexpr unsigned app = 42;
+constexpr int home = 7, screen = 8;
+struct {
+    unsigned opens, closes, setup, uploads, draws, releases, freed, restores;
+    uint32_t overlay;
+    bool launch, call, original_slot, fail_upload, fail_restore, busy, missing, unsupported;
+    bool unavailable, fail_free;
+    uint64_t revision = 1;
+    int current = home, drawing;
+} sim;
+
+vise_status_t native(void *, uint64_t hash, vise_native_ctx_v1 *ctx) {
+    using namespace vise::natives;
+    auto &value = ctx->returns[0];
+    ctx->return_count = 4;
+    switch (hash) {
+    case PLAYER::PLAYER_PED_ID: value = 1; break;
+    case ENTITY::_GET_ENTITY_ATTACHED_TO_PED_RIGHT_HAND: value = !sim.missing ? 2 : 0; break;
+    case ENTITY::_GET_ENTITY_ATTACHED_TO_PED_LEFT_HAND: value = 0; break;
+    case ENTITY::GET_ENTITY_MODEL:
+    case MOBILE::_GET_MOBILE_PHONE_MODEL_FOR_PED: value = 123; break;
+    case ENTITY::DOES_ENTITY_EXIST: value = !sim.missing; break;
+    case HUD::GET_DEFAULT_SCRIPT_RENDERTARGET_RENDER_ID: value = 0; break;
+    case HUD::_GET_ENTITY_RENDER_TARGET_ID:
+        assert(ctx->arg_count == 3 && ctx->args[0] == 2 && ctx->args[2] == 0);
+        value = sim.original_slot ? home : sim.current;
+        break;
+    case GRAPHICS::_ALLOCATE_RENDER_TARGET:
+        assert(ctx->args[0] == 640 && ctx->args[1] == 1120);
+        value = screen;
+        break;
+    case GRAPHICS::_UPDATE_RENDER_TARGET_ON_ENTITY:
+        assert(ctx->arg_count == 4 && ctx->args[0] == 2 && ctx->args[2] == 0);
+        if (sim.fail_restore && ctx->args[3] == home) return VISE_ERR_UNAVAILABLE;
+        sim.current = static_cast<int>(ctx->args[3]);
+        if (sim.current == home) ++sim.restores;
+        value = 1;
+        break;
+    case HUD::SET_TEXT_RENDER_ID:
+        sim.drawing = static_cast<int>(ctx->args[0]);
+        break;
+    case GRAPHICS::_DRAW_SCRIPT_SPRITE_WITH_UV:
+        assert(sim.drawing == screen && ctx->arg_count == 15 && ctx->args[0] && ctx->args[1]);
+        ++sim.draws;
+        break;
+    case GRAPHICS::_DEALLOCATE_RENDER_TARGET:
+        assert(ctx->args[0] == screen && (sim.current != screen || sim.missing));
+        if (sim.fail_free) return VISE_ERR_UNAVAILABLE;
+        ++sim.freed;
+        break;
+    case PAD::IS_CONTROL_PRESSED: value = 0; break;
+    case PAD::DISABLE_CONTROL_ACTION: break;
+    default: assert(false);
+    }
+    return VISE_OK;
+}
+
+int get_ui(void *out, uint32_t size) {
+    auto &ui = *static_cast<vise_gameui_api_v1 *>(out);
+    assert(size == sizeof ui);
+    ui.size = sim.unsupported ? offsetof(vise_gameui_api_v1, phone_overlay_set) : size;
+    ui.version = VISE_GAMEUI_API_VERSION;
+    ui.available = 1;
+    ui.phone_app_add = [](void *, const char *, const char *label, uint64_t key, uint32_t *id) {
+        assert(std::strcmp(label, "Android") == 0 && key != 0);
+        *id = app;
+        return VISE_ERR_UNAVAILABLE; // registered, waiting for the next home grid
+    };
+    ui.phone_app_poll = [](void *, uint32_t id, uint32_t *opened) {
+        assert(id == app);
+        *opened = sim.launch ? app : 0;
+        sim.launch = false;
+        return VISE_OK;
+    };
+    ui.picture_rgba = [](void *, const char *name, uint32_t w, uint32_t h, const uint8_t *p,
+                         size_t len, uint64_t *key) {
+        assert(p && len == w * h * 4);
+        if (w != 128) {
+            assert(w == 512 && h == 1024);
+            if (sim.fail_upload) return VISE_ERR_UNAVAILABLE;
+            ++sim.uploads;
+        }
+        *key = vise::game::joaat32(name);
+        return VISE_OK;
+    };
+    ui.picture_release = [](void *, uint64_t key) {
+        assert(key && key != vise::game::joaat32("ifruit_android_tile"));
+        if (sim.busy) return VISE_ERR_UNAVAILABLE;
+        ++sim.releases;
+        return VISE_OK;
+    };
+    ui.phone_call_state = [](void *, vise_gameui_phone_call_info_t *s) {
+        assert(s->size == sizeof *s);
+        s->screen_registered = sim.call;
+        return VISE_OK;
+    };
+    ui.phone_screen_state = [](void *, vise_gameui_phone_state_v1 *s) {
+        assert(s->size == sizeof *s);
+        if (sim.unavailable) return VISE_ERR_UNAVAILABLE;
+        s->home_active = 1;
+        s->overlay_token = sim.overlay;
+        s->native_overlay_busy = sim.overlay != 0;
+        return VISE_OK;
+    };
+    ui.phone_overlay_set = [](void *, uint32_t id, int32_t claim, const char *) {
+        assert(id == app);
+        if (sim.overlay && sim.overlay != id) {
+            assert(!claim);
+            return VISE_ERR_NOT_FOUND;
+        }
+        sim.overlay = claim ? id : 0;
+        return VISE_OK;
+    };
+    return 1;
+}
+
+struct Fixture {
+    ifruit::AndroidTile tile;
+    vise_host_api_v1 host{};
+    uint64_t now = 0;
+    explicit Fixture(bool unsupported = false) {
+        sim = {};
+        sim.unsupported = unsupported;
+        host.size = sizeof host;
+        host.abi_major = VISE_ABI_MAJOR;
+        host.abi_minor = VISE_ABI_MINOR;
+        host.invoke_native = native;
+        host.query_capability = [](void *, vise_str_view_t, int32_t *out) {
+            *out = 1;
+            return VISE_OK;
+        };
+        assert(!tick() && tile.id == (unsupported ? 0 : app));
+        sim.launch = true;
+    }
+    bool tick(bool select = false, bool cancel = false, bool play = true) {
+        now += 20;
+        const auto active = tile.tick(&host, get_ui, now, play, select, cancel);
+        assert(sim.drawing == 0);
+        return active;
+    }
+    void detached() {
+        for (int i = 0; i < 20 && !sim.freed; ++i) assert(tick());
+        assert(!tick() && sim.current == home && sim.freed == 1 && sim.closes == 1);
+    }
+    void attach() {
+        assert(tick(true) && tick(true) && sim.current == home);
+        assert(tick(true) && sim.current == screen && sim.overlay == app);
+        assert(sim.uploads == 1 && sim.draws == 3 && sim.opens == 1);
+    }
+};
+} // namespace
+
+extern "C" void report(const char *) {}
+extern "C" bool android_icon(uint8_t *, size_t n) { return n == 128 * 128 * 4; }
+extern "C" uint64_t android_open() { ++sim.opens; return 97; }
+extern "C" void android_setup(uint64_t owner) { assert(owner == 97); ++sim.setup; }
+extern "C" void android_close(uint64_t owner) { assert(owner == 97); ++sim.closes; }
+extern "C" uint64_t android_frame(uint64_t owner, uint64_t previous, void *ctx, Upload upload) {
+    assert(owner == 97 && sim.overlay == app);
+    static const uint8_t frame[512 * 1024 * 4]{};
+    if (previous == sim.revision) return previous;
+    return upload(ctx, frame, sizeof frame) ? sim.revision : 0;
+}
+
+int main() {
+    {
+        Fixture f(true);
+        assert(!f.tick() && !sim.opens);
+    }
+    {
+        Fixture f;
+        sim.overlay = 999;
+        assert(!f.tick() && sim.overlay == 999 && !sim.opens);
+    }
+    {
+        Fixture f;
+        f.attach();
+        assert(f.tick(true) && !sim.setup); // launch press is never consent
+        assert(f.tick() && f.tick(true) && f.tick(true) && sim.setup == 1);
+        for (int i = 0; i < 16; ++i) {
+            ++sim.revision;
+            assert(f.tick());
+        }
+        assert(f.tick(false, true) && sim.current == home && !sim.overlay);
+        f.detached();
+        sim.busy = true;
+        for (int i = 0; i < 10; ++i) assert(!f.tick());
+        assert(!sim.releases);
+        sim.busy = false;
+        for (int i = 0; i < 20; ++i) assert(!f.tick());
+        assert(sim.releases == 8 && sim.closes == 1);
+    }
+    {
+        Fixture f;
+        f.attach();
+        sim.fail_upload = true;
+        ++sim.revision;
+        assert(f.tick() && sim.current == home && sim.closes == 1 && sim.draws == 4);
+        f.detached();
+    }
+    {
+        Fixture f;
+        f.attach();
+        sim.overlay = 999;
+        sim.current = 22;
+        assert(f.tick() && sim.closes == 1 && sim.current == 22 && sim.overlay == 999);
+    }
+    {
+        // Another VISE overlay can paint the same handset without changing
+        // the HUD slot. Cover our private surface and defer rebinding.
+        Fixture f;
+        sim.original_slot = true;
+        f.attach();
+        sim.overlay = 999;
+        for (int i = 0; i < 10; ++i) assert(f.tick());
+        assert(sim.overlay == 999 && sim.closes == 1 && sim.draws == 4);
+        assert(!sim.restores && !sim.freed);
+        sim.overlay = 0;
+        f.detached();
+        assert(sim.restores == 1);
+    }
+    {
+        // Failed ownership query and failed release must never rewrite
+        // an unknown binding or close the server owner a second time.
+        Fixture f;
+        f.attach();
+        sim.unavailable = true;
+        assert(f.tick() && !sim.restores && !sim.freed);
+        sim.unavailable = false;
+        sim.fail_free = true;
+        for (int i = 0; i < 10; ++i) assert(f.tick());
+        assert(sim.restores == 1 && !sim.freed && sim.closes == 1);
+        sim.fail_free = false;
+        f.detached();
+        assert(sim.restores == 1);
+    }
+    {
+        Fixture f;
+        f.attach();
+        sim.fail_restore = true;
+        assert(f.tick(false, false, false) && sim.closes == 1 && !sim.freed);
+        assert(f.tick() && !sim.freed && sim.draws == 4);
+        sim.fail_restore = false;
+        f.detached();
+    }
+    {
+        Fixture f;
+        f.attach();
+        sim.call = true;
+        assert(f.tick() && sim.current == home && sim.closes == 1);
+    }
+    {
+        Fixture f;
+        f.attach();
+        sim.missing = true;
+        assert(f.tick() && sim.closes == 1 && sim.freed == 1);
+    }
+    for (bool deferred : {false, true}) {
+        Fixture f;
+        sim.original_slot = true;
+        f.attach();
+        assert(f.tick() && f.tick() && f.tick() && sim.closes == 0);
+        sim.original_slot = !deferred;
+        assert(f.tick() && f.tick(false, true) && !sim.freed);
+        f.detached();
+        assert(sim.restores == 1);
+    }
+    std::puts("Android tile lifecycle tests passed");
+}

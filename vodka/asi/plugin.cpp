@@ -20,6 +20,7 @@ struct State {
 };
 
 extern "C" State companion_tick(bool);
+extern "C" void portrait_activity();
 extern "C" bool companion_start(uintptr_t, size_t);
 extern "C" void companion_stop();
 extern "C" void RelayOpenSetup();
@@ -132,6 +133,7 @@ int32_t VISE_CALL onPauseSelect(void *, vise_handle_t) {
 }
 
 void VISE_CALL onKey(void *, uint32_t vkCode, int32_t down, uint32_t modifiers) {
+    if (down == 1) portrait_activity();
     if (down == 1 && vkCode == 'P' && (modifiers & VISE_KEY_MOD_SHIFT) != 0 &&
         (modifiers & (VISE_KEY_MOD_CTRL | VISE_KEY_MOD_ALT | VISE_KEY_MOD_REPEAT)) == 0) {
         logInfo("iFruit Companion: opening pairing setup from Shift+P");
@@ -452,6 +454,8 @@ void logHostName() {
 }
 
 } // namespace
+
+extern "C" const vise_host_api_v1 *android_host() { return api.load(); }
 
 extern "C" void report(const char *msg) {
     logInfo(msg);

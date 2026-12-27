@@ -2711,6 +2711,17 @@ pub fn add_wheel(notches: i32) {
     }
 }
 
+/// Resume fast screen reads as soon as a gesture arrives. Never wait for
+/// the input thread, and never consume a sample on behalf of the title.
+#[cfg(unix)]
+pub(super) fn capture_input() -> bool {
+    WAS_DOWN.load(Ordering::Acquire)
+        || PRESS_PENDING.load(Ordering::Acquire)
+        || PENDING
+            .try_lock()
+            .map_or(true, |p| p.down || p.wheel != 0 || !p.samples.is_empty())
+}
+
 /// Copy an already inspected widget identity. Never read title memory on
 /// the game tick or use a cached page layer as a selected item.
 #[cfg(unix)]

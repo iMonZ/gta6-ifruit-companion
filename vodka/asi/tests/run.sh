@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Run after build.sh fetches and verifies the pinned VISE SDK.
+set -euo pipefail
+cd "$(dirname "$0")"/../target
+mkdir -p tests
+rustc --edition 2024 --test ../src/pacing.rs -o tests/pacing
+./tests/pacing
+c++ -std=c++20 -Wall -Wextra -Werror -I VISE-*/sdk/include -I VISE-*/core/include \
+   ../tests/android_tile.cpp -o tests/android_tile
+./tests/android_tile

@@ -18,6 +18,11 @@ public class PairingTest {
         String httpsLan = "ifruit://pair?host=https%3A%2F%2F192.168.1.3%3A8768&code=" + ticket;
         pair = Config.parseInput(httpsLan, "", "");
         require(pair.host.equals("https://192.168.1.3:8768") && pair.code.equals(ticket));
+        String fingerprint = ticket + ticket;
+        require(Config.parseInput(httpsLan + "&cert=" + fingerprint, "", "").cert.equals(fingerprint));
+        for (String invalid : new String[]{link + ticket + "&cert=" + fingerprint,
+                httpsLan + "&cert=ab", httpsLan + "&cert=" + fingerprint + "&cert=" + fingerprint})
+            require(Config.parseInput(invalid, "", "").host.isEmpty());
         String tsLink = "ifruit://pair?host=https%3A%2F%2Fgaming-pc.tail123.ts.net%3A8768&code=" + ticket;
         pair = Config.parseInput(tsLink, "", "");
         require(pair.host.equals("https://gaming-pc.tail123.ts.net:8768") && pair.code.equals(ticket));

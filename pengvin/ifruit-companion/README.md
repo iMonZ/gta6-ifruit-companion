@@ -2,11 +2,20 @@
 
 Streams the title’s native `512×1024` in-game iFruit phone screen to the paired Android companion app with low latency, keeps the game in **3rd-person camera** while the companion is active (the character still holds and looks at the phone in hand), and forwards touch/swipe controls back into the game.
 
+## Share Android with the in-game phone
+
+1. Install the 0.9.0 Android app and the matching desktop build. Open **Android** on the in-game phone. The tile needs PengVIn's phone app API (ABI 1.7 or later) or stock Vodka with the VISE GameUI plugin. The legacy Vodka source kit and browser client can still view the game phone.
+2. Press **Select** again on the controller or keyboard. Scan the QR with a scanner that can open `ifruit://` links. Check the PC address and tap **Pair this phone**. The QR works once for 60 seconds. Alternatively use **Pair Android securely** on the PC setup page. Existing web pairings use a separate code.
+3. Keep **Android** open in-game. Tap **Share to game** in the app. Allow notifications for the Stop action. Choose one app in Android's sharing prompt when available. Earlier Android versions may offer only the entire display, including notifications. The in-game display is visible to anyone watching or recording the game.
+4. Control the app on Android. Press **Back** in the game or tap **Stop** in Android's notification to end sharing. Locking the phone, hiding a shared app, or losing the connection also ends it. A dropped connection can leave the last frame on the tile for up to three seconds. Each session requires fresh Android consent and ends after 30 minutes.
+
+The desktop relay listens on the selected private IPv4 address. The Android port is the normal phone port plus 1000 (usually **9768/TCP**). Allow it only on the trusted network. The QR binds the connection to the relay certificate. If the certificate or address changes, request a fresh QR. The legacy web installation page and HTTP relay remain available for compatibility. They cannot start screen sharing.
+
 ## Requirements
 
 - PengVIn with Mod ABI `1.4` or newer (uses the Screens ABI to capture the native phone texture without network access inside the title). Direct attachments use the shared detour API in ABI 1.6 and title 1.0.2.1. Composed phone apps require the phone API (ABI 1.7+) and a compatible post-paint renderer. Without these observers, the native phone still works.
 - A trusted private IPv4 network or Tailscale. The mod starts the bundled native relay through PengVIn’s network-enabled programs API. Source builds need Go 1.23+.
-- The Android companion APK (`iFruitCompanion.apk` v0.8.0).
+- The Android companion APK (`iFruitCompanion.apk` v0.9.0).
 - Camera motion uses the game’s own look controls. Shutter and zoom use PengVIn’s title input queue. No virtual mouse or Linux input-device permissions are needed for the camera.
 
 ## Standby notices
@@ -144,7 +153,7 @@ While the title loads, the bundled relay sends a keepalive every second until th
 
 Keep pairing credentials private. A paired device can operate the viewfinder while the game has focus and its phone camera is open.
 
-## Pair with Android v0.8.0
+## Pair with Android v0.9.0
 
 1. Enable the mod and start the game. Keep the package’s `network = true` declaration.
 2. Scan the QR in the PC browser, or open [desktop setup](http://127.0.0.1:18767/) while playing to get a new one. Verify the displayed network.

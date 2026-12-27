@@ -273,7 +273,7 @@ func serveWithTLS(l net.Listener, tlsCfg *tls.Config, h http.Handler) error {
 	return srv.Serve(ln)
 }
 
-const companionVersion = "0.8.0"
+const companionVersion = "0.9.0"
 
 func main() {
 	version := flag.Bool("version", false, "print the iFruit Companion version")
@@ -468,10 +468,18 @@ func runRelayWithTLS(ctx context.Context, path, socket string, vodka int, addres
 			}
 		})
 	}
+	log.Printf("Desktop setup http://%s • phone %s", s.local, s.origin())
+	androidCtx, stopAndroid := context.WithCancel(ctx)
+	defer stopAndroid()
+	if mobile, err := s.startAndroid(androidCtx, ip, certDir, s.port); err != nil {
+		log.Printf("Android HTTPS unavailable: %v", err)
+	} else {
+		defer mobile.Close()
+		log.Printf("Android HTTPS listening on %s", mobile.Addr())
+	}
 	done := make(chan error, 2)
 	go func() { done <- serve(admin, http.HandlerFunc(s.admin)) }()
 	go func() { done <- serveWithTLS(listener, tlsCfg, s) }()
-	log.Printf("Desktop setup http://%s • phone %s", s.local, s.origin())
 	if !bytes.Equal(last, fingerprint[:]) && os.Getenv("IFRUIT_NO_BROWSER") != "1" {
 		go openBrowser("http://" + s.local + "/")
 	}

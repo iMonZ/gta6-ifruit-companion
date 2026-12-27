@@ -20,11 +20,11 @@ p{color:#b6c4d6}b{color:#74eadc}small{color:#ffac98;font-weight:700;letter-spaci
 </select></p>
 <p id="custom-ip-row" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><input id="custom-ip" type="text" placeholder="Custom private IPv4" aria-label="Custom private IPv4" style="font:inherit;padding:6px 10px;border-radius:8px;border:1px solid #2a374b;background:#090d17;color:#f4f7ff;width:190px"><button id="use-ip" type="button" style="background:#1c293d;color:#f4f7ff;padding:6px 14px">Use IP</button></p>
 <p id="status" role="status">Preparing a private code…</p>
-<div style="display:flex;gap:10px;flex-wrap:wrap"><button id="new">New pairing code</button><button id="unpair" type="button" style="background:#3d1d24;color:#ffb4a8">Unpair all devices</button></div></section>
+<div style="display:flex;gap:10px;flex-wrap:wrap"><button id="secure">Pair Android securely</button><button id="new">New pairing code (web / install)</button><button id="unpair" type="button" style="background:#3d1d24;color:#ffb4a8">Unpair all devices</button></div></section>
 <img id="qr" alt="Single-use pairing QR" hidden></main>
 <script>
 const qr=document.querySelector('#qr'),info=document.querySelector('#status');
-let active=false;
+let active=false,secure=false;
 const network=document.querySelector('#network');
 const tlsSel=document.querySelector('#tls-mode');
 const customIP=document.querySelector('#custom-ip');
@@ -65,10 +65,11 @@ document.querySelector('#unpair').onclick=async()=>{
  info.textContent='All devices unpaired. Refresh setup after restart for a new code.';
  }catch{info.textContent='Relay restarting with new credentials…';}
 };
-async function issue(){
+async function issue(android=false){
+ secure=android;
  active=false;qr.hidden=true;
  try{
- const res=await fetch('/qr',{method:'POST',headers:{'X-iFruit-Setup':'1'}});
+ const res=await fetch(secure?'/secure-qr':'/qr',{method:'POST',headers:{'X-iFruit-Setup':'1'}});
  if(!res.ok)throw Error();
  URL.revokeObjectURL(qr.src);qr.src=URL.createObjectURL(await res.blob());
  qr.hidden=false;active=true;await check();
@@ -77,12 +78,13 @@ async function issue(){
 async function check(){
  if(!active)return;
  try{
- const state=await (await fetch('/state')).json();
+ const state=await (await fetch(secure?'/state?android=1':'/state')).json();
  if(!state.seconds||state.paired){
  qr.hidden=true;active=false;
  info.textContent=state.paired?'Code accepted. Finish connecting on your phone.':'Code expired. Create a new one.';
- }else info.textContent='Expires in '+Math.floor(state.seconds/60)+':'+String(state.seconds%60).padStart(2,'0')+' · Single use';
+ }else info.textContent=(secure?'Use iFruit Companion 0.9 or later · Encrypted · ':'')+'Expires in '+Math.floor(state.seconds/60)+':'+String(state.seconds%60).padStart(2,'0')+' · Single use';
  }catch{qr.hidden=true;active=false;info.textContent='Relay disconnected. Reopen setup after the game starts.'}
 }
-document.querySelector('#new').onclick=issue;issue();setInterval(check,1500);
+document.querySelector('#secure').onclick=()=>issue(true);
+document.querySelector('#new').onclick=()=>issue(false);issue();setInterval(check,1500);
 </script></html>

@@ -261,7 +261,7 @@ final class WsClient implements Runnable {
                 if (!running) return;
                 HttpWire.Endpoint endpoint = new HttpWire.Endpoint(url);
                 connected = endpoint.connect(raw);
-                activeSocket = connected;
+                // Keep the raw socket for UI cancellation. Closing TLS can write close_notify.
                 // Keep Endpoint.connect's 3500ms timeout active through the HTTP 101 handshake.
                 byte[] nonce = new byte[16];
                 rng.nextBytes(nonce);

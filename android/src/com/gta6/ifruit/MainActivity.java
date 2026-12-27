@@ -60,6 +60,9 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     private PhoneScreen screen;
     private TouchOverlayView overlay;
     private View standby, handle, controls, sheet, captureToast;
+    private static final int SHARE_NOTIFICATIONS = 809, SHARE_DISPLAY = 810;
+    private boolean requestingShare;
+    private View sharePanel;
     private Wallpaper standbyWallpaper;
     private GalleryOverlay galleryOverlay;
     private final Runnable hideCaptureToast = this::hideToast;
@@ -68,6 +71,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     private PhonePreview preview;
     private PhoneAudio audio;
     private boolean standbyCapable;
+    private CheckBox followGame;
     private TextView statusText, stats, setupMsg;
     private ScrollView setup;
     private EditText host, token, pin;
@@ -82,7 +86,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     private Button connect;
     private boolean resumed, editing, sleeping, hapticsEnabled;
     private int pairingAttempt;
-    private String pairingCode = "";
+    private String pairingCode = "", pairingCert = "";
     private PhoneSession session;
     private volatile MjpegStream stream;
     private volatile WsClient wsClient;
@@ -112,6 +116,9 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     // Phone camera viewfinder: the mod streams the game frame's centre square and the app
     // draws its own buttons; gyro aiming sends rotation deltas to /api/look.
     private LinearLayout cameraBar;
+    private final VolumeShutter volumeKeys = new VolumeShutter();
+    private CheckBox volumeShutter;
+    private boolean volumeShutterEnabled;
     private Button camGyro, camGyroGear;
     private boolean cameraMode, gyroOn = true, gyroListening, haveOrientation;
     private boolean camTouching, camPinching;
@@ -235,6 +242,11 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         screen = findViewById(R.id.stream);
         overlay = findViewById(R.id.touchOverlay);
         standby = findViewById(R.id.standby);
+        sharePanel = findViewById(R.id.sharePanel);
+        findViewById(R.id.standbyShare).setOnClickListener(v -> confirmShare());
+        findViewById(R.id.btnShare).setOnClickListener(v -> confirmShare());
+        findViewById(R.id.stopSharing).setOnClickListener(v -> stopService(new Intent(this, ShareService.class)));
+        findViewById(R.id.shareHome).setOnClickListener(v -> moveTaskToBack(true));
         audio = new PhoneAudio(getWindow().getDecorView(), () ->
                 hapticsEnabled && liveScreen() && !editing && !sleeping && !cameraMode
                         && screen.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK));
@@ -246,8 +258,8 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
             if (standbyWallpaper != null) standbyWallpaper.setPhoto(bitmap);
         });
         NoticeState noticeState = new NoticeState();
-        notices = new StandbyNotices(standby, audio, promptSender, noticeState, () -> {
-            if (sleeping && !editing && hasWindowFocus()) beginViewing(true);
+        notices = new StandbyNotices(standby, audio, promptSender, noticeState, origin -> {
+            if (sleeping && !editing && hasWindowFocus() && !galleryOverlay.isOpen()) beginViewing(origin);
         });
         liveNotice = new LiveNotice(getWindow().getDecorView(), noticeState);
         handle = findViewById(R.id.handle);
@@ -268,6 +280,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         sounds = findViewById(R.id.chkSounds);
         hints = findViewById(R.id.chkOverlay);
         portrait = findViewById(R.id.chkLockPortrait);
+        followGame = findViewById(R.id.chkFollow);
         handset = findViewById(R.id.chkHandset);
         handset.setOnCheckedChangeListener((button, checked) -> callAccess());
         findViewById(R.id.btnCallScreen).setOnClickListener(v -> {
@@ -282,6 +295,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
             }
         });
         smooth = findViewById(R.id.chkSmooth);
+        volumeShutter = findViewById(R.id.chkVolumeShutter);
         phoneWeaponChk = findViewById(R.id.chkPhoneWeapon);
         connect = findViewById(R.id.connectBtn);
         density = getResources().getDisplayMetrics().density;
@@ -434,6 +448,12 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
             feedback(HapticFeedbackConstants.CLOCK_TICK);
         });
         sizePanels();
+        requestingShare = saved != null && saved.getBoolean("requestingShare");
+        if (requestingShare || ShareService.sharing()) {
+            sleeping = true;
+            showStandby("Tap to wake");
+            return;
+        }
         Object retained = getLastNonConfigurationInstance();
         if (retained instanceof Config.Parsed) showProposal((Config.Parsed) retained);
         else if (saved == null) applyExtras(getIntent());
@@ -449,6 +469,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putBoolean("editing", editing);
+        out.putBoolean("requestingShare", requestingShare);
         out.putBoolean("sleeping", sleeping);
         out.putBoolean("standbyCapable", standbyCapable);
     }
@@ -460,6 +481,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         Config.Parsed draft = new Config.Parsed();
         draft.host = host.getText().toString();
         draft.code = pairingCode;
+        draft.cert = pairingCert;
         draft.token = token.getText().toString();
         draft.pin = pin.getText().toString();
         return draft;
@@ -529,6 +551,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (requestingShare || ShareService.sharing()) return;
         applyExtras(intent);
     }
 
@@ -553,6 +576,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         pin.setText(proposal.pin);
         legacy.setChecked(false);
         setTicket(proposal.code);
+        pairingCert = proposal.cert;
         setupMsg.setText(pairingCode.isEmpty() ? "Review pairing details and tap Save and connect."
                 : "Check the address on your PC, then confirm this one-time pairing.");
         setupMsg.setVisibility(View.VISIBLE);
@@ -579,7 +603,8 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         resumed = true;
         callAccess();
         HandsetService.foreground = true;
-        if (prefs.getBoolean("handset", false)) HandsetService.connect(this);
+        if (!requestingShare && !ShareService.sharing() && prefs.getBoolean("handset", false))
+            HandsetService.connect(this);
         driveTick.run();
         applyPreferences();
         if (!editing && !sleeping) beginViewing();
@@ -597,7 +622,17 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         stopWeaponSensors();
         pairingAttempt++;
         connect.setEnabled(true);
-        endSession(true);
+        // A controller-opened phone belongs to the game. Backgrounding Android
+        // must neither stow it now nor issue an unlock when we come back.
+        if (requestingShare || ShareService.sharing()) {
+            endSession(false);
+        } else if (session != null && session.origin == PhoneSession.Origin.GAME) {
+            // The first poll may still be in flight. The subscription that
+            // triggered this session already proved standby is supported.
+            sleeping = standbyCapable = true;
+            endSession(false);
+            showStandby("Tap to wake");
+        } else endSession(true);
         super.onPause();
     }
 
@@ -613,6 +648,10 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     }
 
     @Override public void onBackPressed() {
+        if (ShareService.sharing()) {
+            moveTaskToBack(true);
+            return;
+        }
         // A hardware Back can arrive without ACTION_CANCEL. Native pages
         // may share a route, so retire the finger and its hold timer first.
         // A raw cancellation runs ahead of B on the same command queue.
@@ -674,6 +713,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
 
     private void applyPreferences() {
         stabilize = prefs.getBoolean("smooth_camera", true);
+        volumeShutterEnabled = prefs.getBoolean("volume_shutter", false);
         touch.setNaturalScroll(Config.naturalScroll(this));
         overlay.setOverlayEnabled(Config.showOverlay(this));
         hapticsEnabled = Config.hapticsEnabled(this);
@@ -686,6 +726,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
 
     private void setTicket(String code) {
         pairingCode = code;
+        pairingCert = "";
         boolean manual = code.isEmpty();
         host.setEnabled(manual);
         int manualVisibility = manual ? View.VISIBLE : View.GONE;
@@ -713,8 +754,10 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         sounds.setChecked(Config.soundsEnabled(this));
         hints.setChecked(Config.showOverlay(this));
         portrait.setChecked(Config.lockPortrait(this));
+        followGame.setChecked(prefs.getBoolean("follow_game", false));
         handset.setChecked(prefs.getBoolean("handset", false));
         smooth.setChecked(prefs.getBoolean("smooth_camera", true));
+        volumeShutter.setChecked(prefs.getBoolean("volume_shutter", false));
         phoneWeaponChk.setChecked(Config.phoneWeaponEnabled(this));
         stopWeaponSensors();
         setupMsg.setVisibility(View.GONE);
@@ -728,6 +771,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
                 pin.getText().toString());
         setupMsg.setVisibility(View.VISIBLE);
         String code = pairingCode;
+        String cert = code.isEmpty() ? Config.certificate(this, p.host) : pairingCert;
         if (p.host.isEmpty() || (code.isEmpty() && (p.token.isEmpty() || p.pin.isEmpty()))) {
             setupMsg.setText("Enter a valid address, token and PIN.");
             return;
@@ -736,20 +780,22 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
             setupMsg.setText("Check the characters in your token and PIN.");
             return;
         }
-        boolean legacyQuery = legacy.isChecked();
+        boolean legacyQuery = cert.isEmpty() && legacy.isChecked();
         setupMsg.setText("Connecting…");
         connect.setEnabled(false);
         int attempt = ++pairingAttempt;
         hideKeyboard();
         // A previous session may still be completing stow and closing its sockets.
         commands.execute(() -> {
+            HttpWire.beginPair(p.host, cert);
             try {
                 if (!code.isEmpty()) {
                     org.json.JSONObject reply = CompanionClient.redeem(p.host, code);
                     p.token = reply.getString("token");
                     p.pin = reply.getString("pin");
                     int port = reply.getInt("port");
-                    if (port < 1 || port > 65535 || p.token.length() < 16 || p.pin.isEmpty())
+                    if ((!cert.isEmpty() && !p.host.endsWith(":" + port))
+                            || port < 1 || port > 65535 || p.token.length() < 16 || p.pin.isEmpty())
                         throw new java.io.IOException("Invalid pairing reply");
                     // Only the port may differ when an existing relay serves the game.
                     p.host = p.host.substring(0, p.host.lastIndexOf(':') + 1) + port;
@@ -757,10 +803,12 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
                 new CompanionClient(p.host, p.token, p.pin, legacyQuery).status();
                 main.post(() -> {
                     if (attempt != pairingAttempt || !editing || !resumed) return;
-                    Config.save(this, p.host, p.token, p.pin, legacyQuery);
+                    Config.save(this, p.host, p.token, p.pin, legacyQuery, cert);
                     Config.savePrefs(this, natural.isChecked(), haptics.isChecked(), sounds.isChecked(),
                             hints.isChecked(), portrait.isChecked(), phoneWeaponChk.isChecked());
                     prefs.edit().putBoolean("smooth_camera", smooth.isChecked())
+                            .putBoolean("volume_shutter", volumeShutter.isChecked())
+                            .putBoolean("follow_game", followGame.isChecked())
                             .putBoolean("handset", handset.isChecked()).apply();
                     stopService(new Intent(this, HandsetService.class));
                     if (handset.isChecked()) {
@@ -779,13 +827,95 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
                     setupMsg.setText(code.isEmpty() ? errorMessage(e)
                             : "Pairing failed. Check the network and request a new QR on your PC.");
                 });
+            } finally {
+                HttpWire.endPair();
             }
         });
+    }
+
+    private void confirmShare() {
+        if (requestingShare || ShareService.sharing() || !resumed || editing) return;
+        if (!ShareLink.ready(this)) {
+            Toast.makeText(this, "Pair again using the secure QR code on your PC to share.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Share to game")
+                .setMessage("Open Android on the in-game phone first. Choose one app if possible. "
+                        + "Anyone watching or recording the game can see what you share. "
+                        + "You keep control on this device. Sharing ends after 30 minutes or when you close the tile.")
+                .setPositiveButton("Choose screen", (dialog, which) -> requestShare())
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    private void requestShare() {
+        if (!resumed || requestingShare || ShareService.sharing() || !ShareLink.ready(this)) return;
+        // The system picker pauses the activity. Relinquish video first without
+        // sending Back or Stow to the tile. Even a cancelled share stays asleep.
+        requestingShare = sleeping = true;
+        standbyCapable = false;
+        endSession(false);
+        notices.stop(false);
+        stopService(new Intent(this, HandsetService.class));
+        showStandby("Tap to wake");
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(
+                android.Manifest.permission.POST_NOTIFICATIONS) != 0) {
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, SHARE_NOTIFICATIONS);
+        } else chooseDisplay();
+    }
+
+    private void chooseDisplay() {
+        if (!requestingShare) return;
+        if (!getSystemService(android.app.NotificationManager.class).areNotificationsEnabled()) {
+            Toast.makeText(this, "Enable iFruit notifications for the Stop sharing control.",
+                    Toast.LENGTH_LONG).show();
+            requestingShare = false;
+            refreshSharePanel();
+            return;
+        }
+        try {
+            startActivityForResult(getSystemService(android.media.projection.MediaProjectionManager.class)
+                    .createScreenCaptureIntent(), SHARE_DISPLAY);
+        } catch (RuntimeException blocked) {
+            requestingShare = false;
+            refreshSharePanel();
+            Toast.makeText(this, "Screen sharing is unavailable on this device.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != SHARE_DISPLAY || !requestingShare) return;
+        requestingShare = false;
+        if (result == RESULT_OK && data != null && ShareLink.ready(this)) {
+            try {
+                ShareService.start(this, data);
+            } catch (RuntimeException denied) {
+                Toast.makeText(this, "Android blocked screen sharing.", Toast.LENGTH_LONG).show();
+            }
+        }
+        refreshSharePanel();
+    }
+
+    private void refreshSharePanel() {
+        boolean active = ShareService.sharing();
+        boolean wasActive = sharePanel.getVisibility() == View.VISIBLE;
+        if (active) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            sharePanel.setVisibility(View.VISIBLE);
+        } else if (!requestingShare) {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            sharePanel.setVisibility(View.GONE);
+            if (wasActive && resumed && prefs.getBoolean("handset", false)) HandsetService.connect(this);
+        }
     }
 
     private final Runnable driveTick = new Runnable() {
         public void run() {
             if (!resumed) return;
+            if (ShareService.sharing() != (sharePanel.getVisibility() == View.VISIBLE)) refreshSharePanel();
             TextView label = findViewById(R.id.driveInfo);
             String info = HandsetService.directions();
             label.setVisibility(info.isEmpty() ? View.GONE : View.VISIBLE);
@@ -796,6 +926,10 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
 
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(request, permissions, results);
+        if (request == SHARE_NOTIFICATIONS) {
+            chooseDisplay();
+            return;
+        }
         if (request != 808) return;
         if (getSystemService(android.app.NotificationManager.class).areNotificationsEnabled()) {
             if (resumed && prefs.getBoolean("handset",false)) HandsetService.connect(this);
@@ -811,17 +945,17 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     }
 
     private void beginViewing() {
-        beginViewing(false);
+        beginViewing(PhoneSession.Origin.HANDSET);
     }
 
-    private void beginViewing(boolean returningFromCall) {
-        if (!resumed || session != null) return;
+    private void beginViewing(PhoneSession.Origin origin) {
+        if (!resumed || session != null || requestingShare || ShareService.sharing()) return;
         if (!CompanionClient.validCredential(Config.token(this)) || !CompanionClient.validCredential(Config.pin(this))) {
             showSetup();
             return;
         }
         editing = sleeping = false;
-        notices.waking(returningFromCall);
+        notices.waking(origin != PhoneSession.Origin.HANDSET);
         standbyCapable = false;
         hideKeyboard();
         setup.setVisibility(View.GONE);
@@ -830,7 +964,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         showStandby("Connecting…");
         openedAt = now();
         PhoneSession next = new PhoneSession(new CompanionClient(Config.host(this), Config.token(this),
-                Config.pin(this), Config.legacyQuery(this)), returningFromCall);
+                Config.pin(this), Config.legacyQuery(this)), origin);
         session = next;
         commands.execute(() -> main.post(() -> {
             if (next != session) return;
@@ -844,9 +978,10 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
 
     private void sleepPhone(boolean stow) {
         CompanionClient.Status last = session == null ? null : session.status;
-        boolean interrupted = !stow && last != null && last.callHandoff
-                && session.lastFrame != 0 && hasWindowFocus();
-        standbyCapable = last != null && last.standbyNotices && session.client.authHeader != null;
+        PhoneSession.Origin interrupted = !stow && last != null && last.callHandoff
+                && session.lastFrame != 0 && hasWindowFocus() ? session.origin : null;
+        standbyCapable = last != null && session.client.authHeader != null
+                && (last.standbyNotices || (last.followCapable && prefs.getBoolean("follow_game", false)));
         WsClient carry = standbyCapable && last.ws ? wsClient : null;
         if (carry != null) {
             wsClient = null;
@@ -858,7 +993,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         listenOnStandby(carry);
         if (carry != null && notices.owns(carry)) {
             notices.status(carry, last);
-            if (interrupted && carry.currentStatus(last)) notices.yieldedVideo();
+            if (interrupted != null && carry.currentStatus(last)) notices.yieldedVideo(interrupted);
         }
     }
 
@@ -866,7 +1001,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         if (standbyCapable && resumed && sleeping && !editing && session == null
                 && !Config.legacyQuery(this) && Config.configured(this)) {
             notices.start(new CompanionClient(Config.host(this), Config.token(this),
-                    Config.pin(this), false), hapticsEnabled, carry);
+                    Config.pin(this), false), hapticsEnabled, carry, prefs.getBoolean("follow_game", false));
         }
         if (carry != null && !notices.owns(carry)) {
             audio.stop(carry);
@@ -1748,6 +1883,22 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
+    }
+
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        int code = event.getKeyCode();
+        if (code != KeyEvent.KEYCODE_VOLUME_UP && code != KeyEvent.KEYCODE_VOLUME_DOWN)
+            return super.dispatchKeyEvent(event);
+        boolean ready = volumeShutterEnabled && !event.isCanceled() && cameraMode
+                && hasWindowFocus() && !editing && !sleeping && liveScreen()
+                && cameraBar.isShown() && !standby.isShown() && !controls.isShown()
+                && !galleryOverlay.isOpen() && !captureToast.isShown()
+                && screen.acceptsContact(event.getDownTime())
+                && VolumeShutter.ready(session, cameraRoute, event.getDownTime(), now());
+        VolumeShutter.Result result = volumeKeys.key(code, event.getAction(), event.getDownTime(),
+                event.getRepeatCount(), ready);
+        if (result == VolumeShutter.Result.TAKE) cameraAction("take");
+        return result != VolumeShutter.Result.PASS || super.dispatchKeyEvent(event);
     }
 
     // A shutter button held across a close and reopen belongs to the old viewfinder.

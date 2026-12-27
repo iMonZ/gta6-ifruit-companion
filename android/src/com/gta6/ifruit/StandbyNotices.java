@@ -7,6 +7,7 @@ import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.TextView;
 import java.util.concurrent.Executor;
+import java.util.function.Consumer;
 
 /** Foreground-only alerts and scoped prompts. No video session or gameplay keys. */
 final class StandbyNotices implements WsClient.Listener {
@@ -20,9 +21,13 @@ final class StandbyNotices implements WsClient.Listener {
     private boolean haptics, waking, preview, previewIsCall;
     private final NoticeState state;
     private final PhonePrompt.ReturnToVideo returnToVideo = new PhonePrompt.ReturnToVideo();
-    private final Runnable resumeVideo;
+    private final PhoneSession.Follow follow = new PhoneSession.Follow();
+    private boolean followEnabled;
+    private PhoneSession.Origin returnOrigin;
+    private final Consumer<PhoneSession.Origin> resumeVideo;
 
-    StandbyNotices(View standby, PhoneAudio audio, Executor sender, NoticeState state, Runnable resumeVideo) {
+    StandbyNotices(View standby, PhoneAudio audio, Executor sender, NoticeState state,
+                   Consumer<PhoneSession.Origin> resumeVideo) {
         this.resumeVideo = resumeVideo;
         this.state = state;
         this.audio = audio;
@@ -65,8 +70,10 @@ final class StandbyNotices implements WsClient.Listener {
         prompts.resize(params.width);
     }
 
-    void start(CompanionClient connection, boolean feedback, WsClient live) {
+    void start(CompanionClient connection, boolean feedback, WsClient live, boolean followEnabled) {
         if (socket != null || connection.authHeader == null) return;
+        this.followEnabled = followEnabled;
+        follow.clear();
         haptics = feedback;
         waking = false;
         if (live != null && live.handoff(connection, this)) {
@@ -81,12 +88,12 @@ final class StandbyNotices implements WsClient.Listener {
 
     // Keep receiving alerts during the stow queue and initial status
     // request. The standby card must stay hidden during the transition.
-    void waking(boolean returningFromCall) {
+    void waking(boolean alreadyOpen) {
         returnToVideo.clear();
         waking = true;
         // Unlike tapping the wallpaper, an automatic video return shouldn't
         // dismiss a text that arrived while the call was connected.
-        if (returningFromCall) state.handoff();
+        if (alreadyOpen) state.handoff();
         else state.waking();
         clear();
         prompts.clear();
@@ -96,7 +103,10 @@ final class StandbyNotices implements WsClient.Listener {
 
     boolean hasCall() { return prompts.hasCall(); }
 
-    void yieldedVideo() { returnToVideo.start(SystemClock.elapsedRealtime()); }
+    void yieldedVideo(PhoneSession.Origin previous) {
+        returnOrigin = previous == PhoneSession.Origin.GAME ? previous : PhoneSession.Origin.CALL_RETURN;
+        returnToVideo.start(SystemClock.elapsedRealtime());
+    }
 
     void interruptPromptTap() {
         returnToVideo.clear();
@@ -157,6 +167,7 @@ final class StandbyNotices implements WsClient.Listener {
             if (owner != socket) return;
             returnToVideo.clear();
             audio.silence();
+            follow.clear();
             state.disconnected();
             clear();
             prompts.clear();
@@ -175,8 +186,11 @@ final class StandbyNotices implements WsClient.Listener {
         if (change == NoticeState.Change.IGNORE) return;
         prompts.update(owner, status.phonePrompt, now);
         render(status, now, change, haptics);
-        if (returnToVideo.update(status, now) && !prompts.visible() && card.hasWindowFocus())
-            resumeVideo.run();
+        boolean afterCall = returnToVideo.update(status, now);
+        boolean available = !prompts.visible() && card.hasWindowFocus();
+        boolean opened = followEnabled && follow.update(status, now, available);
+        if (afterCall && available) resumeVideo.accept(returnOrigin);
+        else if (opened) resumeVideo.accept(PhoneSession.Origin.GAME);
     }
 
     // A mod can send a text before the game first draws the phone. Borrow

@@ -11,6 +11,7 @@ const KEEP_VIEW: u32 = 0x4946_5000;
 
 fn wanted(bridge: &Bridge) -> bool {
     bridge.has_viewer()
+        && !crate::server::reverse::active()
         && bridge.stay_third_person.load(Relaxed)
         && bridge.third_person_hooked.load(Relaxed)
         && bridge.ready.load(Relaxed)

@@ -1,3 +1,4 @@
+mod android_tile;
 mod camera;
 mod gallery;
 mod grid;
@@ -161,6 +162,7 @@ struct RgbaSlots {
 /// camera viewfinder crops. Heavy Gallery compositing and viewfinder scaling run off the title
 /// threads inside `encode_frames`.
 struct LatestRgba {
+    cadence: CaptureCadence,
     route: Arc<AtomicU32>,
     epoch: AtomicU64,
     state: Mutex<RgbaSlots>,
@@ -180,6 +182,7 @@ impl LatestRgba {
 
     fn with_route(route: Arc<AtomicU32>) -> Self {
         Self {
+            cadence: CaptureCadence::default(),
             route,
             epoch: AtomicU64::new(0),
             state: Mutex::new(RgbaSlots {
@@ -213,7 +216,23 @@ impl LatestRgba {
             slots.attached = Some(0);
         }
         self.epoch.fetch_add(1, Ordering::Release);
+        self.cadence.reset();
         slots.pending = FrameKind::None;
+    }
+
+    // Retire in-flight encoding before emptying the cache a new viewer sees.
+    fn switch_route(&self, bridge: &Bridge, route: mirror::Route) -> bool {
+        self.retire(matches!(
+            route,
+            mirror::Route::Attached(_)
+                | mirror::Route::Protected
+                | mirror::Route::Provider(_)
+                | mirror::Route::Direct { .. }
+                | mirror::Route::Layer
+        ));
+        let left_list = bridge.switch_route(route);
+        bridge.latest.send_replace(None);
+        left_list
     }
 
     fn publish_phone(&self, data: &[u8]) {
@@ -417,7 +436,7 @@ unsafe extern "C" fn read_screen(user: usize, _: u64, data: *const u8, size: usi
         }
         // The watcher is removed before Capture is dropped. The host lends the pixels for this call.
         let capture = unsafe { &*(user as *const Capture) };
-        if capture.visible.load(Ordering::Relaxed) {
+        if capture.visible.load(Ordering::Relaxed) && !server::reverse::active() {
             let bytes = unsafe { std::slice::from_raw_parts(data, size) };
             capture.latest.publish_phone(bytes);
         }
@@ -461,12 +480,14 @@ impl Watches {
 }
 
 struct RouteState {
+    private: bool,
     previous: mirror::Route,
     pending: Option<cues::Repaint>,
     listening: mirror::Listener,
 }
 
 struct Companion {
+    android: Option<android_tile::Tile>,
     audio: phone_audio::PhoneAudio,
     host: Host,
     bridge: Arc<Bridge>,
@@ -736,6 +757,41 @@ fn frame_interval_ms(target_fps: u32) -> u32 {
     }
 }
 
+// The Screens ABI sets read_every_ms at registration. Change it only
+// after a sustained run of exact repeats, never for a single quiet frame.
+#[derive(Default)]
+struct CaptureCadence {
+    still_since_ms: AtomicU64,
+}
+
+impl CaptureCadence {
+    fn reset(&self) {
+        self.still_since_ms.store(0, Ordering::Relaxed);
+    }
+
+    fn observe(&self, result: FrameResult, now_ms: u64) {
+        if result != FrameResult::Unchanged {
+            self.reset();
+        } else if self.still_since_ms.load(Ordering::Relaxed) == 0 {
+            self.still_since_ms.store(now_ms, Ordering::Relaxed);
+        }
+    }
+
+    fn interval(&self, fps: u32, native_idle: bool, now_ms: u64) -> u32 {
+        let since = self.still_since_ms.load(Ordering::Relaxed);
+        if since != 0 {
+            if !native_idle {
+                self.reset();
+            } else if now_ms.saturating_sub(since) >= 1200 {
+                // Still sample at 20 FPS for unsolicited changes (clock,
+                // messages). Respect a lower user-selected rate.
+                return frame_interval_ms(fps.min(20));
+            }
+        }
+        frame_interval_ms(fps)
+    }
+}
+
 fn take_app_action(
     bridge: &Bridge,
     route: mirror::Route,
@@ -905,10 +961,12 @@ impl NativeMod for Companion {
                 visible: Arc::clone(&bridge.visible),
                 paint: mirror::Paint::default(),
             },
+            android: android_tile::Tile::install(host),
             audio: phone_audio::PhoneAudio::install(host),
             bridge,
             watch: Mutex::new(None),
             route: Mutex::new(RouteState {
+                private: false,
                 previous: mirror::Route::Native,
                 pending: None,
                 listening: mirror::Listener::default(),
@@ -1210,11 +1268,23 @@ impl NativeMod for Companion {
         self.bridge.ready.store(ready, Ordering::Relaxed);
         let cell_cam = state_sample.is_some_and(|(_, _, _, cell_cam, _)| cell_cam);
         let fp_cam = state_sample.is_some_and(|(_, _, _, _, fp_cam)| fp_cam);
+        let phone = if visible {
+            self.host.phone().state()
+        } else {
+            Default::default()
+        };
+        // Query the real owner without requiring a forward stream. The
+        // opening and closing callbacks may lag a host ownership change.
+        let private = self
+            .android
+            .as_ref()
+            .is_some_and(|tile| tile.private(phone.open));
         // The phone camera's viewfinder (Camera app, selfie prompts) is not drawn on the phone
         // screen; the title switches the whole view to the square viewfinder and reports phone
         // state 13 (rear camera) or 14 (selfie) — cell_cam is not raised in this build. Stream
         // the game frame instead.
-        let camera_mode = interactive_open
+        let camera_mode = !private
+            && interactive_open
             && state_sample
                 .is_some_and(|(_, state, _, cell_cam, _)| cell_cam || state == 13 || state == 14);
         let camera_changed = self
@@ -1317,16 +1387,30 @@ impl NativeMod for Companion {
         }
 
         let target_fps = self.bridge.stream_fps.load(Ordering::Relaxed).clamp(10, 60);
-        let target_every_ms = frame_interval_ms(target_fps);
         let mut watch = self.watch.lock().unwrap();
         let viewer = self.bridge.has_viewer();
-        let watching = visible && viewer && !camera_mode;
-        let phone = if watching {
-            self.host.phone().state()
+        let watching = visible && viewer && !camera_mode && !private;
+        let phone = if watching || private {
+            phone
         } else {
             Default::default()
         };
         let owner = mirror::watched_app(phone);
+        // Keep camera and app observers at the selected rate. An app may
+        // need its watcher even while the displayed pixels are unchanged.
+        let native_idle = watching
+            && interactive_open
+            && owner.0 == 0
+            && !self.bridge.app_screen.load(Ordering::Acquire)
+            && !self.bridge.stow_active.load(Ordering::Relaxed)
+            && self.capture.paint.screen() == 0
+            && !self.local_input.load(Ordering::Acquire)
+            && !phone_touch::capture_input();
+        let target_every_ms = self
+            .capture
+            .latest
+            .cadence
+            .interval(target_fps, native_idle, now_ms);
         let disconnect = watch.is_some() && !viewer;
         if watching {
             let needs_restart = match *watch {
@@ -1336,10 +1420,15 @@ impl NativeMod for Companion {
                 None => true,
             };
             if needs_restart {
+                let same_owner = watch.as_ref().is_some_and(|w| w.owner == owner);
                 if let Some(handles) = watch.take() {
                     handles.stop(self.host);
                 }
-                self.capture.paint.clear();
+                // An interval change alone must not uncover the native grid
+                // underneath a composed page while its next read is pending.
+                if !same_owner {
+                    self.capture.paint.clear();
+                }
                 *watch = mirror::phone(self.host, &self.capture, target_every_ms).map(
                     |(phone, composed)| {
                         self.host.log(
@@ -1383,7 +1472,11 @@ impl NativeMod for Companion {
         }
         let painted = self.capture.paint.screen();
         let composed = watch.as_ref().is_some_and(|w| w.composed);
-        let observed = mirror::Route::select(display, phone, painted, composed);
+        let observed = if private {
+            mirror::Route::Protected
+        } else {
+            mirror::Route::select(display, phone, painted, composed)
+        };
         let base = self.capture.paint.direct(observed);
         let (route, pixels, predecessor, repainting, layer) = {
             let mut surface = self
@@ -1411,11 +1504,14 @@ impl NativeMod for Companion {
         let app = route != mirror::Route::Native;
         let mut state = self.route.lock().unwrap();
         let RouteState {
+            private: was_private,
             previous,
             pending,
             listening,
         } = &mut *state;
-        let changed = *previous != route;
+        // Even a transition from another protected surface must retire
+        // frames, pending navigation and input belonging to the old app.
+        let changed = *previous != route || *was_private != private;
         // Keep only the cue while the same owner is repainting. Input and
         // video still switch to Protected immediately on the first frame.
         let gap = watching
@@ -1466,16 +1562,7 @@ impl NativeMod for Companion {
         if changed || disconnect {
             self.host
                 .log(LogLevel::Info, &format!("iFruit phone source {route:?}"));
-            self.capture.latest.retire(matches!(
-                route,
-                mirror::Route::Attached(_)
-                    | mirror::Route::Protected
-                    | mirror::Route::Provider(_)
-                    | mirror::Route::Direct { .. }
-                    | mirror::Route::Layer
-            ));
-            left_list = self.bridge.switch_route(route) && !disconnect;
-            self.bridge.latest.send_replace(None);
+            left_list = self.capture.latest.switch_route(&self.bridge, route) && !disconnect;
         }
         // Observed title and VISE call states are not launcher pages. They
         // can suppress stale input, never authorize an answer or a decline.
@@ -1542,12 +1629,17 @@ impl NativeMod for Companion {
         }
         drop(watch);
         self.pump_camera(camera_mode, target_every_ms);
-
         let window = self.host.input().window_focused();
+        if private && let Some(tile) = &self.android {
+            // No observer, camera readback or cached MJPEG may see this
+            // paint. Closing on loss of focus also clears the host picture.
+            tile.paint(phone.open, visible && window);
+        }
+
         let focused = self
             .bridge
             .update_phone_focus(ready, window && !self.host.input_ext().focus_held());
-        let touch_active = visible && interactive_open && !camera_mode && !call_only;
+        let touch_active = visible && interactive_open && !camera_mode && !call_only && !private;
         let previous_touch = self.bridge.set_interactive(touch_active);
         if !app
             && (previous_touch != touch_active || visible != was_visible)
@@ -1626,6 +1718,7 @@ impl NativeMod for Companion {
             *release = Instant::now();
         }
         *previous = route;
+        *was_private = private;
         let managed = route.managed();
         if matches!(route, mirror::Route::Editor { .. }) {
             self.bridge.dispatch_editor(route, |action, text| {
@@ -1698,6 +1791,9 @@ impl NativeMod for Companion {
                     // against another app or pass them on to gameplay.
                     true
                 } else {
+                    if down {
+                        self.capture.latest.cadence.reset();
+                    }
                     self.host.input_ext().inject_key(key, down)
                 }
             },
@@ -1763,7 +1859,7 @@ impl NativeMod for Companion {
             self.host,
             &self.bridge,
             ped_for_weapon,
-            visible,
+            visible && !private,
             camera_mode,
             cell_cam,
         );
@@ -1771,6 +1867,9 @@ impl NativeMod for Companion {
     }
 
     fn shutdown(&self) {
+        if let Some(tile) = &self.android {
+            tile.remove();
+        }
         self.audio.shutdown();
         provider::disconnect(&self.bridge);
         vise::shutdown(self.host);
@@ -1802,6 +1901,13 @@ impl NativeMod for Companion {
             self.host.input_ext().inject_key(key, false);
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum FrameResult {
+    Sent,
+    Unchanged,
+    Skipped,
 }
 
 struct FrameEncoder {
@@ -1849,7 +1955,7 @@ impl FrameEncoder {
             rgba,
             bridge.capture_route().load(Ordering::Acquire),
             || true,
-        )
+        ) == FrameResult::Sent
     }
 
     fn encode_if(
@@ -1858,7 +1964,7 @@ impl FrameEncoder {
         rgba: &mut Vec<u8>,
         route: u32,
         current: impl FnOnce() -> bool,
-    ) -> bool {
+    ) -> FrameResult {
         let quality = bridge.jpeg_quality.load(Ordering::Relaxed).clamp(35, 90);
         // A sampled hash misses narrow changes like cursors and text strokes.
         // Swap buffers after encoding so exact comparison needs no new copies.
@@ -1867,18 +1973,18 @@ impl FrameEncoder {
             && self.previous == *rgba
             && bridge.latest.borrow().is_some()
         {
-            return false;
+            return FrameResult::Unchanged;
         }
         let Some(bytes) = self.compress(rgba, quality) else {
-            return false;
+            return FrameResult::Skipped;
         };
         if !bridge.publish_if(bytes, route, current) {
-            return false;
+            return FrameResult::Skipped;
         }
         std::mem::swap(&mut self.previous, rgba);
         self.previous_quality = quality;
         self.previous_route = route;
-        true
+        FrameResult::Sent
     }
 }
 
@@ -1902,7 +2008,10 @@ fn encode_frames(host: Host, bridge: &Bridge, latest: &LatestRgba) {
         if bridge.stopping.load(Ordering::Relaxed) {
             break;
         }
-        if !bridge.visible.load(Ordering::Relaxed) || !bridge.has_viewer() {
+        if !bridge.visible.load(Ordering::Relaxed)
+            || !bridge.has_viewer()
+            || server::reverse::active()
+        {
             continue;
         }
         gallery::prepare_if_needed(&bridge.gallery);
@@ -1930,9 +2039,12 @@ fn encode_frames(host: Host, bridge: &Bridge, latest: &LatestRgba) {
                 camera::compose_frame(cam_rgba, *side, &mut rgba);
                 encoder.encode_if(bridge, &mut rgba, route, current)
             }
-            None => false,
+            None => FrameResult::Skipped,
         };
-        if encoded {
+        if matches!(taken, Some((TakenFrame::Phone, _))) && current() {
+            latest.cadence.observe(encoded, mono_ms());
+        }
+        if encoded == FrameResult::Sent {
             last_push = Instant::now();
         } else if last_push.elapsed() >= KEEPALIVE_INTERVAL {
             bridge.latest.send_if_modified(|frame| frame.is_some());
@@ -1997,6 +2109,91 @@ mod tests {
         assert!(bridge.publish(&[0xff, 0xd8, 0xff, 0xd9]));
         input.held = None;
         assert_eq!(take_app_action(&bridge, page, &input, true), None);
+    }
+
+    #[test]
+    fn native_cadence_requires_repeats_and_resumes_on_input_or_handoff() {
+        let mailbox = LatestRgba::new();
+        let cadence = &mailbox.cadence;
+        assert_eq!(cadence.interval(60, true, 5000), 8);
+        cadence.observe(FrameResult::Unchanged, 5100);
+        cadence.observe(FrameResult::Unchanged, 6000);
+        assert_eq!(cadence.interval(60, true, 6299), 8);
+        assert_eq!(cadence.interval(60, true, 6300), 48);
+        assert_eq!(cadence.interval(10, true, 6301), 98);
+        assert_eq!(cadence.interval(60, false, 6302), 8);
+        assert_eq!(cadence.interval(60, true, 9000), 8);
+        cadence.observe(FrameResult::Unchanged, 9100);
+        mailbox.invalidate();
+        assert_eq!(cadence.interval(60, true, 12000), 8);
+        cadence.observe(FrameResult::Unchanged, 12100);
+        cadence.observe(FrameResult::Skipped, 13300);
+        assert_eq!(cadence.interval(60, true, 13400), 8);
+    }
+
+    #[test]
+    fn native_cadence_detects_single_pixel_changes_and_empty_cache() {
+        let bridge = Bridge::new(server::Config::test_config());
+        let _viewer = bridge.latest.subscribe();
+        bridge.visible.store(true, Ordering::Release);
+        let mut encoder = FrameEncoder::new();
+        let mut pixels = vec![0; RGBA_BYTES];
+        let cadence = CaptureCadence::default();
+        let mut observe = |pixels: &mut Vec<u8>, now| {
+            let result = encoder.encode_if(&bridge, pixels, 1, || true);
+            cadence.observe(result, now);
+            result
+        };
+        assert_eq!(observe(&mut pixels, 10), FrameResult::Sent);
+        assert_eq!(observe(&mut pixels, 20), FrameResult::Unchanged);
+        assert_eq!(cadence.interval(60, true, 1230), 48);
+        pixels[RGBA_BYTES - 4] = 1;
+        assert_eq!(observe(&mut pixels, 1240), FrameResult::Sent);
+        assert_eq!(cadence.interval(60, true, 1240), 8);
+        pixels[RGBA_BYTES - 4] = 1;
+        assert_eq!(observe(&mut pixels, 1250), FrameResult::Unchanged);
+        bridge.latest.send_replace(None);
+        assert_eq!(observe(&mut pixels, 2600), FrameResult::Sent);
+        assert_eq!(cadence.interval(60, true, 2600), 8);
+    }
+
+    #[test]
+    fn android_tile_retires_forward_frames_and_input_until_native_resume() {
+        let bridge = Bridge::new(server::Config::test_config());
+        let viewer = bridge.latest.subscribe();
+        let mailbox = LatestRgba::with_route(bridge.capture_route());
+        bridge.visible.store(true, Ordering::Release);
+        bridge.ready.store(true, Ordering::Release);
+        bridge.window_focused.store(true, Ordering::Release);
+        bridge.set_interactive(true);
+        let mut frame = vec![77; RGBA_BYTES];
+        mailbox.publish_phone(&frame);
+        let (_, old) = mailbox.take_into(&mut frame, Duration::ZERO).unwrap();
+        assert!(bridge.publish(&[0xff, 0xd8, 0xff, 0xd9]));
+        assert!(viewer.borrow().is_some());
+
+        mailbox.switch_route(&bridge, mirror::Route::Protected);
+        assert!(!mailbox.current(old));
+        assert!(viewer.borrow().is_none());
+        let joined = bridge.latest.subscribe();
+        assert!(joined.borrow().is_none());
+        assert!(bridge.status_snapshot().view_only);
+        assert!(!bridge.accepts_native_touch());
+        assert!(
+            bridge
+                .try_button("A", Duration::from_millis(55), false, Some(old.route))
+                .is_err()
+        );
+        // A composed callback racing the privacy boundary must not deliver
+        // Android pixels, even with more than one viewer subscribed.
+        mailbox.publish_phone(&frame);
+        assert!(mailbox.take_into(&mut frame, Duration::ZERO).is_none());
+        mailbox.switch_route(&bridge, mirror::Route::Native);
+        mailbox.update_display(None, 60, Instant::now());
+        mailbox.publish_phone(&frame);
+        let (_, new) = mailbox.take_into(&mut frame, Duration::ZERO).unwrap();
+        assert_ne!(old.route, new.route);
+        assert!(mailbox.current(new));
     }
 
     #[test]

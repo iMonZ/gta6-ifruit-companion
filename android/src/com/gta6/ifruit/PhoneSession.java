@@ -12,7 +12,27 @@ final class PhoneSession {
     static final long VIEW_ONLY_MS = 1300;
     private static final long STATUS_TIMEOUT_MS = 3500; // WS heartbeat polls every two seconds.
     final CompanionClient client;
-    private final boolean returningFromCall;
+    enum Origin { HANDSET, CALL_RETURN, GAME }
+    final Origin origin;
+
+    /** Consume a hidden-to-visible transition once, even if another viewer or call blocks it. */
+    static final class Follow {
+        private boolean hidden;
+
+        void clear() { hidden = false; }
+
+        boolean update(CompanionClient.Status s, long now, boolean focused) {
+            boolean armed = hidden;
+            hidden = false;
+            long age = now - s.receivedAt;
+            if (!s.followCapable || !s.gameHooked || s.stowing || s.callHandoff || s.promptPresent
+                    || s.phonePrompt != null || s.gameCall != null || (s.notice != null && s.notice.call)
+                    || age < 0 || age > 500 || s.deliveryDelay > 500 - age) return false;
+            // A close can arrive while our old MJPEG connection is still draining.
+            hidden = !s.phoneVisible;
+            return focused && armed && s.phoneVisible && !s.viewer && !s.viewOnly;
+        }
+    }
     // UI thread. A quick refresh during a request is folded into its successor.
     boolean polling, refreshPending;
     long pushedStatus;
@@ -46,12 +66,12 @@ final class PhoneSession {
     }
 
     PhoneSession(CompanionClient client) {
-        this(client, false);
+        this(client, Origin.HANDSET);
     }
 
-    PhoneSession(CompanionClient client, boolean returningFromCall) {
+    PhoneSession(CompanionClient client, Origin origin) {
         this.client = client;
-        this.returningFromCall = returningFromCall;
+        this.origin = origin;
     }
 
     CompanionClient.Status poll() throws Exception { return client.status(); }
@@ -274,7 +294,7 @@ final class PhoneSession {
     }
 
     boolean phoneWasOpen() {
-        return returningFromCall || lastFrame != 0 || sawViewOnlyPhone;
+        return origin != Origin.HANDSET || lastFrame != 0 || sawViewOnlyPhone;
     }
 
     // FruitBowl can replay the last JPEG after the phone has been stowed.
@@ -475,7 +495,7 @@ final class PhoneSession {
     }
 
     void stow() throws Exception {
-        if (returningFromCall && lastFrame == 0) return;
+        if (origin != Origin.HANDSET && lastFrame == 0) return;
         CompanionClient.Status s = status;
         if (s == null && lastFrame == 0) return;
         if (s == null) s = poll();

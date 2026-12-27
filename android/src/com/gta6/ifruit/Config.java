@@ -16,7 +16,16 @@ public final class Config {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    public static String host(Context c) { return prefs(c).getString("host", ""); }
+    public static String host(Context c) {
+        SharedPreferences pref = prefs(c);
+        String host = pref.getString("host", "");
+        HttpWire.paired(host, pref.getString("cert", ""));
+        return host;
+    }
+
+    static String certificate(Context c, String origin) {
+        return origin.equals(host(c)) ? prefs(c).getString("cert", "") : "";
+    }
     public static String token(Context c) { return prefs(c).getString("token", ""); }
     public static String pin(Context c) { return prefs(c).getString("pin", ""); }
 
@@ -42,7 +51,13 @@ public final class Config {
     }
 
     public static void save(Context c, String host, String token, String pin, boolean legacyQuery) {
+        save(c, host, token, pin, legacyQuery, certificate(c, host));
+    }
+
+    static void save(Context c, String host, String token, String pin, boolean legacyQuery, String cert) {
+        HttpWire.paired(host, cert);
         prefs(c).edit()
+                .putString("cert", cert)
                 .putBoolean("legacy_query", legacyQuery)
                 .putString("host", host)
                 .putString("token", token)
@@ -70,6 +85,7 @@ public final class Config {
     public static final class Parsed {
         public String host = "";
         public String code = "";
+        public String cert = "";
         public String token = "";
         public String pin = "";
     }
@@ -115,7 +131,7 @@ public final class Config {
             if (s.regionMatches(true, 0, "ifruit://", 0, 9)) {
                 URI pairUri = new URI(s);
                 if (!"pair".equalsIgnoreCase(pairUri.getAuthority())) return result;
-                String targetHost = null, code = null;
+                String targetHost = null, code = null, cert = null;
                 String t = token == null ? "" : token.trim();
                 String p = pin == null ? "" : pin.trim();
                 if (pairUri.getRawQuery() != null) {
@@ -123,6 +139,10 @@ public final class Config {
                         if (part.startsWith("host=")) {
                             if (targetHost != null) return result;
                             targetHost = URLDecoder.decode(part.substring(5), "UTF-8");
+                        }
+                        if (part.startsWith("cert=")) {
+                            if (cert != null) return result;
+                            cert = part.substring(5);
                         }
                         if (part.startsWith("code=")) {
                             if (code != null) return result;
@@ -135,10 +155,14 @@ public final class Config {
                 if (targetHost == null || targetHost.trim().regionMatches(true, 0, "ifruit:", 0, 7)) {
                     return result;
                 }
+                if (cert != null && (code == null || !cert.matches("[0-9a-f]{64}")
+                        || !targetHost.startsWith("https://") || isTailscaleHost(new URI(targetHost).getHost())))
+                    return result;
                 if (code != null) {
                     if (!code.matches("[0-9a-f]{32}") || !privateEndpoint(new URI(targetHost))
                             || !t.isEmpty() || !p.isEmpty()) return result;
                     result.code = code;
+                    if (cert != null) result.cert = cert;
                     result.host = targetHost;
                     return result;
                 }

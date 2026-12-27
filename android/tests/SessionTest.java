@@ -4,7 +4,7 @@ import java.util.List;
 
 public class SessionTest {
     private static void callHandoff() {
-        PhoneSession passive = new PhoneSession(new CompanionClient("", "", "", false), true);
+        PhoneSession passive = new PhoneSession(new CompanionClient("", "", "", false), PhoneSession.Origin.CALL_RETURN);
         CompanionClient.Status hidden = new CompanionClient.Status();
         hidden.batchInput = hidden.gameHooked = hidden.viewer = true;
         if (!passive.phoneWasOpen() || passive.needsWake(hidden, 200))

@@ -99,6 +99,7 @@ func (t *ticket) invalidate() {
 }
 
 type relay struct {
+	android       *androidRelay
 	creds         credentials
 	public, local string
 	publicHost    string
@@ -210,6 +211,19 @@ func (s *relay) admin(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"ok": true})
 	case r.Method == "GET" && r.URL.Path == "/":
 		page(w, bytes.ReplaceAll(desktop, []byte("PUBLIC_ADDRESS"), []byte(s.effHost())))
+	case r.Method == "POST" && r.URL.Path == "/secure-qr" && s.android != nil:
+		link, err := s.android.issue("0")
+		if err != nil {
+			http.Error(w, "QR unavailable", 500)
+			return
+		}
+		png, err := qrcode.Encode(link, qrcode.Medium, -8)
+		if err != nil {
+			http.Error(w, "QR unavailable", 500)
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		w.Write(png)
 	case r.Method == "POST" && r.URL.Path == "/qr":
 		code, err := s.qr.issue(time.Now())
 		if err != nil {
@@ -224,9 +238,13 @@ func (s *relay) admin(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/png")
 		w.Write(png)
 	case r.Method == "GET" && r.URL.Path == "/state":
-		s.qr.mu.Lock()
-		defer s.qr.mu.Unlock()
-		json.NewEncoder(w).Encode(map[string]any{"paired": s.qr.used, "seconds": max(0, int(time.Until(s.qr.expires).Seconds()))})
+		ticket := &s.qr
+		if r.URL.Query().Get("android") == "1" && s.android != nil {
+			ticket = &s.android.ticket
+		}
+		ticket.mu.Lock()
+		defer ticket.mu.Unlock()
+		json.NewEncoder(w).Encode(map[string]any{"paired": ticket.used, "seconds": max(0, int(time.Until(ticket.expires).Seconds()))})
 	default:
 		http.NotFound(w, r)
 	}

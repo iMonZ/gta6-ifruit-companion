@@ -319,6 +319,9 @@ fn handle_command(
     let Ok(cmd) = serde_json::from_str::<WsCommand>(text) else {
         return rejection("unknown", "invalid_command");
     };
+    if server::reverse::active() && cmd.t != "ping" {
+        return rejection(&cmd.t, "android_tile");
+    }
     let duration = Duration::from_millis(
         cmd.ms
             .unwrap_or(DEFAULT_BUTTON_MS)

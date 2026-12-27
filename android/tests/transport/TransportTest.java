@@ -168,6 +168,49 @@ public final class TransportTest {
         }
     }
 
+    // A pin mismatch fails even when the platform would trust the certificate.
+    private static void pinnedTls() throws Exception {
+        java.security.KeyStore keys = java.security.KeyStore.getInstance("PKCS12");
+        try (InputStream file = new java.io.FileInputStream(System.getProperty("javax.net.ssl.keyStore"))) {
+            keys.load(file, System.getProperty("javax.net.ssl.keyStorePassword").toCharArray());
+        }
+        StringBuilder pin = new StringBuilder();
+        byte[] leaf = keys.getCertificate("test").getEncoded();
+        for (byte b : java.security.MessageDigest.getInstance("SHA-256").digest(leaf))
+            pin.append(String.format("%02x", b & 255));
+        try (ServerSocket server = SSLServerSocketFactory.getDefault().createServerSocket(
+                0, 2, InetAddress.getByName("127.0.0.2"))) {
+            server.setSoTimeout(4000);
+            FutureTask<Void> task = new FutureTask<>(() -> {
+                try (Socket wrong = server.accept()) {
+                    try { request(wrong); throw new AssertionError("pairing reached the wrong key"); }
+                    catch (IOException expected) {}
+                }
+                try (Socket right = server.accept()) {
+                    request(right);
+                    right.getOutputStream().write(OK.getBytes(US_ASCII));
+                }
+                return null;
+            });
+            new Thread(task).start();
+            String host = "https://127.0.0.2:" + server.getLocalPort();
+            HttpWire.paired(host, pin.toString());
+            HttpWire.beginPair(host, "0".repeat(64));
+            try {
+                new CompanionClient(host, "token", "", false).input("A", 55);
+                throw new AssertionError("mismatched pin accepted");
+            } catch (SSLHandshakeException expected) {
+            } finally {
+                HttpWire.endPair();
+            }
+            assert new CompanionClient(host, "token", "", false).input("A", 55).equals("{}");
+            task.get(4, TimeUnit.SECONDS);
+        } finally {
+            HttpWire.paired("", "");
+            CompanionClient.closeAll();
+        }
+    }
+
     // A trusted certificate issued for localhost must not be accepted for a different host.
     private static void tlsHostname() throws Exception {
         try (ServerSocket server = SSLServerSocketFactory.getDefault().createServerSocket(
@@ -842,6 +885,7 @@ public final class TransportTest {
         noReplay("HTTP/1.1 409 Conflict\r\nContent-Length: 10\r\n\r\ntoken-body");
         cancelBlockedInput();
         tlsHostname();
+        pinnedTls();
         fruitBowlCamera();
         scopedCamera();
         managedRoute();

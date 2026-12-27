@@ -2,6 +2,8 @@
 pub(crate) mod cues;
 #[path = "handset.rs"]
 pub(crate) mod handset;
+#[path = "reverse.rs"]
+pub(crate) mod reverse;
 
 use std::collections::VecDeque;
 use std::convert::Infallible;
@@ -46,7 +48,7 @@ use crate::{HEIGHT, WIDTH};
 #[cfg(windows)]
 pub const VERSION: &str = match option_env!("IFRUIT_PLUGIN_VERSION") {
     Some(version) => version,
-    None => "0.8.0",
+    None => "0.9.0",
 };
 #[cfg(unix)]
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -758,6 +760,11 @@ impl Bridge {
         self.latest.receiver_count() > 0
     }
 
+    #[cfg(windows)]
+    pub(crate) fn pointer_down(&self) -> bool {
+        self.pointer.try_lock().is_ok_and(|p| p.owner.is_some())
+    }
+
     pub fn status_snapshot(&self) -> StatusSnapshot {
         // A change or expiry warrants a push. The countdown alone does not.
         #[cfg(unix)]
@@ -1077,10 +1084,17 @@ impl Bridge {
         };
         let mut status = status;
         self.events.write(&mut status);
+        status["android_tile"] = json!(reverse::active());
+        if reverse::active() {
+            status["view_only"] = json!(true);
+        }
         status
     }
 
     pub fn should_suppress_third_person(&self, now_ms: u64) -> bool {
+        if reverse::active() {
+            return false;
+        }
         if !self.stay_third_person.load(Ordering::Relaxed)
             || self.cell_cam_active.load(Ordering::Relaxed)
         {
@@ -1131,7 +1145,11 @@ impl Bridge {
         part.extend_from_slice(b"\r\n");
         // Serialize the last visibility check with the stow-time cache clear.
         self.latest.send_if_modified(|frame| {
-            if !current() || !self.visible.load(Ordering::Relaxed) || !self.has_viewer() {
+            if reverse::active()
+                || !current()
+                || !self.visible.load(Ordering::Relaxed)
+                || !self.has_viewer()
+            {
                 return false;
             }
             *frame = Some(Bytes::from(part));
@@ -1456,6 +1474,9 @@ impl Bridge {
         route_id: Option<u32>,
         sequence: bool,
     ) -> CommandResult {
+        if reverse::active() {
+            return Err(CommandError(StatusCode::CONFLICT, "android_tile"));
+        }
         let manual_back = !sequence && matches!(controls, [Control::Button(0x1b, _)]);
         let mut pending = self.commands.lock().unwrap_or_else(|e| e.into_inner());
         // A delayed Up from a closed app must never become a legacy wake.
@@ -1928,7 +1949,10 @@ async fn unpair_route(
         return rejected();
     }
     match bridge.rotate_credentials() {
-        Ok(()) => Json(json!({"ok": true, "unpaired": true})).into_response(),
+        Ok(()) => {
+            reverse::clear();
+            Json(json!({"ok": true, "unpaired": true})).into_response()
+        }
         Err(err) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({"ok": false, "error": err})),
@@ -2861,9 +2885,12 @@ impl RunningServer {
             .route("/api/unlock", post(unlock))
             .route("/api/lock", post(lock))
             .route("/api/resync", post(resync))
+            .route("/api/quick/messages", post(quick_messages_route))
+            .route_layer(axum::middleware::from_fn(reverse::block_input))
+            .route("/internal/android", get(reverse::pending))
+            .route("/internal/android/:action", post(reverse::receive))
             .route("/api/config", post(config_route))
             .route("/api/unpair", post(unpair_route))
-            .route("/api/quick/messages", post(quick_messages_route))
             .route("/api/ws", get(crate::ws::upgrade))
             .route("/stream", get(stream));
         #[cfg(any(unix, feature = "gallery"))]

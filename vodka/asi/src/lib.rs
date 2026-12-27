@@ -24,6 +24,8 @@ mod server;
 #[path = "../../../pengvin/ifruit-companion/src/ws.rs"]
 mod ws;
 include!(concat!(env!("OUT_DIR"), "/runtime_mod.rs"));
+mod android_tile;
+mod pacing;
 mod phone_companion;
 mod title;
 const WIDTH: u32 = 512;
@@ -265,6 +267,7 @@ extern "C" fn companion_start(base: usize, image_size: usize) -> bool {
 }
 #[unsafe(no_mangle)]
 extern "C" fn companion_stop() {
+    android_tile::stop();
     SESSION.lock().unwrap().take();
     phone_companion::stop();
 }
@@ -279,8 +282,13 @@ extern "C" fn companion_tick(menu: bool) -> State {
     let (play, bindings) = title::sample(menu || !unsafe { rendering() });
     let play = play && (phone_companion::is_phone_visible() || unsafe { gameplay_visible() });
     PLAY.store(play, Ordering::Relaxed);
+    let focused = !menu && ifruit::focused();
+    let private = android_tile::tick(play && focused && !title::camera());
     if let Some(bridge) = ifruit::INSTANCE.get() {
-        phone_touch::observer::sample(bridge, play, false, &|hash, args| {
+        if bridge.has_viewer() && bridge.pointer_down() {
+            phone_companion::portrait_activity();
+        }
+        phone_touch::observer::sample(bridge, play && !private, false, &|hash, args| {
             let mut out = [0; 2];
             // SAFETY: synchronous VISE tick and a fixed two-cell return buffer.
             unsafe { companion_read_native(hash, args.as_ptr(), args.len(), out.as_mut_ptr()) }
@@ -288,7 +296,12 @@ extern "C" fn companion_tick(menu: bool) -> State {
         });
     }
     ifruit::WAKE.publish(bindings);
-    let input = ifruit::poll(!menu && ifruit::focused(), play);
+    // An unfocused poll releases every held key and retires pending wake,
+    // aim and stow requests. It must run even while Android owns the screen.
+    let input = ifruit::poll(focused && !private, play && !private);
+    if input.key != 0 {
+        phone_companion::portrait_activity();
+    }
     State {
         key: input.key.into(),
         x: input.aim[0],

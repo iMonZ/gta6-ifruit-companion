@@ -1,0 +1,289 @@
+package com.gta6.ifruit;
+
+import android.app.*;
+import android.content.*;
+import android.content.pm.ServiceInfo;
+import android.content.res.Configuration;
+import android.graphics.*;
+import android.hardware.display.DisplayManager;
+import android.hardware.display.VirtualDisplay;
+import android.media.Image;
+import android.media.ImageReader;
+import android.media.projection.MediaProjection;
+import android.media.projection.MediaProjectionManager;
+import android.os.*;
+import android.view.WindowManager;
+import android.widget.Toast;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.util.concurrent.atomic.AtomicReference;
+
+/** One user grant, one virtual display. No audio, input, saved images or automatic reconnect. */
+public final class ShareService extends Service {
+    private static final String CHANNEL = "android.display";
+    private static final int NOTIFICATION = 805;
+    private static final long MAX_DURATION = 30 * 60_000L;
+    private static boolean requested; // Set and read only on the application main thread.
+
+    static boolean sharing() { return requested; }
+
+    static void start(Activity activity, Intent grant) {
+        if (requested) return;
+        activity.startForegroundService(new Intent(activity, ShareService.class).putExtra("grant", grant));
+        requested = true;
+    }
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final AtomicReference<ShareLink> link = new AtomicReference<>();
+    private MediaProjection projection;
+    private final HandlerThread thread = new HandlerThread("ifruit-share");
+    private Handler worker;
+    private volatile boolean stopping, haveFrame;
+    private volatile long lastSend, waitingSince;
+    private long started;
+    private boolean registered;
+
+    private final BroadcastReceiver lock = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) { finishShare(null); }
+    };
+    private final MediaProjection.Callback callback = new MediaProjection.Callback() {
+        @Override public void onStop() { finishShare(null); }
+        @Override public void onCapturedContentResize(int width, int height) {
+            if (!stopping && width > 0 && height > 0) worker.post(() -> resize(width, height));
+        }
+        @Override public void onCapturedContentVisibilityChanged(boolean visible) {
+            if (!visible && haveFrame) finishShare(null);
+        }
+    };
+
+    @Override public IBinder onBind(Intent intent) { return null; }
+
+    private Notification notification() {
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        NotificationChannel channel = new NotificationChannel(CHANNEL, "Screen sharing",
+                NotificationManager.IMPORTANCE_LOW);
+        channel.setShowBadge(false);
+        manager.createNotificationChannel(channel);
+        PendingIntent open = PendingIntent.getActivity(this, NOTIFICATION,
+                new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent stop = PendingIntent.getService(this, NOTIFICATION,
+                new Intent(this, ShareService.class).setAction("stop"), PendingIntent.FLAG_IMMUTABLE);
+        Notification.Builder card = new Notification.Builder(this, CHANNEL)
+                .setSmallIcon(android.R.drawable.ic_menu_view)
+                .setContentTitle("iFruit is sharing your screen")
+                .setContentText("Open Android on the in-game phone. Tap Stop to finish.")
+                .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
+                .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon) null,
+                        "Stop", stop).build());
+        if (Build.VERSION.SDK_INT >= 31) card.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
+        return card.build();
+    }
+
+    @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        if (!requested || intent == null || "stop".equals(intent.getAction())) {
+            finishShare(null);
+            return START_NOT_STICKY;
+        }
+        if (projection != null || stopping) return START_NOT_STICKY;
+        try {
+            startForeground(NOTIFICATION, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+            if (!ShareLink.ready(this) || !unlocked() || !notificationVisible()) {
+                finishShare("Screen sharing needs an unlocked phone, notifications and a secure pairing.");
+                return START_NOT_STICKY;
+            }
+            Intent grant = intent.getParcelableExtra("grant");
+            if (grant == null) throw new IllegalStateException("Missing consent");
+            projection = getSystemService(MediaProjectionManager.class)
+                    .getMediaProjection(Activity.RESULT_OK, grant);
+            if (projection == null) throw new IllegalStateException("Sharing cancelled");
+            thread.start();
+            worker = new Handler(thread.getLooper());
+            projection.registerCallback(callback, main);
+            IntentFilter screenOff = new IntentFilter(Intent.ACTION_SCREEN_OFF);
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(lock, screenOff, RECEIVER_NOT_EXPORTED);
+            else registerReceiver(lock, screenOff);
+            registered = true;
+            waitingSince = lastSend = started = SystemClock.elapsedRealtime();
+            Rect bounds = displayBounds();
+            worker.post(() -> begin(bounds));
+            main.postDelayed(check, 500);
+        } catch (RuntimeException denied) {
+            finishShare("Android could not start screen sharing. Try again from iFruit.");
+        }
+        return START_NOT_STICKY;
+    }
+
+    @SuppressWarnings("deprecation")
+    private Rect displayBounds() {
+        WindowManager window = getSystemService(WindowManager.class);
+        if (Build.VERSION.SDK_INT >= 30) return window.getMaximumWindowMetrics().getBounds();
+        Point size = new Point();
+        window.getDefaultDisplay().getRealSize(size);
+        return new Rect(0, 0, size.x, size.y);
+    }
+
+    @Override public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        // On newer Android the source can be just one app. Follow its size, not the display.
+        if (Build.VERSION.SDK_INT < 34 && worker != null && !stopping) {
+            Rect bounds = displayBounds();
+            worker.post(() -> resize(bounds.width(), bounds.height()));
+        }
+    }
+
+    private boolean unlocked() {
+        return getSystemService(PowerManager.class).isInteractive()
+                && !getSystemService(KeyguardManager.class).isKeyguardLocked();
+    }
+
+    private boolean notificationVisible() {
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        return manager.areNotificationsEnabled()
+                && manager.getNotificationChannel(CHANNEL).getImportance() != NotificationManager.IMPORTANCE_NONE;
+    }
+
+    private final Runnable check = new Runnable() {
+        @Override public void run() {
+            if (stopping) return;
+            long now = SystemClock.elapsedRealtime();
+            if (!unlocked() || !notificationVisible()) finishShare(null);
+            else if (now - started >= MAX_DURATION) finishShare("Screen sharing ended after 30 minutes.");
+            else if (now - lastSend > 4000 || (!haveFrame && now - waitingSince > 8000))
+                finishShare("Screen sharing timed out.");
+            else main.postDelayed(this, 500);
+        }
+    };
+
+    private void finishShare(String reason) {
+        if (stopping) return;
+        stopping = true;
+        if (reason != null) Toast.makeText(this, reason, Toast.LENGTH_LONG).show();
+        stopSelf();
+    }
+
+    @Override public void onDestroy() {
+        stopping = true;
+        requested = false;
+        main.removeCallbacks(check);
+        if (registered) unregisterReceiver(lock);
+        if (projection != null) {
+            projection.unregisterCallback(callback);
+            projection.stop();
+        }
+        // Close the socket separately from the encoder so a blocked send cannot delay Stop.
+        ShareLink active = link.getAndSet(null);
+        if (active != null) new Thread(active::close, "ifruit-share-stop").start();
+        if (worker != null) {
+            worker.post(() -> {
+                if (display != null) display.release();
+                if (reader != null) reader.close();
+                if (input != null) input.recycle();
+                if (output != null) output.recycle();
+                thread.quitSafely();
+            });
+        }
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        super.onDestroy();
+    }
+
+    // Everything below runs serially off the UI thread. The reader holds at most
+    // three images, and we only ever compress and send the newest available one.
+    private VirtualDisplay display;
+    private ImageReader reader;
+    private ShareFrames frames;
+    private ByteBuffer packed;
+    private Bitmap input, output;
+    private Canvas canvas;
+    private final ByteArrayOutputStream jpeg = new ByteArrayOutputStream(128 * 1024);
+
+    private void begin(Rect bounds) {
+        if (stopping) return;
+        try {
+            ShareLink transport = new ShareLink(this);
+            link.set(transport);
+            if (stopping) {
+                if (link.compareAndSet(transport, null)) transport.close();
+                return;
+            }
+            output = Bitmap.createBitmap(ShareFrames.WIDTH, ShareFrames.HEIGHT, Bitmap.Config.ARGB_8888);
+            canvas = new Canvas(output);
+            resize(bounds.width(), bounds.height());
+            pump();
+        } catch (IOException | RuntimeException failure) {
+            main.post(() -> finishShare("Open Android on the in-game phone first, then try sharing again."));
+        }
+    }
+
+    private void resize(int width, int height) {
+        if (stopping || output == null) return;
+        try {
+            ShareFrames next = new ShareFrames(width, height);
+            if (frames != null && frames.width == next.width && frames.height == next.height) return;
+            int dpi = getResources().getConfiguration().densityDpi;
+            ImageReader previous = reader;
+            reader = ImageReader.newInstance(next.width, next.height, PixelFormat.RGBA_8888, 3);
+            try {
+                if (display == null) {
+                    display = projection.createVirtualDisplay("iFruit", next.width, next.height, dpi,
+                            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.getSurface(), null, worker);
+                    if (display == null) throw new IllegalStateException("Display unavailable");
+                } else {
+                    display.resize(next.width, next.height, dpi);
+                    display.setSurface(reader.getSurface());
+                }
+            } finally {
+                if (previous != null) previous.close();
+            }
+            frames = next;
+            if (input != null) input.recycle();
+            input = Bitmap.createBitmap(next.width, next.height, Bitmap.Config.ARGB_8888);
+            packed = ByteBuffer.allocateDirect(next.width * next.height * 4);
+            canvas.drawColor(Color.BLACK);
+            // A fold or rotation gets its own first-frame deadline.
+            waitingSince = SystemClock.elapsedRealtime();
+            haveFrame = false;
+        } catch (RuntimeException failure) {
+            main.post(() -> finishShare("Android stopped sharing this screen."));
+        }
+    }
+
+    private byte[] latest(long now) throws IOException {
+        try (Image image = reader.acquireLatestImage()) {
+            if (image == null) return null;
+            Image.Plane plane = image.getPlanes()[0];
+            if (plane.getPixelStride() != 4 || image.getWidth() != frames.width
+                    || image.getHeight() != frames.height) throw new IOException("Unsupported screen format");
+            ShareFrames.pack(plane.getBuffer(), plane.getRowStride(), frames.width, frames.height, packed);
+            if (!frames.changed(packed, now)) return null;
+            input.copyPixelsFromBuffer(packed);
+        }
+        input.setHasAlpha(false);
+        canvas.drawBitmap(input, frames.left(), frames.top(), null);
+        jpeg.reset();
+        if (!output.compress(Bitmap.CompressFormat.JPEG, 75, jpeg) || jpeg.size() > 512 * 1024)
+            throw new IOException("Image encoding failed");
+        return jpeg.toByteArray();
+    }
+
+    private void pump() {
+        if (stopping) return;
+        long now = SystemClock.elapsedRealtime();
+        try {
+            byte[] image = latest(now);
+            ShareLink transport = link.get();
+            if (stopping || transport == null) return;
+            if (image != null || frames.heartbeat(now)) {
+                transport.send(image);
+                if (image != null) haveFrame = true;
+                lastSend = SystemClock.elapsedRealtime();
+                frames.sent(lastSend);
+            }
+            long spent = SystemClock.elapsedRealtime() - now;
+            if (!stopping) worker.postDelayed(this::pump, Math.max(1, frames.period(now) - spent));
+        } catch (IOException | RuntimeException failure) {
+            main.post(() -> finishShare("Sharing stopped. Check the connection and the Android tile."));
+        }
+    }
+}

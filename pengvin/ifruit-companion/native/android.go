@@ -1,0 +1,268 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"crypto/subtle"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"image"
+	"image/draw"
+	"image/jpeg"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/skip2/go-qrcode"
+)
+
+// The Android listener is pinned and has its own credentials. A previously
+// paired HTTP browser can neither redeem a tile QR nor upload a screen.
+type androidRelay struct {
+	parent       *relay
+	public, cert string
+	creds        credentials
+	ticket       ticket
+	mu           sync.Mutex
+	generation   string
+	decoder      chan struct{}
+}
+
+func newAndroid(s *relay, addr string, cfg *tls.Config) (*androidRelay, error) {
+	leaf := cfg.Certificates[0]
+	key, err := x509.MarshalPKCS8PrivateKey(leaf.PrivateKey)
+	if err != nil {
+		return nil, err
+	}
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte("ifruit-android-v1\x00" + s.creds.Token + "\x00" + s.creds.PIN))
+	secret := mac.Sum(nil)
+	digest := sha256.Sum256(leaf.Certificate[0])
+	return &androidRelay{
+		parent: s, public: addr, cert: hex.EncodeToString(digest[:]),
+		creds:   credentials{hex.EncodeToString(secret[:24]), hex.EncodeToString(secret[24:])},
+		decoder: make(chan struct{}, 1),
+	}, nil
+}
+
+func (a *androidRelay) bearer() string { return "Bearer " + a.creds.Token + ":" + a.creds.PIN }
+
+func (a *androidRelay) issue(generation string) (string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	code, err := a.ticket.issue(time.Now())
+	if err != nil {
+		return "", err
+	}
+	a.generation = generation
+	a.ticket.mu.Lock()
+	a.ticket.expires = time.Now().Add(time.Minute)
+	a.ticket.mu.Unlock()
+	q := url.Values{"host": {"https://" + a.public}, "cert": {a.cert}, "code": {code}}
+	return "ifruit://pair?" + q.Encode(), nil
+}
+
+func (a *androidRelay) redeem(ctx context.Context, auth string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.ticket.consume(auth, time.Now()) {
+		return false
+	}
+	// Closing the tile, starting a share or rotating the QR revokes the offer.
+	if a.generation == "0" {
+		return true
+	}
+	resp, err := a.game(ctx, "POST", "/paired", a.generation, nil)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode == http.StatusNoContent
+}
+
+func (a *androidRelay) game(ctx context.Context, method, path, id string, pixels []byte) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, "http://game/internal/android"+path, bytes.NewReader(pixels))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+a.parent.creds.Token+":"+a.parent.creds.PIN)
+	req.Header.Set("X-iFruit-Share", id)
+	return a.parent.proxy.Transport.RoundTrip(req)
+}
+
+func (a *androidRelay) pending(ctx context.Context) string {
+	resp, err := a.game(ctx, "GET", "", "", nil)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return ""
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 21))
+	if err != nil {
+		return ""
+	}
+	if _, err = strconv.ParseUint(string(data), 10, 64); err != nil {
+		return ""
+	}
+	return string(data)
+}
+
+func (a *androidRelay) poll(ctx context.Context) {
+	ticker := time.NewTicker(750 * time.Millisecond)
+	defer ticker.Stop()
+	last := ""
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			id := a.pending(ctx)
+			if id == "" || id == "0" || id == last {
+				continue
+			}
+			link, err := a.issue(id)
+			if err != nil {
+				continue
+			}
+			code, err := qrcode.New(link, qrcode.Medium)
+			if err != nil {
+				continue
+			}
+			// Include the QR quiet zone and let the game overlay it on the setup card.
+			gray := image.NewGray(image.Rect(0, 0, 432, 432))
+			draw.Draw(gray, gray.Bounds(), code.Image(432), image.Point{}, draw.Src)
+			resp, err := a.game(ctx, "POST", "/qr", id, gray.Pix)
+			if err == nil {
+				resp.Body.Close()
+				if resp.StatusCode == 204 {
+					last = id
+				}
+			}
+		}
+	}
+}
+
+func androidPixels(data []byte) ([]byte, error) {
+	c, err := jpeg.DecodeConfig(bytes.NewReader(data))
+	if err != nil || c.Width != 512 || c.Height != 1024 {
+		return nil, errors.New("expected 512x1024 JPEG")
+	}
+	src, err := jpeg.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	out := image.NewRGBA(src.Bounds())
+	draw.Draw(out, out.Bounds(), src, image.Point{}, draw.Src)
+	return out.Pix, nil
+}
+
+func (a *androidRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	protect(w)
+	if r.TLS == nil || r.Host != a.public || r.Header.Get("Origin") != "" || r.URL.RawPath != "" || r.URL.IsAbs() || len(r.TransferEncoding) != 0 {
+		http.Error(w, "invalid transport", 403)
+		return
+	}
+	if r.Method == "POST" && r.URL.Path == "/pair" {
+		if !a.redeem(r.Context(), r.Header.Get("Authorization")) {
+			http.Error(w, "invalid pairing", 403)
+			return
+		}
+		if a.parent.paired != nil {
+			a.parent.paired()
+		}
+		_, p, _ := net.SplitHostPort(a.public)
+		port, _ := strconv.Atoi(p)
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(struct {
+			credentials
+			Port int `json:"port"`
+		}{a.creds, port})
+		return
+	}
+	if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte(a.bearer())) != 1 {
+		http.Error(w, "invalid pairing", 403)
+		return
+	}
+	if companionRoute(r.Method, r.URL.Path) {
+		// Reuse normal allowlisting, stream framing, WS handling and unpair.
+		r.Host = a.parent.public
+		r.Header.Set("Authorization", "Bearer "+a.parent.creds.Token+":"+a.parent.creds.PIN)
+		a.parent.ServeHTTP(w, r)
+		return
+	}
+	if r.Method != "POST" || (r.URL.Path != "/api/share/start" && r.URL.Path != "/api/share/frame" && r.URL.Path != "/api/share/stop") {
+		http.NotFound(w, r)
+		return
+	}
+	id := r.Header.Get("X-iFruit-Share")
+	if _, err := hex.DecodeString(id); len(id) != 32 || err != nil || r.URL.RawQuery != "" {
+		http.Error(w, "invalid session", 400)
+		return
+	}
+	if r.ContentLength > 512<<10 || (r.ContentLength != 0 && r.URL.Path != "/api/share/frame") {
+		http.Error(w, "invalid length", 413)
+		return
+	}
+	var pixels []byte
+	if r.ContentLength != 0 {
+		select {
+		case a.decoder <- struct{}{}:
+			defer func() { <-a.decoder }()
+		default:
+			w.WriteHeader(429)
+			return
+		}
+		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 512<<10))
+		if err != nil {
+			w.WriteHeader(400)
+			return
+		}
+		pixels, err = androidPixels(data)
+		if err != nil {
+			w.WriteHeader(400)
+			return
+		}
+	}
+	resp, err := a.game(r.Context(), "POST", r.URL.Path[len("/api/share"):], id, pixels)
+	if err != nil {
+		w.WriteHeader(503)
+		return
+	}
+	defer resp.Body.Close()
+	w.WriteHeader(resp.StatusCode)
+}
+
+func (s *relay) startAndroid(ctx context.Context, ip, dir string, port int) (net.Listener, error) {
+	if port > 64535 {
+		return nil, errors.New("Android port outside range")
+	}
+	listener, err := net.Listen("tcp4", endpoint(ip, port+1000))
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := ensureSelfSignedTLS(dir, []string{ip})
+	if err != nil {
+		listener.Close()
+		return nil, err
+	}
+	a, err := newAndroid(s, listener.Addr().String(), cfg)
+	if err != nil {
+		listener.Close()
+		return nil, err
+	}
+	s.android = a
+	go serveWithTLS(listener, cfg, a)
+	go a.poll(ctx)
+	return listener, nil
+}

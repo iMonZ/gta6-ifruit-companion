@@ -2,6 +2,8 @@
 
 **For stock Vodka**, follow [ASI setup and migration](asi/INSTALL.md) or [build the ASI](asi/README.md). The following source kit and launcher instructions are for the legacy standalone executable.
 
+For the Android display tile, use the stock Vodka ASI. The legacy source kit has no VISE GameUI host and supports only game-to-phone viewing and input.
+
 ## Standalone source kit
 
 Standalone Vodka serves the same Android companion protocol as PengVIn. The executable owns the phone render capture, positional touch, input queue, third-person hooks and loopback HTTP server. It supports the retail Series X 1.0.2.1 title on Vodka `v0.9.0-rc.2`.

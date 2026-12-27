@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="1024" viewBox="0 0 512 1024">
+  <defs><linearGradient id="bg" x2="0%" y2="100%"><stop stop-color="#143637"/><stop offset="1" stop-color="#091518"/></linearGradient></defs>
+  <rect width="512" height="1024" fill="url(#bg)"/>
+  <g font-family="DejaVu Sans" text-anchor="middle" fill="#edfafa">
+    <text x="256" y="115" fill="#8cedc2" font-size="18" font-weight="bold" letter-spacing="4">IFRUIT COMPANION</text>
+    <text x="256" y="177" font-size="48" font-weight="bold">Android</text>
+    <rect x="40" y="216" width="432" height="432" rx="32" fill="#204445"/>
+    <g fill="none" stroke="#8cedc2" stroke-width="8" stroke-linecap="round">
+      <rect x="182" y="269" width="148" height="218" rx="24"/>
+      <path d="M238 463h36m-18-49v-84m-36 36 36-36 36 36"/>
+    </g>
+    <text x="256" y="553" font-size="29" font-weight="bold">Ready to share</text>
+    <text x="256" y="596" font-size="22" fill="#bfdddd">Select to show pairing QR</text>
+    <text x="256" y="728" font-size="26" font-weight="bold">On your Android phone</text>
+    <text x="256" y="776" font-size="23">Pair in iFruit Companion,</text>
+    <text x="256" y="811" font-size="23">then choose Share screen.</text>
+    <text x="256" y="920" font-size="21" fill="#8cedc2">Back ends sharing</text>
+  </g>
+</svg>

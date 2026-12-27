@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! One completed GPU readback at a time. Never encode on the rendering thread.
-use super::mono_ms;
+use super::{mono_ms, pacing::Cadence};
 use std::sync::{
     Arc, Condvar, Mutex,
     atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed},
 };
 use std::time::Duration;
+static CADENCE: Cadence = Cadence::new();
 static VIEWER: AtomicBool = AtomicBool::new(false);
 static CAMERA: AtomicBool = AtomicBool::new(false);
 static LAST: AtomicU64 = AtomicU64::new(0);
@@ -30,10 +31,16 @@ pub fn jpeg_quality() -> u8 {
     QUALITY.load(Relaxed) as u8
 }
 pub fn set_fps_limit(f: u32) {
-    FPS.store(f.clamp(10, 60), Relaxed)
+    let f = f.clamp(10, 60);
+    if FPS.swap(f, Relaxed) != f {
+        CADENCE.reset();
+    }
 }
 pub fn set_jpeg_quality(q: u8) {
-    QUALITY.store(q.clamp(35, 90).into(), Relaxed)
+    let q = u32::from(q.clamp(35, 90));
+    if QUALITY.swap(q, Relaxed) != q {
+        CADENCE.reset();
+    }
 }
 pub fn is_unlocked() -> bool {
     VIEWER.load(Relaxed)
@@ -50,7 +57,9 @@ pub fn is_viewfinder_mode() -> bool {
     CAMERA.load(Relaxed)
 }
 pub fn set_viewfinder_mode(v: bool) {
-    CAMERA.store(v, Relaxed)
+    if CAMERA.swap(v, Relaxed) != v {
+        CADENCE.reset();
+    }
 }
 pub fn is_phone_visible() -> bool {
     let t = LAST.load(Relaxed);
@@ -88,6 +97,10 @@ unsafe extern "C" {
     fn read_frame(dst: *mut u8) -> i32;
 }
 #[unsafe(no_mangle)]
+pub(crate) extern "C" fn portrait_activity() {
+    CADENCE.reset();
+}
+#[unsafe(no_mangle)]
 extern "C" fn portrait_seen() {
     let now = mono_ms();
     if now.saturating_sub(LAST.swap(now, Relaxed)) > 300 {
@@ -96,21 +109,25 @@ extern "C" fn portrait_seen() {
 }
 #[unsafe(no_mangle)]
 extern "C" fn stream_mode() -> u32 {
-    if !VIEWER.load(Relaxed) || STOP.load(Relaxed) {
+    if !VIEWER.load(Relaxed) || STOP.load(Relaxed) || crate::android_tile::capture_blocked() {
         return 0;
     }
-    fps_limit() | (u32::from(is_viewfinder_mode()) << 8)
+    let camera = is_viewfinder_mode();
+    if REFRESH.load(Relaxed) {
+        CADENCE.reset();
+    }
+    CADENCE.fps(mono_ms(), fps_limit(), camera) | (u32::from(camera) << 8)
 }
 pub fn start_encoder() -> std::io::Result<()> {
     std::thread::Builder::new()
         .name("iFruit JPEG".into())
         .spawn(|| {
             let mut rgba = vec![0; 512 * 1024 * 4];
-            let mut last = Vec::new();
+            let mut last = vec![0; rgba.len()];
             let mut quality = 0;
             while !STOP.load(Relaxed) {
                 let frame = unsafe { read_frame(rgba.as_mut_ptr()) };
-                if frame == 0 {
+                if frame == 0 || crate::android_tile::capture_blocked() {
                     std::thread::sleep(Duration::from_millis(if VIEWER.load(Relaxed) {
                         2
                     } else {
@@ -128,11 +145,15 @@ pub fn start_encoder() -> std::io::Result<()> {
                     }
                 }
                 let q = jpeg_quality();
-                if !REFRESH.swap(false, Relaxed) && last == rgba && q == quality {
+                if CADENCE.repeated(
+                    mono_ms(),
+                    frame == 1 && !is_viewfinder_mode(),
+                    REFRESH.swap(false, Relaxed),
+                    (&last, quality),
+                    (&rgba, q),
+                ) {
                     continue;
                 }
-                quality = q;
-                last.clone_from(&rgba);
                 let mut bytes = Vec::with_capacity(64000);
                 let mut encoder = jpeg_encoder::Encoder::new(&mut bytes, q);
                 encoder.set_sampling_factor(jpeg_encoder::SamplingFactor::F_2_2);
@@ -140,6 +161,11 @@ pub fn start_encoder() -> std::io::Result<()> {
                     .encode(&rgba, 512, 1024, jpeg_encoder::ColorType::Rgba)
                     .is_ok()
                 {
+                    if crate::android_tile::capture_blocked() {
+                        continue;
+                    }
+                    quality = q;
+                    std::mem::swap(&mut last, &mut rgba);
                     let mut b = BUS.lock().unwrap();
                     b.0 += 1;
                     b.1 = Arc::new(bytes);

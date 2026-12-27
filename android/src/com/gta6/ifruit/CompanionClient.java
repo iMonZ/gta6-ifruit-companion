@@ -149,7 +149,7 @@ public final class CompanionClient {
         public boolean viewer = true; // Older servers omit the subscription flag.
         public boolean batchInput;
         public boolean ws;
-        boolean standbyNotices, promptPresent, callHandoff;
+        boolean standbyNotices, promptPresent, callHandoff, followCapable;
         int endedCallId;
         long deliveryDelay;
         Notice notice, gameCall;
@@ -386,6 +386,10 @@ public final class CompanionClient {
         }
         s.config = o.optBoolean("config", false);
         s.headerAuth = o.optBoolean("header_auth", false);
+        // Vodka supports authenticated status pushes without the PengVIn notice extension.
+        // Missing visibility must never count as a confirmed close.
+        s.followCapable = s.ws && s.headerAuth && s.batchInput
+                && o.opt("phone_visible") instanceof Boolean && o.opt("viewer") instanceof Boolean;
         s.viewOnly = o.optBoolean("view_only", false);
         s.nativeWaiting = s.viewOnly && o.optBoolean("native_waiting", false);
         s.touch = o.optBoolean("touch", false);
@@ -659,7 +663,7 @@ public final class CompanionClient {
                     + "Connection: keep-alive\r\nContent-Length: 0\r\n\r\n";
             while (true) {
                 Socket raw = socket.get();
-                boolean reuse = raw != null && endpoint.key.equals(hostKey)
+                boolean reuse = raw != null && endpoint.poolKey.equals(hostKey)
                         && System.nanoTime() - lastResponseNs < IDLE_NS;
                 try {
                     if (!reuse) {
@@ -669,7 +673,7 @@ public final class CompanionClient {
                         Socket connected = endpoint.connect(raw);
                         in = new BufferedInputStream(connected.getInputStream(), 8192);
                         out = connected.getOutputStream();
-                        hostKey = endpoint.key;
+                        hostKey = endpoint.poolKey;
                     }
                     out.write(request.getBytes(StandardCharsets.US_ASCII));
                     out.flush();

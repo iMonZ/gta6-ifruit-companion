@@ -227,7 +227,7 @@ public final class MjpegStream implements Runnable {
         HttpWire.Endpoint endpoint = new HttpWire.Endpoint(client.streamUrl());
         raw.setReceiveBufferSize(131072);
         Socket connected = endpoint.connect(raw);
-        activeSocket = connected;
+        // Keep the raw socket for UI cancellation. Closing TLS can write close_notify.
         OutputStream out = connected.getOutputStream();
         String request = "GET " + endpoint.path + " HTTP/1.1\r\n"
                 + "Host: " + endpoint.authority + "\r\n"

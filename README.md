@@ -38,6 +38,12 @@
 | **Touch-ready phone mods** | Direct touch, list scrolling, page swipes, and slider drags across popular VISE and PengVIn phone mods, with route-scoped input safety and **View only** protection for unsupported overlays. |
 | **One-scan QR and web client** | Each desktop package embeds the auto-managed relay and serves the signed Android APK straight from your PC (even offline). Scan one 5-minute QR to pair, or tap **Use the web companion** in any browser with zero install. |
 
+## Mirror Android in the game
+
+Open **Android** on the in-game phone and press Select again for a one-time pairing QR. Confirm the address in the Android app, tap **Share to game** and choose the app to display. Control stays on Android. Back closes the tile. Forward capture and remote input pause while the tile owns the display.
+
+See [encrypted pairing and sharing](android/README.md#share-android-with-the-in-game-phone) and [streaming benchmarks](docs/bidirectional-mirroring.md) for PengVIn and stock Vodka with VISE.
+
 ## Android handset mode
 
 [Set up Android lock-screen alerts and driving directions](android/README.md#android-handset-mode) to receive calls and texts while the app is in the background. Camera gyro smoothing is enabled by default. For supported incoming calls the desktop plugin can read the caller picture and ringtone directly from your installed game.

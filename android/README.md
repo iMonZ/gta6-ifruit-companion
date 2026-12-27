@@ -1,6 +1,15 @@
-# iFruit Companion — Android App (v0.8.0)
+# iFruit Companion — Android App (v0.9.0)
 
 Pure Java Android app (`minSdk 29`, `targetSdk 34`) built with Android SDK build tools only (no Gradle).
+
+## Share Android with the in-game phone
+
+1. Install the 0.9.0 Android app and the matching desktop build. Open **Android** on the in-game phone. The tile needs PengVIn's phone app API (ABI 1.7 or later) or stock Vodka with the VISE GameUI plugin. The legacy Vodka source kit and browser client can still view the game phone.
+2. Press **Select** again on the controller or keyboard. Scan the QR with a scanner that can open `ifruit://` links. Check the PC address and tap **Pair this phone**. The QR works once for 60 seconds. Alternatively use **Pair Android securely** on the PC setup page. Existing web pairings use a separate code.
+3. Keep **Android** open in-game. Tap **Share to game** in the app. Allow notifications for the Stop action. Choose one app in Android's sharing prompt when available. Earlier Android versions may offer only the entire display, including notifications. The in-game display is visible to anyone watching or recording the game.
+4. Control the app on Android. Press **Back** in the game or tap **Stop** in Android's notification to end sharing. Locking the phone, hiding a shared app, or losing the connection also ends it. A dropped connection can leave the last frame on the tile for up to three seconds. Each session requires fresh Android consent and ends after 30 minutes.
+
+The desktop relay listens on the selected private IPv4 address. The Android port is the normal phone port plus 1000 (usually **9768/TCP**). Allow it only on the trusted network. The QR binds the connection to the relay certificate. If the certificate or address changes, request a fresh QR. The legacy web installation page and HTTP relay remain available for compatibility. They cannot start screen sharing.
 
 ## Live display
 
@@ -9,6 +18,15 @@ The entire `512×1024` game image stays centered at its original aspect ratio. O
 When a PengVIn app opens sideways, turn your Android phone to landscape. With auto-rotate enabled, wide pages fill the available width or height and the controls handle moves into the right margin when it fits. Taps and swipes follow the displayed layout. With portrait lock, turn the handset so its top edge points left to read a sideways page. Upright apps and older hosts keep the portrait frame.
 
 If the app supports **Rotate**, turning Android while the page is active also asks the game to turn that app. Opening the app, resuming, resizing a window, using split screen or turning with the controls sheet open leaves it alone. Turning during a drag cancels the gesture. Use **Rotate** in the sheet to switch the app explicitly, including with portrait lock. The game's own controls still work.
+
+## Follow the game and use the volume buttons
+
+Two optional settings work with PengVIn and Vodka. Turn them on in **Setup** and tap **Save and connect**.
+
+- **Follow the in-game phone from standby**. Stow iFruit and leave the Android app open on **Tap to wake**. Open the phone with the controller or keyboard to bring the picture back on Android. Close it in the game to return to standby. If you leave Android during a session opened by the game, the game phone stays open. Use **Stow** to put it away from Android. The app waits for a fresh opening after reconnecting. It leaves other active viewers and calls alone. This requires the normal authenticated WebSocket connection. Android can still sleep on standby.
+- **Use volume buttons to take photos**. Press either volume button in the live camera to take a picture. Holding it takes one photo. The buttons control Android volume elsewhere, including while Save and Retake are showing.
+
+Both options start off. The phone image still travels from the game to Android. See [reverse display feasibility](../docs/bidirectional-mirroring.md) for the separate Android screen-sharing design.
 
 ## Item previews
 
@@ -101,6 +119,8 @@ JAVA_HOME=/path/to/jdk17 ANDROID_HOME=/path/to/android-sdk ./android/build.sh
 Override signing keystore with `KEYSTORE=/path/to/debug.keystore ./android/build.sh` if updating an existing local install with a different debug cert.
 
 ## Tests
+
+After building the APK, run `python3 android/tests/follow.py` from the repository root for a focused emulator test of both status formats through the native relay. It uses the same prerequisites as the full emulator suite.
 
 The disposable emulator test needs Go 1.23+ and `zbarimg` for QR decoding. It runs the native helper on loopback and pairs through a forwarded port.
 
