@@ -1,0 +1,13 @@
+trial,launch,profile,phone,runner_limit,buffers,proton_frames
+pg-fold7-v1,pg,PengVIn,Fold7,,,
+pg-redmagic-v1,pg,PengVIn,REDMAGIC,,,
+pg-redmagic-v2,pg,PengVIn,REDMAGIC,,,
+pg-fold7-v3,pg,PengVIn,Fold7,,,
+vod-redmagic-v1,vod1,Vodka limit,REDMAGIC,1,2,3
+vod-fold7-v11,vod1,Vodka limit,Fold7,1,2,3
+vod-fold7-v2,vod2,Vodka reference,Fold7,0,2,3
+vod-redmagic-v2,vod2,Vodka reference,REDMAGIC,0,2,3
+vod-redmagic-v13,vod3,Vodka reference,REDMAGIC,0,2,3
+vod-fold7-v3,vod3,Vodka reference,Fold7,0,2,3
+vod-fold7-v4,vod4,Vodka limit,Fold7,1,2,3
+vod-redmagic-v4,vod4,Vodka limit,REDMAGIC,1,2,3

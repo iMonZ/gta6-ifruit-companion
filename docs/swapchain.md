@@ -1,6 +1,6 @@
 # Vodka presentation limits during Android mirroring
 
-The runner limit alone gave the lowest observed median and p95 frame age on both phones. Keep the default launch settings for now. Each combination ran in just one game process, and the clock estimate can move by several milliseconds. Reducing Proton's limit as well lost the advantage on the desktop clock.
+The [build 44 repeat](queue-44.md) found no consistent advantage from reducing the runner limit. In the earlier experiment below, the runner limit alone gave the lowest observed median and p95 frame age on both phones. Keep the default launch settings for now. Each combination ran in just one game process, and the clock estimate can move by several milliseconds. Reducing Proton's limit as well lost the advantage on the desktop clock.
 
 ## Trying the runner limit on Linux
 

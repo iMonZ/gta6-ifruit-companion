@@ -610,3 +610,17 @@ The outer JSON keys are the trial names. Desktop times are microseconds relative
 | observations | Desktop capture start and end, matching input stamp or null, and contrast margin |
 
 The last included sequence is the highest assembled by second 17. Earlier gaps remain in the counts. The last picture may still be encoding when Android stops capturing. The export never invents a send or a reply for that picture. A byte mismatch, ambiguous sequence, missing time interval or clock shift of at least 1 ms fails the check. The [study](../../docs/startup.md) explains why some desktop fields are empty.
+
+## Repeated presentation trials
+
+Run these commands from the repository root. The first comparison checks each window against the relative timing traces. The second rebuilds the [build 44](../../docs/queue-44.md) group table using the launch plan and frame-time readouts.
+
+```sh
+python3 scripts/benchmark/startup.py docs/queue-44.json.gz | cmp - docs/queue-44.csv
+python3 scripts/benchmark/replay_groups.py docs/queue-44 | cmp - docs/queue-44.groups.csv
+python3 -m unittest discover -s scripts/benchmark -p 'test_replay_groups.py'
+```
+
+For a new series, use the startup probes above with the shipping policy for every share. Keep a separate launch log. Verify the settings in the game process and check the Proton game surface with `swapchain.display_profile`. Assign a unique trial ID to every attempt and preserve execution order in the plan. An attempt with missing data needs its own explanation and a fresh ID for a repeat. The plan maps each included trial to a launch, profile and phone. The frame-time CSV uses the same trial IDs and includes the sample index, observation midpoint in ms, FPS and the frame-time readout in ms. Leave unreadable values blank.
+
+`replay_groups.py` computes one median per column across runs on the same profile and phone. It sums counts, preserves missing age percentiles if a run lacks coverage, and weights each run equally regardless of desktop capture speed. The payload rate counts bytes at the relay's complete-picture event, including subsequently rejected pictures, from second 1 inclusive through second 17 exclusive. It excludes network overhead, feedback and incomplete pictures.

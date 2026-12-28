@@ -1,0 +1,7 @@
+profile,phone,trials,sent,accepted,refreshes,unanswered,matched,samples,to_observation_ms,age_median_ms,age_p95_ms,assembly_to_observation_median_ms,assembly_to_observation_p95_ms,readout_ms,mbit_s
+PengVIn,Fold7,2,843,843,0,0,1264,1284,191.906,88.699,115.615,52.048,72.554,19.65,1.716
+PengVIn,REDMAGIC,2,832,832,0,0,1289,1295,275.595,115.485,148.479,52.843,77.313,20.85,1.699
+Vodka limit,REDMAGIC,2,832,832,0,0,1344,1346,296.618,131.246,167.446,69.685,95.665,26.05,1.69
+Vodka limit,Fold7,2,841,841,0,0,1376,1384,160.371,105.149,134.398,69.182,88.977,25.9,1.733
+Vodka reference,Fold7,2,841,841,0,0,1344,1347,187.372,105.812,133.778,66.336,85.436,24.5,1.731
+Vodka reference,REDMAGIC,2,831,831,0,0,1282,1284,303.547,128.784,164.342,65.648,87.544,24.075,1.685
