@@ -156,9 +156,9 @@ public final class CompanionClient {
         long deliveryDelay;
         Notice notice, gameCall;
         final List<Notice> gameMessages = new ArrayList<>();
-        String icon, drive = "";
+        String icon;
+        Handset.Drive drive;
         int tone;
-        boolean inVehicle;
         PhonePrompt phonePrompt;
         String promptIcon = "";
         int promptTone;
@@ -361,12 +361,10 @@ public final class CompanionClient {
         }
         JSONObject nav = o.optJSONObject("drive");
         if (nav != null && s.gameHooked && Boolean.TRUE.equals(nav.opt("vehicle"))) {
-            s.inVehicle = true;
-            double d = nav.optDouble("distance", -1);
-            String dir = Handset.direction(nav.optDouble("bearing", Double.NaN));
-            s.drive = d >= 0 && d < 100000 && !dir.isEmpty()
-                    ? d < 35 ? "Waypoint reached" : dir + "  Waypoint · " + Math.round(d) + " m"
-                    : "Driving · Set a waypoint on the game map";
+            int remaining = nav.has("remaining_ms") ? nav.optInt("remaining_ms", 0) : 3500;
+            if (remaining > 0)
+                s.drive = new Handset.Drive(nav.optDouble("distance", -1),
+                        nav.optDouble("bearing", Double.NaN), nav.optDouble("ground_mps", -1), remaining);
         }
         s.callHandoff = Boolean.TRUE.equals(o.opt("call_handoff"));
         if (s.standbyNotices) {

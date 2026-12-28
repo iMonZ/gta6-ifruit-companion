@@ -1,7 +1,7 @@
 // Read-only observations of retail 1.0.2.1 UI providers. Layout references:
 // elmariolo/vice-versa 3d2d55b (phone_state.cpp), VISE text_labels profile.
 use super::*;
-use crate::server::handset::{Call, Drive, directions};
+use crate::server::handset::{Call, Drive, Vehicle, directions};
 use std::time::Instant;
 
 static SCREEN_AT: AtomicU64 = AtomicU64::new(0);
@@ -639,17 +639,24 @@ fn drive(invoke: &Native<'_>) -> Drive {
     if (a == 0 && b == 0) || invoke(0xe2da35f466854298, &[a, b, 0, 0, 0])?[0] & 1 == 0 {
         return None;
     }
+    let xy = |v: u64| (f32::from_bits(v as u32), f32::from_bits((v >> 32) as u32));
+    let position = invoke(0x6c660bb25792a0f9, &[a, b, 1])
+        .map(|v| xy(v[0]))
+        .filter(|(x, y)| x.is_finite() && y.is_finite());
     let target = || {
+        let here = position?;
         if invoke(0x3954a11bdfd4e440, &[])?[0] & 1 == 0 {
             return None;
         }
-        let xy = |v: u64| (f32::from_bits(v as u32), f32::from_bits((v >> 32) as u32));
         let goal = xy(invoke(0x3c0878c4d64cf2f8, &[])?[0]);
-        let here = xy(invoke(0x6c660bb25792a0f9, &[a, b, 1])?[0]);
         let heading_radians = f32::from_bits(invoke(0x91d0aaf83dcf226a, &[a, b])?[0] as u32);
         directions(here, goal, heading_radians)
     };
-    Some(target())
+    Some(Vehicle {
+        player: [a, b],
+        position,
+        waypoint: target(),
+    })
 }
 pub(crate) fn sample(bridge: &Bridge, playing: bool, ring_transition: bool, invoke: &Native<'_>) {
     let now = Instant::now();
@@ -876,7 +883,12 @@ mod tests {
                     _ => panic!("unexpected native"),
                 })
             };
-            assert_eq!(drive(&handler), result);
+            let observation = drive(&handler);
+            assert_eq!(observation.map(|car| car.waypoint), result);
+            if let Some(car) = observation {
+                assert_eq!(car.position, Some((30., -1.)));
+                assert_eq!(car.player, [77, 8]);
+            }
         }
     }
 

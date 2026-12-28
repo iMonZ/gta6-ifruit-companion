@@ -108,6 +108,41 @@ mod tests {
         assert!(!h.permits("ring1", now));
     }
     #[test]
+    fn speed_needs_two_recent_fixes_and_never_sends_world_coordinates() {
+        let h = Handset::default();
+        let now = Instant::now();
+        let car = |x, id| {
+            Some(Vehicle {
+                player: [id, 7],
+                position: Some((x, 10.)),
+                waypoint: None,
+            })
+        };
+        let fix = |ms, car| {
+            h.update(now + Duration::from_millis(ms), None, vec![], car);
+            let mut packet = json!({});
+            h.write(&mut packet);
+            packet
+        };
+        assert!(fix(0, car(0., 1))["drive"].get("ground_mps").is_none());
+        let p = fix(500, car(5., 1));
+        assert_eq!(p["drive"]["ground_mps"], 10.);
+        assert_eq!(p["drive"].as_object().unwrap().len(), 3);
+        assert_eq!(fix(1000, car(5., 1))["drive"]["ground_mps"], 0.);
+        assert!(fix(1500, None).get("drive").is_none());
+        for (ms, x, player) in [
+            (2000, 6., 1),
+            (2500, 7., 2),
+            (2550, 7., 2),
+            (4000, 9., 2),
+            (4500, 500., 2),
+            (5000, f32::NAN, 2),
+        ] {
+            assert!(fix(ms, car(x, player))["drive"].get("ground_mps").is_none());
+        }
+    }
+
+    #[test]
     fn clockwise_driver_bearings() {
         assert_eq!(directions((0., 0.), (100., 0.), 0.), Some((100., 90.)));
         // Game heading is counterclockwise from north, in radians.
@@ -163,12 +198,33 @@ pub(crate) struct Call {
     pub icon: u64,
     pub tone: u8,
 }
-pub(crate) type Drive = Option<Option<(f32, f32)>>;
+// The identity and coordinates stay on the host. Only relative guidance and
+// an estimate of horizontal speed during real elapsed time go on the wire.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Vehicle {
+    pub player: [u64; 2],
+    pub position: Option<(f32, f32)>,
+    pub waypoint: Option<(f32, f32)>,
+}
+pub(crate) type Drive = Option<Vehicle>;
+
+fn ground_speed(last: Drive, current: Drive, interval: Duration) -> Option<f32> {
+    let (a, b) = (last?, current?);
+    // Reject extra samples taken during call transitions, stalls and jumps.
+    if a.player != b.player || !(250..=1200).contains(&interval.as_millis()) {
+        return None;
+    }
+    let ((x, y), (x2, y2)) = (a.position?, b.position?);
+    let mps = (x2 - x).hypot(y2 - y) / interval.as_secs_f32();
+    (mps <= 120.).then_some(mps)
+}
+
 #[derive(Default)]
 struct State {
     last: Option<Instant>,
     call: Option<Call>,
     drive: Drive,
+    speed: Option<f32>,
     id: u32,
     message_id: u32,
     messages: std::collections::VecDeque<(Instant, Value)>,
@@ -209,6 +265,9 @@ impl Handset {
         {
             s.id = (s.id % 0x7fffffff) + 1;
         }
+        s.speed = s
+            .last
+            .and_then(|t| ground_speed(s.drive, drive, now.saturating_duration_since(t)));
         s.last = Some(now);
         s.call = call;
         s.drive = drive;
@@ -258,12 +317,15 @@ impl Handset {
             }
         }
         if let Some(d) = s.drive {
-            v["drive"] = match d {
-                Some((distance, bearing)) => {
-                    json!({"vehicle":true,"distance":distance,"bearing":bearing})
-                }
-                None => json!({"vehicle":true}),
-            };
+            let mut vehicle = json!({"vehicle":true, "remaining_ms": left.as_millis() as u64});
+            if let Some((distance, bearing)) = d.waypoint {
+                vehicle["distance"] = json!(distance);
+                vehicle["bearing"] = json!(bearing);
+            }
+            if let Some(speed) = s.speed {
+                vehicle["ground_mps"] = json!(speed);
+            }
+            v["drive"] = vehicle;
         }
     }
     pub fn permits(&self, key: &str, now: Instant) -> bool {

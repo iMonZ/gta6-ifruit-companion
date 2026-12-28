@@ -19,10 +19,10 @@ public final class HandsetService extends Service implements WsClient.Listener {
     private static final String CONNECTION = "handset.link", CALLS = "handset.calls",
                                 MESSAGES = "handset.messages", NAV = "handset.drive";
     static volatile boolean foreground, playingGameTone;
-    private static volatile String drive = "";
+    private static volatile Handset.Drive drive;
     private static volatile long driveUntil;
-    static String directions() {
-        return now() < driveUntil ? drive : "";
+    static Handset.Drive directions() {
+        return now() < driveUntil ? drive : null;
     }
     private static long now() {
         return SystemClock.elapsedRealtime();
@@ -88,7 +88,8 @@ public final class HandsetService extends Service implements WsClient.Listener {
     private final Runnable clearDrive = () -> {
         if (now() >= driveUntil) {
             manager.cancel(DRIVE);
-            drive = lastDrive = "";
+            drive = null;
+            lastDrive = "";
         }
     };
 
@@ -224,7 +225,7 @@ public final class HandsetService extends Service implements WsClient.Listener {
                 return;
             }
             long received = s.receivedAt - s.deliveryDelay;
-            updateDrive(s.drive);
+            updateDrive(s.drive, received);
             messages(s, received);
             PhonePrompt p = s.phonePrompt;
             CompanionClient.Notice n = s.gameCall != null ? s.gameCall : s.notice;
@@ -246,18 +247,19 @@ public final class HandsetService extends Service implements WsClient.Listener {
         });
     }
 
-    private void updateDrive(String info) {
-        if (info.isEmpty()) {
-            if (!drive.isEmpty()) {
+    private void updateDrive(Handset.Drive reading, long received) {
+        if (reading == null || received + reading.lifetime <= now()) {
+            if (drive != null) {
                 driveUntil = 0;
                 clearDrive.run();
             }
             return;
         }
-        drive = info;
-        driveUntil = now() + 3500;
+        drive = reading;
+        driveUntil = received + reading.lifetime;
         ui.removeCallbacks(clearDrive);
-        ui.postDelayed(clearDrive, 3550);
+        ui.postDelayed(clearDrive, Math.max(0, driveUntil - now()) + 50);
+        String info = reading.notice;
         if (!lastDrive.isEmpty() && (info.equals(lastDrive) || now() - lastDriveUpdate < 1000))
             return;
         lastDrive = info;

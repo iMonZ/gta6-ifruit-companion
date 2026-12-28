@@ -895,9 +895,9 @@ public final class TransportTest {
                 CompanionClient.Status stale = new CompanionClient.Status();
                 stale.gameCall = CompanionClient.Notice.from(1,900,"call","Marina","");
                 stale.gameMessages.add(CompanionClient.Notice.from(2,900,"sms","Marina","Hello"));
-                stale.drive = "Driving";
+                stale.drive = new Handset.Drive(50, 90, 10, 3000);
                 ws.receiveStatus(stale, 1200);
-                assert stale.gameCall == null && stale.gameMessages.isEmpty() && stale.drive.isEmpty();
+                assert stale.gameCall == null && stale.gameMessages.isEmpty() && stale.drive == null;
                 ws.receiveStatus(field, 0);
                 assert !ws.sendEdit(8, field, insert, () -> false) : "inactive field";
                 assert !ws.sendEdit(8, page, insert, () -> true) : "gesture page armed typing";

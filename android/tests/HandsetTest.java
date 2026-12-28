@@ -26,6 +26,16 @@ public class HandsetTest {
         check(g.step(.2f, .25f) == 0 && g.step(0, dt) == 0);
     }
     public static void main(String[] args) {
+        Handset.Drive route = new Handset.Drive(1550, -90, 20, 3000);
+        check(route.distance.equals("1.6 km") && route.direction.equals("Left"));
+        check(route.speed.equals("72") && route.description().contains("Direct to waypoint"));
+        check(new Handset.Drive(35, 450, 0, 4000).direction.equals("Right"));
+        Handset.Drive arrived = new Handset.Drive(34, 180, -1, 100);
+        check(arrived.notice.equals("Waypoint reached") && Double.isNaN(arrived.bearing));
+        Handset.Drive unknown = new Handset.Drive(201, Double.NaN, 125, 9000);
+        check(unknown.speed.equals("—") && unknown.distance.equals("Set a waypoint"));
+        check(unknown.lifetime == 3500 && !unknown.description().contains("Direct"));
+        check(new Handset.Drive(-1, 45, Double.NaN, -1).lifetime == 0);
         check(Handset.showCall("abc", "abc", 999, 1000, false));
         check(!Handset.showCall("abc", "abc", 1000, 1000, false));
         check(!Handset.showCall("old", "abc", 991, 1000, false));

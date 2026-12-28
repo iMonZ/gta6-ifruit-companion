@@ -962,10 +962,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
             if (!resumed) return;
             if (ShareService.sharing() != (sharePanel.getVisibility() == View.VISIBLE)) refreshSharePanel();
             updateStats(); // Expire old HTTP timings even when only WebSocket status is active.
-            TextView label = findViewById(R.id.driveInfo);
-            String info = HandsetService.directions();
-            label.setVisibility(info.isEmpty() ? View.GONE : View.VISIBLE);
-            label.setText(info);
+            notices.dashboard(HandsetService.directions());
             main.postDelayed(this, 500);
         }
     };

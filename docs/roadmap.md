@@ -12,3 +12,5 @@ These are acceptance criteria for future releases. The version in a test build d
 For every milestone, check the signed or packaged artifacts separately from instrumented previews. Record the test environment, sample counts, failures, uncertainty and known limitations. Keep reproducible regression tests and accessible instructions for setup, recovery and removal. Preserve existing installations and saves during qualification. Release publication is a separate decision.
 
 The [streaming studies](bidirectional-mirroring.md) track the current measurements. The [Android stream report](stream-report.md) explains the on-device measurements and their limits.
+
+The [driving dashboard preview](driving.md) covers direct waypoint guidance and estimated speed. Road routing and physical fold continuity remain open.

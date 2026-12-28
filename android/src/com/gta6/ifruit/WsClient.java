@@ -81,8 +81,7 @@ final class WsClient implements Runnable {
             status.endedCallId = 0;
             status.gameCall = null;
             status.gameMessages.clear();
-            status.drive = "";
-            status.inVehicle = false;
+            status.drive = null;
         }
         status.deliveryDelay = Math.max(0, frameAge);
         searchRoute = status.catalogSearch != null ? status.routeId : 0;

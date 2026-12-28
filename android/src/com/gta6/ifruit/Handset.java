@@ -13,6 +13,36 @@ final class Handset {
         return ARROWS[(int) Math.round((degrees % 360) / 45) & 7];
     }
 
+    // A waypoint points straight to a map pin. Never imply a road turn or ETA.
+    static final class Drive {
+        private static final String[] COMPASS = {"Ahead", "Ahead right", "Right", "Behind right",
+                "Behind", "Behind left", "Left", "Ahead left"};
+        final String speed, distance, direction, notice;
+        final double bearing;
+        final int lifetime;
+
+        Drive(double metres, double angle, double mps, int remaining) {
+            lifetime = Math.min(3500, Math.max(0, remaining));
+            speed = mps >= 0 && mps <= 120 ? Long.toString(Math.round(mps * 3.6)) : "—";
+            boolean pin = metres >= 0 && metres < 100000 && Double.isFinite(angle);
+            boolean arrived = pin && metres < 35;
+            bearing = pin && !arrived ? angle % 360 : Double.NaN;
+            direction = !pin ? "Game map" : arrived ? "Within 35 m"
+                    : COMPASS[(int) Math.round(bearing / 45) & 7];
+            distance = !pin ? "Set a waypoint" : arrived ? "At waypoint" : metres < 1000
+                    ? Math.round(metres) + " m"
+                    : String.format(java.util.Locale.US, "%.1f km", metres / 1000);
+            notice = !pin ? "Driving · Set a waypoint on the game map"
+                    : arrived ? "Waypoint reached" : direction(bearing) + "  Waypoint · " + distance;
+        }
+
+        String description() {
+            return (speed.equals("—") ? "Speed unavailable" : "Estimated " + speed + " kilometres per hour")
+                    + ". " + (Double.isFinite(bearing) ? "Direct to waypoint, " + direction + ", " : "")
+                    + distance;
+        }
+    }
+
     static boolean validIcon(String value) {
         return value != null && value.matches("[0-9a-f]{16}") && !value.equals("0000000000000000")
                 && !value.equals("54632661c87478b8");

@@ -11,6 +11,7 @@ import java.util.function.Consumer;
 
 /** Foreground-only alerts and scoped prompts. No video session or gameplay keys. */
 final class StandbyNotices implements WsClient.Listener {
+    private final DriveDashboard dashboard;
     private final View card, date, brand, spacer, column;
     private final TextView name, body, clock;
     private final ImageView icon;
@@ -35,6 +36,7 @@ final class StandbyNotices implements WsClient.Listener {
             resize();
             showPreview();
         });
+        dashboard = standby.findViewById(R.id.driveInfo);
         column = standby.findViewById(R.id.standbyColumn);
         spacer = standby.findViewById(R.id.standbySpacer);
         card = standby.findViewById(R.id.noticeCard);
@@ -50,13 +52,19 @@ final class StandbyNotices implements WsClient.Listener {
         });
     }
 
+    void dashboard(Handset.Drive reading) {
+        if (dashboard.update(reading)) resize();
+    }
+
     void resize() {
         android.content.res.Configuration config = card.getResources().getConfiguration();
-        boolean compact = config.screenHeightDp < 475 * Math.max(1, config.fontScale);
+        boolean driving = dashboard.present() && !prompts.visible();
+        dashboard.setVisibility(driving ? View.VISIBLE : View.GONE);
+        boolean compact = config.screenHeightDp < (driving ? 645 : 475) * Math.max(1, config.fontScale);
         boolean shortPrompt = compact && prompts.visible();
         date.setVisibility(compact ? View.GONE : View.VISIBLE);
         brand.setVisibility(compact ? View.GONE : View.VISIBLE);
-        clock.setVisibility(shortPrompt ? View.GONE : View.VISIBLE);
+        clock.setVisibility(shortPrompt || (driving && compact) ? View.GONE : View.VISIBLE);
         spacer.setVisibility(shortPrompt ? View.GONE : View.INVISIBLE);
         clock.setTextSize(compact ? 44 : 82);
         float density = card.getResources().getDisplayMetrics().density;
