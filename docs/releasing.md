@@ -7,3 +7,20 @@ Use a Linux checkout with GitHub CLI signed in to the project, the [Android SDK 
 3. Review the diff and commit the release files on main. Keep notes outside the tree or commit them before building. Run `./scripts/release.py verify` to repeat package checks. Avoid repackaging individual files in the release directory.
 4. Run `./scripts/release.py publish --notes /path/to/notes.md`. This checks the build record, tags and pushes main atomically, uploads only the named assets to a draft, checks their hashes, publishes as latest and compares every anonymous latest download to the local build. If an upload fails, inspect the draft and tag before retrying. Keep published assets immutable.
 5. Run `./scripts/release.py remote-check` to repeat the download verification and regenerate manager files under `dist/v<version>/`. Replace only the linked iFruit entry in the PengVIn community catalog with `pengvin-linked.json`. Update the existing VIper listing with the ZIP under `VIper/` and the stock Vodka instructions. PortWatch reads the repository manifest. Append the new version from `aVIary/mods/ifruit-companion.json` to the registry entry, preserving its history and curator fields. Verify the catalog after the upstream review. These external review and listing steps are separate from GitHub publication.
+
+## Check repeat packaging
+
+With the same checkout, build tools, compiled inputs and pinned signed APK, two packaging runs should produce identical distribution checksums. Run these commands in Bash from the project root. The output folders are separate from the release directory.
+
+```bash
+export RUSTUP_TOOLCHAIN=1.100.1
+work=$(mktemp -d)
+(umask 022 && TZ=UTC bash scripts/package.sh "$work/a")
+(umask 077 && TZ=Pacific/Honolulu bash scripts/package.sh "$work/b")
+cmp "$work/a/SHA256SUMS.txt" "$work/b/SHA256SUMS.txt"
+(cd "$work/b" && sha256sum -c SHA256SUMS.txt)
+```
+
+Before the archive changes, two consecutive builds changed the PengVIn catalog checksum and the standalone Vodka kit checksum even when their contents were identical. The tar now uses a fixed timestamp and normalizes access modes. The source ZIPs use the earliest ZIP timestamp in UTC and omit host-specific extra fields. The standalone kit also sorts paths. Staging leaves source timestamps unchanged. The [release tests](../scripts/test_release.py) compare standalone archives under both sets of environment settings.
+
+The local build 46 repeat matched all nine assets. A fresh extraction also passed the PengVIn installer’s status, guided install, remove and rollback checks. This verifies repeated packaging on one build host. It does not cover an independently rebuilt APK, another compiler or a different operating system.

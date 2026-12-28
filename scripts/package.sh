@@ -54,7 +54,10 @@ cp "$mod"/tests/{e2e,test_e2e}.py "$dest/tests/"
 cp "$mod"/relay/{ifruit-relay.py,install-relay.sh} "$dest/relay/"
 (cd "$dest" && find . -type f -printf '%P\0' | LC_ALL=C sort -z | xargs -0 sha256sum) >"$stage/files.sha256"
 mv "$stage/files.sha256" "$dest/"
-tar --sort=name --owner=0 --group=0 --numeric-owner -C "$stage" -czf "$out/ifruit-companion-pengvin-linux-x86_64.tar.gz" ifruit-companion
+# A repeated package must not change the catalog hash just because the
+# staging directory was created at a different time or with a different umask.
+tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 --mode='u+rwX,go+rX,go-w' \
+    -C "$stage" -czf "$out/ifruit-companion-pengvin-linux-x86_64.tar.gz" ifruit-companion
 if [[ $pengvin_only == true ]]; then
     cd "$out"
     sha256sum iFruitCompanion.apk ifruit-companion-pengvin-linux-x86_64.tar.gz > SHA256SUMS.txt
@@ -63,7 +66,19 @@ if [[ $pengvin_only == true ]]; then
 fi
 install -m755 relay/ifruit-relay.py "$out/ifruit-relay.py"
 # Create a fresh archive so removed files cannot linger across packaging runs.
-zip -q "$stage/ifruit-companion-relay.zip" LICENSE relay/{ifruit-relay.py,install-relay.sh,README.md,ifruit-companion.service.example}
+(
+    export TZ=UTC
+    files=(LICENSE relay/{ifruit-relay.py,install-relay.sh,README.md,ifruit-companion.service.example})
+    mkdir "$stage/relay"
+    for file in "${files[@]}"; do
+        mode=644
+        [[ $file == relay/*.py || $file == relay/*.sh ]] && mode=755
+        install -m"$mode" "$file" "$stage/$file"
+    done
+    cd "$stage"
+    touch -d @315532800 "${files[@]}"
+    zip -q -X ifruit-companion-relay.zip "${files[@]}"
+)
 mv "$stage/ifruit-companion-relay.zip" "$out/"
 ./vodka/package.sh "$out"
 RUSTUP_TOOLCHAIN=1.98.1 IFRUIT_OUTPUT="$out" ./vodka/asi/package.sh

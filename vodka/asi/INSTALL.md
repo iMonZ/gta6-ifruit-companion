@@ -25,6 +25,10 @@ Use Python 3.9 or later. Close the game and extract this ZIP **outside** the run
 
 **Guided setup** works with the keyboard. Run `python3 install.py` on Linux or `py -3 install.py` on Windows. Paste the folder containing the runner EXE, `vise-bundle.json`, `vise_core.dll`, `SDL3.dll`, `xinput1_4.dll` and `plugins`. Quoted paths are accepted. Check the detected runner and folder, type one of the actions shown, then type `yes` to confirm. Press Enter at any prompt to exit without changes. Keep the game closed throughout setup.
 
+**Folder names on Linux and Proton.** The installer recognizes Windows files regardless of capitalization. A single `Plugins` folder works. If it reports an ambiguous name, look for two entries such as `Plugins` and `plugins`. Close the game, back up both outside the runner and check which one the launcher uses before moving the extra entry out of the way. Keep the managed plugin with its matching receipt and backups. Run **status** again before applying changes.
+
+If redirected Windows output shows sequences like `\u0418`, the terminal encoding could not display that character. The path on disk stays unchanged. For readable UTF-8 logs run `py -3 -X utf8 install.py status "C:\Games\Your runner"` and open the output as UTF-8.
+
 **Command line** users can run these commands directly. Replace the quoted path with the same folder. Install, rollback and remove take effect without another prompt.
 
 ```sh

@@ -20,6 +20,15 @@ for file in relay/install-relay.sh vodka/build.sh vodka/launch/Play-Vodka.sh; do
 done
 
 asset=ifruit-companion-vodka-standalone.zip
-(cd -- "$stage" && zip -q -r "$asset" LICENSE README.md relay vodka pengvin)
+(
+    cd -- "$stage"
+    # ZIP dates start in 1980. Keep timestamps, modes and entry order
+    # independent of the build host without touching any source files.
+    export LC_ALL=C TZ=UTC
+    entries=(LICENSE README.md relay vodka pengvin)
+    find "${entries[@]}" -type d -exec chmod 755 {} +
+    find "${entries[@]}" -exec touch -d @315532800 {} +
+    find "${entries[@]}" -print | sort | zip -q -X "$asset" -@
+)
 mv -- "$stage/$asset" "$output/$asset"
 printf '%s\n' "$output/$asset"

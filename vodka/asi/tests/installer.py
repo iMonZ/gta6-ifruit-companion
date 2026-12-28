@@ -4,6 +4,7 @@
 import contextlib
 import hashlib
 import io
+import os
 import runpy
 from unittest.mock import patch
 import json
@@ -54,8 +55,8 @@ class Installer(unittest.TestCase):
         self.package(b"one")
 
     def tearDown(self):
-        for name in ("data/saves/game", "ifruit_companion.json", "plugins/other.asi"):
-            self.assertEqual((self.root / name).read_bytes(), b"untouched")
+        for path in (self.root / "data/saves/game", self.root / "ifruit_companion.json", self.plugins / "other.asi"):
+            self.assertEqual(path.read_bytes(), b"untouched")
 
     def package(self, data):
         self.payload.write_bytes(data)
@@ -260,6 +261,93 @@ runpy.run_path(script, run_name='__main__')
                                                     pending=dest, operation=action)))
             self.assertIn("Invalid pending", self.invoke("remove", False))
             self.assertEqual(self.target.read_bytes(), b"one")
+
+    def test_redirected_output_cannot_report_failure_after_a_successful_install(self):
+        self.root = self.root.rename(self.base / "Тест игры")
+        self.plugins = self.root / "plugins"
+        env = dict(os.environ, PYTHONIOENCODING="ascii:strict")
+        for action in ("install", "remove", "rollback"):
+            result = subprocess.run([sys.executable, self.script, action, self.root],
+                                    capture_output=True, env=env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(f"Verified {action}".encode(), result.stdout)
+        self.assertEqual((self.root / "plugins" / self.target.name).read_bytes(), b"one")
+
+    def test_mixed_case_runner_and_existing_installation(self):
+        self.invoke("install")
+        target = self.target.rename(self.plugins / "IFRUIT-Companion.ASI")
+        self.plugins = self.plugins.rename(self.root / "Plugins")
+        target = self.plugins / target.name
+        self.receipt.rename(self.vault / "Receipt.json")
+        self.vault.rename(self.root / ".IFruit-Companion")
+        (self.root / "profiles").rename(self.root / "Profiles")
+        self.bundle.rename(self.root / "VISE-Bundle.JSON")
+        (self.root / "SDL3.dll").rename(self.root / "sdl3.DLL")
+        (self.root / "vodka.exe").rename(self.root / "Vodka.EXE")
+        self.assertIn("matches this package", self.invoke("status"))
+        self.package(b"two")
+        self.guide(f'"{self.root}"\ninstall\nyes\n')
+        self.assertEqual(target.read_bytes(), b"two")
+        self.invoke("rollback")
+        self.assertEqual(target.read_bytes(), b"one")
+        self.invoke("remove")
+        self.assertFalse(target.exists())
+        self.invoke("rollback")
+        self.assertEqual((target.parent / self.target.name).read_bytes(), b"one")
+
+    def test_mixed_case_conflicts_and_unsupported_runner(self):
+        for name in ("Scripts", "MODS"):
+            folder = self.root / name
+            folder.mkdir()
+            file = folder / "iFruit_companion_helper.luau"
+            file.write_bytes(b"untouched")
+            self.assertIn("conflicting", self.invoke("status", False))
+            self.assertIn("conflicting", self.invoke("install", False))
+            self.assertEqual(file.read_bytes(), b"untouched")
+            file.unlink()
+        (self.root / "VIctory.EXE").write_bytes(PE)
+        self.assertIn("Unsupported", self.invoke("install", False))
+        self.assertFalse(self.target.exists())
+        self.assertFalse(self.vault.exists())
+
+    def test_ambiguous_windows_names_block_changes(self):
+        if (self.root / "PLUGINS").exists():
+            self.skipTest("This filesystem cannot hold case aliases")
+        self.invoke("install")
+        self.package(b"two")
+        for original in (self.plugins, self.target, self.receipt, self.vault,
+                         self.root / "vodka.exe", self.root / "profiles"):
+            twin = original.with_name(original.name.upper())
+            if original.is_dir():
+                twin.mkdir()
+            else:
+                twin.write_bytes(original.read_bytes())
+            self.assertIn("Ambiguous", self.invoke("install", False))
+            self.assertEqual(self.target.read_bytes(), b"one")
+            if twin.is_dir():
+                twin.rmdir()
+            else:
+                twin.unlink()
+
+    def test_guided_case_change_does_not_install_a_second_plugin(self):
+        if (self.root / "PLUGINS").exists():
+            self.skipTest("This filesystem cannot hold case aliases")
+        manage = runpy.run_path(str(self.script))["manage"]
+        answers = iter(["install", "yes"])
+        foreign = self.plugins / "IFRUIT-COMPANION.ASI"
+
+        def prompt(_):
+            value = next(answers)
+            if value == "yes":
+                foreign.write_bytes(b"manual")
+            return value
+
+        with patch("builtins.input", prompt), contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(ValueError):
+                manage("setup", self.root)
+        self.assertEqual(foreign.read_bytes(), b"manual")
+        self.assertFalse(self.target.exists())
+        self.assertFalse(self.vault.exists())
 
     def test_runner_scope(self):
         (self.root / "vodka.exe").rename(self.root / "victory.exe")

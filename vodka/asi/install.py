@@ -37,6 +37,24 @@ def plain(path, directory=False):
     return True
 
 
+def member(folder, name):
+    """Match Windows filenames on Proton hosts without guessing between aliases."""
+    key = name.casefold()
+    matches = [p for p in folder.iterdir() if p.name.casefold() == key]
+    check(len(matches) <= 1, f"Ambiguous {name} in {folder}. Resolve duplicate names first.")
+    return matches[0] if matches else folder / name
+
+
+def locations(root):
+    check(plain(root, directory=True), f"Missing runner folder {root}")
+    plugins = member(root, "plugins")
+    check(plain(plugins, directory=True), "Install VISE first. Missing plugins folder.")
+    target = member(plugins, PLUGIN)
+    vault = member(root, ".ifruit-companion")
+    receipt = member(vault, "receipt.json") if plain(vault, directory=True) else vault / "receipt.json"
+    return target, vault, receipt
+
+
 def read(path):
     check(plain(path), f"Missing {path}")
     return path.read_bytes()
@@ -52,11 +70,11 @@ def x64(path):
 
 
 def preflight(root):
-    check(not plain(root / "victory.exe"),
+    check(not plain(member(root, "victory.exe")),
           "Unsupported victory.exe. VIvidia hit a GPU timeout in testing. See INSTALL.md.")
-    matches = [root / name for name in RUNNERS if plain(root / name)]
+    matches = [path for path in (member(root, name) for name in RUNNERS) if plain(path)]
     check(len(matches) == 1, "Choose a folder containing exactly one of " + ", ".join(RUNNERS))
-    bundle = json.loads(read(root / "vise-bundle.json"))
+    bundle = json.loads(read(member(root, "vise-bundle.json")))
     version = bundle.get("version", "") if isinstance(bundle, dict) else ""
     check(isinstance(version, str) and re.fullmatch(r"0\.\d+\.\d+", version)
           and tuple(map(int, version.split("."))) >= (0, 9, 8)
@@ -65,12 +83,13 @@ def preflight(root):
           and bundle.get("entry_proxy") == "xinput1_4.dll"
           and bundle.get("core_library") == "vise_core.dll",
           "Use the x64 VISE 0.9.8 bundle for retail 1.0.2.1 with the XInput proxy.")
-    for file in [matches[0], root / "SDL3.dll", root / "vise_core.dll", root / "xinput1_4.dll"]:
-        x64(file)
-    profiles = root / "profiles"
+    x64(matches[0])
+    for name in ("SDL3.dll", "vise_core.dll", "xinput1_4.dll"):
+        x64(member(root, name))
+    profiles = member(root, "profiles")
     check(plain(profiles, directory=True), "Missing VISE profiles directory.")
     for prefix, schema in (("", "vise.profile.v1"), ("natives.", "vise.native_map.v1")):
-        path = profiles / (prefix + "1.0.2.1.json")
+        path = member(profiles, prefix + "1.0.2.1.json")
         profile = json.loads(read(path))
         check(isinstance(profile, dict) and profile.get("schema") == schema
               and profile.get("build") == "1.0.2.1", f"Wrong VISE profile at {path}")
@@ -79,15 +98,15 @@ def preflight(root):
                   and str(profile.get("coff_timestamp")).lower() == "0x6af783d4",
                   f"Unsupported retail image in {path}")
     for name in ("plugins", "scripts", "mods"):
-        folder = root / name
+        folder = member(root, name)
         if plain(folder, directory=True):
             for file in folder.iterdir():
-                if file.name == PLUGIN and name == "plugins":
+                if file.name.casefold() == PLUGIN and name == "plugins":
                     continue
                 stem = re.sub("[^a-z0-9]", "", file.stem.lower())
                 check(not stem.startswith(("ifruit", "phone2d", "fruitbowl")),
                       f"Move the potential conflicting mod outside the runner first: {file}")
-    if matches[0].name == "victory-amd.exe":
+    if matches[0].name.casefold() == "victory-amd.exe":
         print("Experimental Bogdy profile. See INSTALL.md for tested build and limits.")
     print(f"Found {matches[0].name} and VISE {version}. Runtime compatibility requires a game test.")
 
@@ -142,12 +161,12 @@ def state(receipt, current):
 
 def verified_backup(vault, previous):
     check(previous, "No prior managed version to restore.")
-    payload = read(vault / (previous + ".bak"))
+    payload = read(member(vault, previous + ".bak"))
     check(digest(payload) == previous, "Backup checksum mismatch. No files replaced.")
     return payload
 
 
-def guide(root, current, previous, resume):
+def guide(target, current, previous, resume):
     choices = {}
     if current != EXPECTED:
         choices["install"] = "Use the plugin in this package."
@@ -158,14 +177,14 @@ def guide(root, current, previous, resume):
     if resume:
         choices[resume] = "Finish the interrupted operation. Only the receipt will change."
 
-    print(f"Runner folder: {root}")
+    print(f"Runner folder: {target.parent.parent}")
     for name, description in choices.items():
         print(f"  {name:<10} {description}")
     action = input("Choose an action or press Enter to quit: ").strip().lower()
     if not action:
         return None
     check(action in choices, "That action is unavailable. No files changed.")
-    print(f"Selected {action} for {root / 'plugins' / PLUGIN}")
+    print(f"Selected {action} for {target}")
     if input("Is the game closed and do you want to continue? Type yes: ").strip().lower() == "yes":
         return action
     return None
@@ -173,16 +192,16 @@ def guide(root, current, previous, resume):
 
 def manage(action, root):
     check(action in ("status", "setup", "install", "remove", "rollback"), "Unknown action.")
-    check(plain(root, directory=True), f"Missing runner folder {root}")
-    plugins = root / "plugins"
-    check(plain(plugins, directory=True), "Install VISE first. Missing plugins folder.")
-    target = plugins / PLUGIN
-    vault = root / ".ifruit-companion"
-    plain(vault, directory=True)
-    receipt = vault / "receipt.json"
+    target, vault, receipt = locations(root)
     old = read(target) if plain(target) else None
     current = digest(old) if old is not None else None
     record = state(receipt, current)
+
+    def recheck():
+        check(locations(root) == (target, vault, receipt)
+              and (read(target) if plain(target) else None) == old
+              and state(receipt, current) == record, "Installation changed. Try again.")
+
     applied = record.operation is not None and current == record.pending
     previous = record.previous
     if applied:
@@ -208,17 +227,13 @@ def manage(action, root):
             print("Package SHA-256:", EXPECTED)
             print("Verified backup SHA-256:", previous or "none")
             return
-        action = guide(root, current, previous, resume)
+        action = guide(target, current, previous, resume)
         if not action:
             print("No files changed.")
             return
         # The runner or another installer may have changed while waiting
         # for input. Never apply a stale choice to a different installation.
-        check(plain(root, directory=True) and plain(plugins, directory=True),
-              "Runner folder changed. Try again.")
-        plain(vault, directory=True)
-        check((read(target) if plain(target) else None) == old
-              and state(receipt, current) == record, "Installation changed. Try again.")
+        recheck()
         if action != "remove":
             preflight(root)
 
@@ -237,7 +252,7 @@ def manage(action, root):
         payload = None
 
     vault.mkdir(exist_ok=True)
-    lock = vault / "setup.lock"
+    lock = member(vault, "setup.lock")
     plain(lock)
     with lock.open("a+b") as guard:
         if os.name == "nt":
@@ -247,8 +262,7 @@ def manage(action, root):
         else:
             import fcntl
             fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        check((read(target) if plain(target) else None) == old
-              and state(receipt, current) == record, "Installation changed. Try again.")
+        recheck()
         if finish:
             write(receipt, json.dumps(dict(installed=current, previous=previous)).encode())
             print(f"Completed interrupted {action}. Plugin already matched the requested state.")
@@ -259,7 +273,7 @@ def manage(action, root):
 
 def replace(target, vault, receipt, old, current, previous, payload, action):
     if old is not None:
-        backup = vault / (current + ".bak")
+        backup = member(vault, current + ".bak")
         if not plain(backup):
             write(backup, old)
         check(read(backup) == old, "Backup verification failed. No files replaced.")
@@ -280,6 +294,10 @@ def replace(target, vault, receipt, old, current, previous, payload, action):
 
 
 if __name__ == "__main__":
+    # Redirected Windows logs can use a code page that cannot represent the
+    # runner's name. Keep the real path intact and escape only log output.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="backslashreplace")
     parser = argparse.ArgumentParser(description=__doc__, epilog="Run with no arguments for guided setup.")
     parser.add_argument("action", choices=("status", "install", "rollback", "remove"))
     parser.add_argument("folder", type=Path, help="Folder containing the runner EXE and VISE")

@@ -1,9 +1,13 @@
 """Exercise release gates in an isolated copy of the versioned inputs."""
 
 import contextlib
+import hashlib
+import os
 import shutil
+import subprocess
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -58,6 +62,24 @@ class ReleaseTests(unittest.TestCase):
         Path("SHA256SUMS.txt").write_text("")
         with self.assertRaisesRegex(SystemExit, "checksum"):
             release.verify()
+
+
+class SourceArchiveTests(unittest.TestCase):
+    def test_standalone_metadata_is_stable(self):
+        # Run the real staging script twice with different local times and modes.
+        with tempfile.TemporaryDirectory() as temp:
+            builds = []
+            for zone, mask in [("UTC", 0o022), ("Pacific/Honolulu", 0o077)]:
+                output = Path(temp) / str(mask)
+                subprocess.run(["bash", release.ROOT / "vodka/package.sh", output],
+                               check=True, env=dict(os.environ, TZ=zone), umask=mask,
+                               stdout=subprocess.DEVNULL)
+                archive = output / release.KIT
+                builds.append(archive.read_bytes())
+                with zipfile.ZipFile(archive) as kit:
+                    self.assertEqual(kit.getinfo("vodka/build.sh").external_attr >> 16 & 0o777, 0o755)
+                    self.assertEqual(kit.getinfo("README.md").external_attr >> 16 & 0o777, 0o644)
+            self.assertEqual(hashlib.sha256(builds[0]).digest(), hashlib.sha256(builds[1]).digest())
 
 
 if __name__ == "__main__":
