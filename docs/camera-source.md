@@ -2,6 +2,8 @@
 
 [Setup and limits](camera-pro.md#save-a-second-video-from-the-pc) · [Live clips](camera-source-live.csv) · [Wi-Fi replay](camera-source-replay.csv)
 
+This report covers build 34. [Build 35](camera-budget.md) changes what happens when the buffer fills and adds an optional 60-second window.
+
 A PC copy takes its pictures from the same camera stream as the original phone recording. It can recover a picture the relay saw before Wi-Fi pacing or a blocked socket caused the viewer to miss it. It cannot repair a slow source, replace a picture the game never published or make the live viewfinder respond faster.
 
 ## How the second save works

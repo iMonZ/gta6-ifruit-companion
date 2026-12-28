@@ -14,18 +14,29 @@ import java.util.concurrent.TimeUnit;
 final class SourceCopy implements AutoCloseable {
     private final CompanionClient client;
     private final long route;
+    private final boolean extended;
+    private volatile int seconds;
+    private long recordedMs;
     private final String viewer, id = UUID.randomUUID().toString().replace("-", "");
     private final FutureTask<Boolean> start = new FutureTask<>(() -> {
         try (Socket raw = new Socket()) {
             request(raw, "start", "");
             return true;
+        } catch (IOException failure) {
+            seconds = -1;
+            throw failure;
         }
     });
     private volatile Socket active;
     private volatile boolean cancelled;
     private boolean consumed;
 
-    SourceCopy(CompanionClient client, long route, String viewer) {
+    int windowSeconds() { return seconds; }
+
+    void stopped(long elapsedMs) { recordedMs = elapsedMs; }
+
+    SourceCopy(CompanionClient client, long route, String viewer, boolean extended) {
+        this.extended = extended;
         this.client = client;
         this.route = route;
         this.viewer = viewer;
@@ -37,6 +48,7 @@ final class SourceCopy implements AutoCloseable {
         if (!endpoint.pinned() || client.authHeader == null || viewer == null)
             throw new IOException("Secure pairing required");
         Socket socket = endpoint.connect(raw);
+        if (extended && "start".equals(action)) range = "X-iFruit-Clip-Seconds: 60\r\n";
         String request = "POST " + endpoint.path + " HTTP/1.1\r\nHost: " + endpoint.authority
                 + "\r\nAuthorization: " + client.authHeader
                 + "\r\nX-iFruit-Viewer: " + viewer + "\r\nX-iFruit-Clip: " + id
@@ -48,6 +60,8 @@ final class SourceCopy implements AutoCloseable {
         HttpWire.Response response = HttpWire.readResponse(in);
         if (response.code != ("finish".equals(action) ? 200 : 204))
             throw new IOException("PC copy unavailable");
+        // A build 34 relay accepts the start but only knows the 30-second window.
+        if ("start".equals(action)) seconds = extended && response.copySeconds == 60 ? 60 : 30;
         return new DataInputStream(response.content(in));
     }
 
@@ -60,15 +74,19 @@ final class SourceCopy implements AutoCloseable {
     }
 
     Frames open(long first, long last) throws Exception {
-        if (first < 0 || last - first < 250_000 || last - first > 30_000_000
-                || !start.get(4, TimeUnit.SECONDS)) throw new IOException("Outside capture window");
+        if (first < 0 || last - first < 250_000 || !start.get(4, TimeUnit.SECONDS)
+                || recordedMs > seconds * 1000L) throw new IOException("Outside capture window");
+        // The first network read can predate Record. Trim a stale leading
+        // picture instead of losing an on-time Stop near the limit.
+        long from = Math.max(first, last - seconds * 1_000_000L);
+        if (last - from < (last - first) * 9 / 10) throw new IOException("Camera clock changed");
         Socket raw = new Socket();
         active = raw;
         if (cancelled) throw new IOException("Cancelled");
         DataInputStream in = request(raw, "finish",
-                "X-iFruit-First: " + first + "\r\nX-iFruit-Last: " + last + "\r\n");
+                "X-iFruit-First: " + from + "\r\nX-iFruit-Last: " + last + "\r\n");
         consumed = true;
-        return new Frames(in, route, first, last);
+        return new Frames(in, route, from, last, seconds);
     }
 
     @Override public void close() {
@@ -92,12 +110,16 @@ final class SourceCopy implements AutoCloseable {
         private final ClipQueue.Sample sample = new ClipQueue.Sample();
 
         Frames(DataInputStream input, long route, long first, long last) throws IOException {
+            this(input, route, first, last, 30);
+        }
+
+        Frames(DataInputStream input, long route, long first, long last, int seconds) throws IOException {
             this.input = input;
             this.route = route;
             this.first = first;
             this.last = last;
             remaining = input.readInt();
-            if (remaining < 2 || remaining > 910) throw new IOException("Invalid picture count");
+            if (remaining < 2 || remaining > (seconds == 60 ? 1810 : 910)) throw new IOException("Invalid picture count");
         }
 
         ClipQueue.Sample next() throws IOException {

@@ -15,7 +15,7 @@ from camera_emulator import decode, picture, recording, saved
 from emulator import adb, shell, tap, views, wait_for
 
 
-def exercise(f, port, code, local, apk, *, slow=False):
+def exercise(f, port, code, local, apk, *, slow=False, extended=False):
     shell('settings put secure immersive_mode_confirmations confirmed')
     shell('wm dismiss-keyguard')
     adb('install', '--no-incremental', '-r', apk)
@@ -36,8 +36,17 @@ def exercise(f, port, code, local, apk, *, slow=False):
             break
         shell('input swipe 500 1770 500 950 400')
     assert ui['chkSourceCopy'].get('checked') == 'false'
+    assert 'chkLongCopy' not in ui
     tap(ui['chkSourceCopy'])
-    assert views()['chkSourceCopy'].get('checked') == 'true'
+    ui = views()
+    assert ui['chkSourceCopy'].get('checked') == 'true'
+    if 'chkLongCopy' not in ui:
+        shell('input swipe 500 1770 500 1350 400')
+        ui = views()
+    assert ui['chkLongCopy'].get('checked') == 'false'
+    if extended:
+        tap(ui['chkLongCopy'])
+        assert views()['chkLongCopy'].get('checked') == 'true'
     for _ in range(5):
         ui = views()
         if 'connectBtn' in ui:
@@ -63,15 +72,17 @@ def exercise(f, port, code, local, apk, *, slow=False):
         button = views()['camRecord']
         before = saved()
         tap(button)
-        time.sleep(2.5)
+        time.sleep(32 if extended else 2.5)
         assert recording(button)
         tap(button)
-        wait_for(lambda: len(saved() - before) == 2, timeout=20)
+        wait_for(lambda: len(saved() - before) == 2, timeout=60 if extended else 20)
         original, copy = sorted(saved() - before)
         stamps = decode(original, 'original')
         recovered = decode(copy, 'pc-copy')
         assert recovered[-1] >= stamps[-1] * .8
         assert all(abs(t - round(t / .08) * .08) < .001 for t in recovered)
+        if extended:
+            assert recovered[-1] > 30
         assert not f.bad_auth
         if slow:
             before = saved()
@@ -104,9 +115,12 @@ def exercise(f, port, code, local, apk, *, slow=False):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--slow', action='store_true', help='delay the test relay to exercise Skip copy')
-    if not parser.parse_args().slow:
-        emulator.main(exercise)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--long', action='store_true', help='verify a PC copy past the default 30 seconds')
+    mode.add_argument('--slow', action='store_true', help='delay the test relay to exercise Skip copy')
+    args = parser.parse_args()
+    if not args.slow:
+        emulator.main(lambda *values: exercise(*values, extended=args.long))
     else:
         # Apply only to the disposable test helper. Leave the signed app unchanged.
         source = emulator.ROOT / 'pengvin/ifruit-companion/native/camera_copy.go'

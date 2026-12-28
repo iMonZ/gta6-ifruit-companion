@@ -487,6 +487,31 @@ public final class TransportTest {
     }
 
     private static void sourceMovieChecks() throws Exception {
+        String start = "HTTP/1.1 204 No Content\r\n";
+        String minute = "X-iFruit-Clip-Seconds: 60\r\n";
+        assert HttpWire.readResponse(bytes(start + "\r\n")).copySeconds == 0;
+        assert HttpWire.readResponse(bytes(start + minute + "\r\n")).copySeconds == 60;
+        for (String bad : new String[]{minute + minute, minute.replace("60", "61")}) {
+            try {
+                HttpWire.readResponse(bytes(start + bad + "\r\n"));
+                throw new AssertionError("Invalid copy window");
+            } catch (IOException expected) { }
+        }
+        long[] times = java.util.stream.LongStream.range(0, 1500).map(i -> 10_000 + i * 40_000).toArray();
+        byte[] movie = sourceMovie(times);
+        SourceCopy.Frames extended = new SourceCopy.Frames(new java.io.DataInputStream(
+                new ByteArrayInputStream(movie)), 49, times[0], times[times.length - 1], 60);
+        for (long time : times) assert extended.next().ptsUs == time - times[0];
+        assert extended.next() == null;
+        try {
+            sourceReader(movie);
+            throw new AssertionError("Minute allowed without negotiation");
+        } catch (IOException expected) { }
+        try {
+            new SourceCopy.Frames(new java.io.DataInputStream(new ByteArrayInputStream(
+                    new byte[]{0, 0, 7, 19})), 49, 0, 60_000_000, 60); // 1811
+            throw new AssertionError("Oversized extended recording");
+        } catch (IOException expected) { }
         byte[] good = sourceMovie(50_000, 300_000, 1_010_000);
         SourceCopy.Frames frames = sourceReader(good);
         assert frames.next().ptsUs == 0;

@@ -88,11 +88,12 @@ func TestCameraCopyBoundaries(t *testing.T) {
 	s.observe(part, route)
 	command("start", 204)
 	for i := 0; i <= copyFrames; i++ {
-		s.observe(copyPart(i*50000), route)
+		s.observe(copyPart(i*33333), route)
 	}
-	if c.slots != 0 || s.recording != nil {
-		t.Fatal("overflow persisted")
+	if c.slots != 1 || len(s.recording.frames) != copyFrames {
+		t.Fatal("frame limit lost the recording")
 	}
+	command("cancel", 204)
 	command("start", 204)
 	s.recording.timer.Reset(time.Millisecond)
 	for deadline := time.Now().Add(time.Second); ; {
@@ -206,5 +207,125 @@ func TestCameraCopyReleaseOnInvalidInput(t *testing.T) {
 	detach()
 	if c.slots != 0 || len(c.streams) != 0 || s.recording != nil {
 		t.Fatal("recording survived disconnect")
+	}
+}
+
+func TestCameraCopyBudget(t *testing.T) {
+	for _, tc := range []struct {
+		name                string
+		seconds, bytes, gap int
+	}{
+		{"legacy", 30, 30000, 66666},
+		{"minute", 60, 30000, 133332},
+		{"minuteSmall", 60, 10000, 33333},
+		{"minuteLarge", 60, 60000, 266664},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var c cameraCopies
+			v := strings.Repeat("d", 32)
+			s, detach := copyViewer(&c, v)
+			defer detach()
+			s.observe(copyPart(0), "00000031")
+			r := copyRequest("start", v)
+			if tc.seconds > 30 {
+				r.Header.Set("X-iFruit-Clip-Seconds", "60")
+			}
+			w := httptest.NewRecorder()
+			c.serve(w, r)
+			if w.Code != 204 || w.Header().Get("X-iFruit-Clip-Seconds") != fmt.Sprint(tc.seconds) {
+				t.Fatal("window negotiation", w.Code, w.Header())
+			}
+			limit := tc.seconds * 30
+			for i := 0; i <= limit; i++ {
+				part := copyPart(i * 33333)
+				part = bytes.Replace(part, []byte{0xff, 0xd9}, append(make([]byte, tc.bytes-len(part)), 0xff, 0xd9), 1)
+				s.observe(part, cameraRoute(part))
+				if s.recording == nil || s.recording.size > copyLimit {
+					t.Fatalf("lost recording or exceeded budget at %d", i)
+				}
+			}
+			stop := copyRequest("finish", v)
+			stop.Header.Set("X-iFruit-First", "0")
+			stop.Header.Set("X-iFruit-Last", fmt.Sprint(limit*33333))
+			frames, code := c.command(stop)
+			if code != 200 || len(frames) != min(limit+1, copyLimit/tc.bytes) {
+				t.Fatal("selection", code, len(frames))
+			}
+			last := -1
+			for i, jpg := range frames {
+				var stamp int
+				if _, err := fmt.Sscanf(string(jpg[30:42]), "%X", &stamp); err != nil || (i == 0 && stamp != 0) || stamp <= last || stamp-last > tc.gap {
+					t.Fatal(i, stamp, last, err)
+				}
+				last = stamp
+			}
+			if last != limit*33333 {
+				t.Fatal("lost end", last)
+			}
+		})
+	}
+}
+
+func TestCameraCopyWindow(t *testing.T) {
+	var c cameraCopies
+	v := strings.Repeat("d", 32)
+	s, detach := copyViewer(&c, v)
+	defer detach()
+	s.observe(copyPart(0), "00000031")
+	for _, window := range []string{"61", "", "30", "60"} {
+		r := copyRequest("start", v)
+		if window != "" {
+			r.Header.Set(windowHeader, window)
+		}
+		_, code := c.command(r)
+		if window == "61" {
+			if code != 400 || c.slots != 0 {
+				t.Fatal("invalid window", code, c.slots)
+			}
+			continue
+		}
+		seconds := 30
+		if window == "60" {
+			seconds = 60
+		}
+		if code != 204 || s.recording.seconds != seconds {
+			t.Fatal(window, code)
+		}
+		s.observe(copyPart(0), "00000031")
+		s.observe(copyPart(seconds*1000000), "00000031")
+		stop := copyRequest("finish", v)
+		stop.Header.Set("X-iFruit-First", "0")
+		stop.Header.Set("X-iFruit-Last", fmt.Sprint(seconds*1000000+1))
+		if _, code := c.command(stop); code != 400 || c.slots != 0 {
+			t.Fatal("past deadline", window, code, c.slots)
+		}
+	}
+}
+
+// A large picture needs multiple removals. Keep both edges of the existing
+// pause even if they are next to the oldest pictures in the buffer.
+func TestCameraCopyUnevenBudget(t *testing.T) {
+	rec := sourceRecording{seconds: 30}
+	const n = 30000
+	for i := 0; i < copyLimit/n; i++ {
+		stamp := int64(i * 33333)
+		if i > 1 {
+			stamp += 700000
+		}
+		rec.frames = append(rec.frames, sourcePicture{jpg: []byte{1}, stamp: stamp, bytes: n})
+		rec.size += n
+	}
+	original := rec.frames
+	last := rec.frames[len(rec.frames)-1].stamp
+	if !rec.makeRoom(last+33333, 96000) || rec.size+96000 > copyLimit {
+		t.Fatal("picture does not fit")
+	}
+	if len(rec.frames) != len(original)-3 || rec.frames[0].stamp != 0 || rec.frames[1].stamp != 33333 || rec.frames[2].stamp != 766666 {
+		t.Fatal("extended a pause")
+	}
+	for _, frame := range original[len(rec.frames):] {
+		if frame.jpg != nil {
+			t.Fatal("stale backing store reference")
+		}
 	}
 }

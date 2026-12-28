@@ -118,7 +118,8 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     // draws its own buttons; gyro aiming sends rotation deltas to /api/look.
     private LinearLayout cameraBar;
     private final VolumeShutter volumeKeys = new VolumeShutter();
-    private CheckBox volumeShutter, volumeRecord, sourceCopy;
+    private CheckBox volumeShutter, volumeRecord, sourceCopy, longCopy;
+    private boolean notifiedCopyLimit, notifiedWindow;
     private boolean copying;
     private boolean volumeRecordEnabled;
     private Button record, review, recoverDraft;
@@ -307,6 +308,9 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         volumeShutter = findViewById(R.id.chkVolumeShutter);
         volumeRecord = findViewById(R.id.chkVolumeRecord);
         sourceCopy = findViewById(R.id.chkSourceCopy);
+        longCopy = findViewById(R.id.chkLongCopy);
+        sourceCopy.setOnCheckedChangeListener((button, enabled) ->
+                longCopy.setVisibility(enabled ? View.VISIBLE : View.GONE));
         phoneWeaponChk = findViewById(R.id.chkPhoneWeapon);
         connect = findViewById(R.id.connectBtn);
         density = getResources().getDisplayMetrics().density;
@@ -791,6 +795,8 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         volumeShutter.setChecked(prefs.getBoolean("volume_shutter", false));
         volumeRecord.setChecked(prefs.getBoolean("volume_record", false));
         sourceCopy.setChecked(prefs.getBoolean("source_copy", false));
+        longCopy.setVisibility(sourceCopy.isChecked() ? View.VISIBLE : View.GONE);
+        longCopy.setChecked(prefs.getBoolean("long_copy", false));
         phoneWeaponChk.setChecked(Config.phoneWeaponEnabled(this));
         stopWeaponSensors();
         setupMsg.setVisibility(View.GONE);
@@ -854,6 +860,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
                             .putBoolean("volume_shutter", volumeShutter.isChecked())
                             .putBoolean("volume_record", volumeRecord.isChecked())
                             .putBoolean("source_copy", sourceCopy.isChecked())
+                            .putBoolean("long_copy", sourceCopy.isChecked() && longCopy.isChecked())
                             .putBoolean("follow_game", followGame.isChecked())
                             .putBoolean("handset", handset.isChecked()).apply();
                     stopService(new Intent(this, HandsetService.class));
@@ -2079,7 +2086,8 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
             record.announceForAccessibility("Recording video");
         }, this::recordingFinished);
         if (prefs.getBoolean("source_copy", false)) {
-            clip.requestCopy(session.client, source.viewer, () -> {
+            notifiedCopyLimit = notifiedWindow = false;
+            clip.requestCopy(session.client, source.viewer, prefs.getBoolean("long_copy", false), () -> {
                 if (isDestroyed()) return;
                 copying = true;
                 updateRecorder();
@@ -2151,6 +2159,18 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         @Override public void run() {
             if (clip == null || saving) return;
             if (!recordable(clip.route)) { finishClip(); return; }
+            int window = clip.copyWindow();
+            if (window != 0 && !notifiedWindow) {
+                notifiedWindow = true;
+                String label = window > 0 ? "PC copy available for up to " + window + " seconds"
+                        : "Recording on phone only · check secure pairing and PC relay";
+                Toast.makeText(MainActivity.this, label, Toast.LENGTH_SHORT).show();
+            }
+            if (window > 0 && !notifiedCopyLimit && now() - recordingAt > window * 1000L) {
+                notifiedCopyLimit = true;
+                Toast.makeText(MainActivity.this, "PC copy limit reached · still recording on phone",
+                        Toast.LENGTH_LONG).show();
+            }
             updateRecorder();
             main.postDelayed(this, 250);
         }
@@ -2162,7 +2182,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         if (clip == null || saving) return;
         saving = true;
         main.removeCallbacks(clipTick);
-        if (manual) clip.manualStop();
+        if (manual) clip.manualStop(now() - recordingAt);
         else clip.stop();
         updateRecorder();
         if (!preparing) record.announceForAccessibility("Recording stopped");

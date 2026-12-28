@@ -129,6 +129,7 @@ final class HttpWire {
         final int code;
         boolean closeAfter, avc, requestSync;
         String datagram;
+        int copySeconds;
         private int length = -1;
         private boolean chunked;
 
@@ -188,6 +189,10 @@ final class HttpWire {
             } else if ("x-ifruit-datagram".equals(name)) {
                 if (response.datagram != null) throw new IOException("Duplicate video offer");
                 response.datagram = value;
+            } else if ("x-ifruit-clip-seconds".equals(name)) {
+                if (response.copySeconds != 0 || !("30".equals(value) || "60".equals(value)))
+                    throw new IOException("Invalid recording window");
+                response.copySeconds = Integer.parseInt(value);
             } else if ("x-ifruit-sync".equals(name)) {
                 response.requestSync = "1".equals(value);
             } else if ("content-length".equals(name)) {

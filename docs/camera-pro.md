@@ -15,14 +15,15 @@ See [gyro controls and build 30 measurements](camera-gyro-30.md) for sensitivity
 
 If a moving shot freezes in the saved movie, try **Also save a copy from the PC** in Android **Setup**. The option starts off. It requires [secure Android pairing](guide.md#scan-the-qr), build 34 or newer, a matching native relay and a game that sends timed camera pictures.
 
-1. Enable the option and tap **Save and connect**.
-2. In the game camera, record for a few seconds, up to 30 seconds. Tap **Stop** or use the configured volume shortcut.
-3. Stay in the camera while the second copy downloads. **Skip copy** cancels the transfer. The original is already saved at this stage.
-4. If both videos save, **Last clip** plays the PC copy. Find both videos in **Movies/iFruit**. The earlier file is the phone recording. The PC copy can start later and end earlier, so keep the original until you have reviewed both.
+1. Enable **Also save a copy from the PC**. For longer shots, also select **Extend PC copies to 60 seconds**. Tap **Save and connect**.
+2. Start recording in the game camera. Check the limit shown on the phone. The default is 30 seconds. Extending to 60 seconds requires build 35 or newer on both the phone and PC.
+3. Tap **Stop** or use the configured volume shortcut before the limit. If you keep recording past it, the phone continues saving the original and skips the extra copy.
+4. Stay in the camera while the second copy downloads. **Skip copy** cancels the transfer. The original is already saved at this stage.
+5. If both videos save, **Last clip** plays the PC copy. Find both videos in **Movies/iFruit**. The earlier file is the phone recording. The PC copy can start later and end earlier, so keep the original until you have reviewed both.
 
-The PC keeps camera pictures in memory while recording. It can hold up to 24 MiB per recording for up to 35 seconds before download. The download can take up to another minute and uses the same Wi-Fi connection as the live view. Allow space on your phone for both videos. Neither the microphone nor the handset camera is used.
+The PC keeps up to 24 MiB of pictures per recording in memory. Build 35 makes room by keeping fewer pictures in closely spaced sequences. Long, detailed shots may look less smooth. The PC releases an unclaimed recording five seconds after its 30 or 60 second window. The download can take up to another minute and uses the same Wi-Fi connection as the live view. Allow space on your phone for both videos. Neither the microphone nor the handset camera is used.
 
-Changing camera screens, disconnecting, leaving the app, a busy relay or running out of memory or storage can prevent the extra save. If you see **Original saved · PC copy unavailable**, the first video is still available. For long recordings, turn the option off. The [copy comparison](camera-source.md) explains how this works and what it can recover.
+Changing camera screens, disconnecting, leaving the app, a busy relay or running out of memory or storage can prevent the extra save. If you see **Original saved · PC copy unavailable**, the first video is still available. For long recordings, turn the option off. See the [live comparison](camera-source.md) and [longer recording tests](camera-budget.md) for examples.
 
 ## Check a recording
 

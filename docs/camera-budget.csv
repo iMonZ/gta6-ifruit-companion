@@ -1,0 +1,25 @@
+trial,android_build,relay_build,condition,game,phone,video,frames,seconds,fps,median_ms,p95_ms,max_ms,over250,excess250_ms,motion,available_s
+P1,34,34,overtime pilot,PengVIn,Fold7,original,436,31.222122,13.96,66.67,166.67,822.43,10,1355.722,435,1.07
+P1,34,34,overtime pilot,PengVIn,REDMAGIC,original,445,31.046778,14.33,66.67,100.0,666.66,10,1233.311,444,0.05
+P2,34,34,default,PengVIn,Fold7,original,393,28.965011,13.57,66.67,200.0,833.33,12,1799.969,392,1.12
+P2,34,34,default,PengVIn,REDMAGIC,original,423,28.470278,14.86,66.67,66.67,666.64,11,1553.831,422,0.04
+P3,34,35,default,PengVIn,Fold7,original,371,28.282911,13.12,66.67,200.0,1233.32,15,3516.556,370,0.05
+P3,34,35,default,PengVIn,REDMAGIC,original,374,28.621744,13.07,66.67,200.03,966.65,17,3438.622,373,1.08
+P3,34,35,default,PengVIn,Fold7,copy,815,28.233056,28.87,33.33,33.33,66.67,0,0.0,814,5.31
+P3,34,35,default,PengVIn,REDMAGIC,copy,815,27.899722,29.21,33.33,33.33,66.77,0,0.0,814,6.3
+P4,35,35,extended,PengVIn,Fold7,original,779,58.367189,13.35,66.67,166.67,700.0,30,4266.556,778,1.34
+P4,35,35,extended,PengVIn,REDMAGIC,original,811,59.259022,13.69,66.67,133.33,866.65,26,4666.751,810,1.1
+P4,35,35,extended,PengVIn,Fold7,copy,831,58.399411,14.23,66.67,100.0,133.33,0,0.0,830,7.04
+P4,35,35,extended,PengVIn,REDMAGIC,copy,828,59.199411,13.99,66.67,133.24,133.43,0,0.0,827,12.72
+P5,35,35,relay interrupted,PengVIn,Fold7,original,330,26.203478,12.59,66.67,233.33,899.99,14,2499.966,329,
+P5,35,35,relay interrupted,PengVIn,REDMAGIC,original,368,26.202022,14.04,66.67,99.99,666.67,8,1199.978,367,
+V1,35,35,extended,Vodka,Fold7,original,1651,59.178167,27.9,33.33,33.33,566.67,6,766.645,173,1.15
+V1,35,35,extended,Vodka,REDMAGIC,original,1681,59.3127,28.34,33.33,33.33,633.32,6,999.911,184,1.07
+V1,35,35,extended,Vodka,Fold7,copy,1773,59.099411,30.0,33.33,33.33,33.33,0,0.0,186,12.48
+V1,35,35,extended,Vodka,REDMAGIC,copy,1772,59.066078,30.0,33.33,33.33,33.33,0,0.0,186,12.66
+V2,35,34,legacy relay,Vodka,Fold7,original,225,8.3015,27.1,33.33,33.33,433.32,1,183.322,54,0.28
+V2,35,34,legacy relay,Vodka,REDMAGIC,original,236,8.268978,28.54,33.33,33.33,433.3,1,183.3,38,1.11
+V2,35,34,legacy relay,Vodka,Fold7,copy,247,8.233256,30.0,33.33,33.33,33.33,0,0.0,61,8.63
+V2,35,34,legacy relay,Vodka,REDMAGIC,copy,245,8.166589,30.0,33.33,33.33,33.33,0,0.0,38,5.32
+V3,35,34,legacy relay overtime,Vodka,Fold7,original,900,32.4808,27.71,33.33,33.33,366.67,4,300.0,117,1.42
+V3,35,34,legacy relay overtime,Vodka,REDMAGIC,original,902,32.3301,27.9,33.33,33.33,366.65,4,299.943,121,0.05

@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -16,9 +17,10 @@ import (
 // recording. Only retain immutable JPEGs from its existing native stream.
 // No second game viewer, files, or network writes on the publication path.
 const (
-	copyLimit  = 24 << 20
-	copyFrames = 910
-	copyTTL    = 35 * time.Second
+	copyLimit      = 24 << 20
+	copyFrames     = 910
+	extendedFrames = 1810
+	windowHeader   = "X-iFruit-Clip-Seconds"
 )
 
 type captureKey struct{}
@@ -35,9 +37,44 @@ type captureStream struct {
 type sourceRecording struct {
 	id        string
 	timer     *time.Timer
-	frames    [][]byte
+	frames    []sourcePicture
+	seconds   int
 	size      int
 	last, due int64
+}
+
+type sourcePicture struct {
+	jpg   []byte
+	stamp int64
+	bytes int
+}
+
+// Keep the first and incoming pictures. Under pressure, remove the interior
+// picture whose absence makes the smallest gap. An existing stall is expensive
+// to extend, so dense motion elsewhere gives up a sample first. No JPEG work.
+func (rec *sourceRecording) makeRoom(stamp int64, incoming int) bool {
+	limit := copyFrames
+	if rec.seconds == 60 {
+		limit = extendedFrames
+	}
+	for rec.size+incoming > copyLimit || len(rec.frames) >= limit {
+		frames := rec.frames
+		if len(frames) < 2 {
+			return false
+		}
+		pick := len(frames) - 1
+		gap := stamp - frames[pick-1].stamp
+		for i := 1; i < len(frames)-1; i++ {
+			if d := frames[i+1].stamp - frames[i-1].stamp; d <= gap {
+				pick, gap = i, d
+			}
+		}
+		rec.size -= frames[pick].bytes
+		// Delete clears the old last reference even if this picture requires
+		// several smaller ones to yield their space.
+		rec.frames = slices.Delete(frames, pick, pick+1)
+	}
+	return true
 }
 
 func copyID(value string) bool {
@@ -108,11 +145,11 @@ func (s *captureStream) observe(part []byte, route string) {
 	if len(rec.frames) > 0 && (stamp-rec.last < 16666 || stamp < rec.due-5000) {
 		return
 	}
-	if rec.size+len(part) > copyLimit || len(rec.frames) >= copyFrames {
+	if !rec.makeRoom(stamp, len(part)) {
 		s.clear()
 		return
 	}
-	rec.frames = append(rec.frames, jpg)
+	rec.frames = append(rec.frames, sourcePicture{jpg, stamp, len(part)})
 	rec.size += len(part)
 	rec.last = stamp
 	rec.due = max(rec.due+33333, stamp+33333-5000)
@@ -133,10 +170,18 @@ func (c *cameraCopies) command(r *http.Request) ([][]byte, int) {
 		if s.route == "" || s.route == "00000000" || s.route != r.Header.Get("X-iFruit-Route") || s.recording != nil || c.slots >= 2 {
 			return nil, 409
 		}
-		rec := &sourceRecording{id: id}
+		seconds := 30
+		switch r.Header.Get(windowHeader) {
+		case "", "30":
+		case "60":
+			seconds = 60
+		default:
+			return nil, 400
+		}
+		rec := &sourceRecording{id: id, seconds: seconds}
 		s.recording = rec
 		c.slots++
-		rec.timer = time.AfterFunc(copyTTL, func() {
+		rec.timer = time.AfterFunc(time.Duration(seconds+5)*time.Second, func() {
 			c.mu.Lock()
 			defer c.mu.Unlock()
 			if s.recording == rec {
@@ -155,15 +200,14 @@ func (c *cameraCopies) command(r *http.Request) ([][]byte, int) {
 	}
 	start, e1 := strconv.ParseInt(r.Header.Get("X-iFruit-First"), 10, 64)
 	stop, e2 := strconv.ParseInt(r.Header.Get("X-iFruit-Last"), 10, 64)
-	if e1 != nil || e2 != nil || start < 0 || stop <= start || stop-start > 30_000_000 {
+	if e1 != nil || e2 != nil || start < 0 || stop <= start || stop-start > int64(rec.seconds)*1_000_000 {
 		return nil, 400
 	}
 	// Trim both edges, including pictures observed while Stop was in transit.
 	var selected [][]byte
-	for _, jpg := range rec.frames {
-		us, _ := strconv.ParseInt(string(jpg[30:42]), 16, 64)
-		if start <= us && us <= stop {
-			selected = append(selected, jpg)
+	for _, frame := range rec.frames {
+		if start <= frame.stamp && frame.stamp <= stop {
+			selected = append(selected, frame.jpg)
 		}
 	}
 	if len(selected) < 2 {
@@ -176,6 +220,13 @@ func (c *cameraCopies) command(r *http.Request) ([][]byte, int) {
 func (c *cameraCopies) serve(w http.ResponseWriter, r *http.Request) {
 	frames, code := c.command(r)
 	if code != 200 {
+		if code == 204 && r.URL.Path == "/api/clip/start" {
+			seconds := r.Header.Get(windowHeader)
+			if seconds == "" {
+				seconds = "30"
+			}
+			w.Header().Set(windowHeader, seconds)
+		}
 		w.WriteHeader(code)
 		return
 	}

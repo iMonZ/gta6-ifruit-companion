@@ -78,12 +78,15 @@ final class CameraClip {
         worker.execute(this::save);
     }
 
-    void requestCopy(CompanionClient client, String viewer, Runnable copying) {
+    void requestCopy(CompanionClient client, String viewer, boolean extended, Runnable copying) {
         this.copying = copying;
-        copy = new SourceCopy(client, route, viewer);
+        copy = new SourceCopy(client, route, viewer, extended);
     }
 
-    void manualStop() {
+    int copyWindow() { return copy == null ? 0 : copy.windowSeconds(); }
+
+    void manualStop(long elapsedMs) {
+        if (copy != null) copy.stopped(elapsedMs);
         requested = true;
         stop();
     }
