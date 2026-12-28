@@ -114,6 +114,7 @@ mod tests {
         let car = |x, id| {
             Some(Vehicle {
                 player: [id, 7],
+                entity: None,
                 position: Some((x, 10.)),
                 waypoint: None,
                 road: None,
@@ -150,6 +151,7 @@ mod tests {
         let now = Instant::now();
         let mut car = Vehicle {
             player: [71, 72],
+            entity: Some([88, 99]),
             position: Some((42., 55.)),
             waypoint: Some((560., 168.)),
             road: Some(Road {
@@ -241,6 +243,7 @@ pub(crate) struct Road {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Vehicle {
     pub player: [u64; 2],
+    pub entity: Option<[u64; 2]>,
     pub position: Option<(f32, f32)>,
     pub waypoint: Option<(f32, f32)>,
     pub road: Option<Road>,
@@ -251,7 +254,10 @@ pub(crate) type Drive = Option<Vehicle>;
 fn ground_speed(last: Drive, current: Drive, interval: Duration) -> Option<f32> {
     let (a, b) = (last?, current?);
     // Reject extra samples taken during call transitions, stalls and jumps.
-    if a.player != b.player || !(250..=1200).contains(&interval.as_millis()) {
+    // A player can change vehicles between polls. Two missing handles
+    // still allow estimates on hosts without a vehicle lookup.
+    if a.player != b.player || a.entity != b.entity || !(250..=1200).contains(&interval.as_millis())
+    {
         return None;
     }
     let ((x, y), (x2, y2)) = (a.position?, b.position?);

@@ -1,0 +1,61 @@
+runner,trial,device,source,start_ms,end_ms,dashboard
+pg,parked,Fold7,accessibility,17139,19182,0 kilometres per hour. Set a waypoint
+pg,parked,REDMAGIC,accessibility,17232,19383,0 kilometres per hour. Set a waypoint
+pg,no-pin,REDMAGIC,accessibility,39871,42015,0 kilometres per hour. Set a waypoint
+pg,no-pin,Fold7,accessibility,39877,41909,0 kilometres per hour. Set a waypoint
+pg,city,REDMAGIC,accessibility,73597,75739,0 kilometres per hour. Turn left in 435 m · 1.6 km remaining
+pg,city,Fold7,accessibility,73635,75641,0 kilometres per hour. Turn left in 435 m · 1.6 km remaining
+pg,crossing,REDMAGIC,accessibility,87746,89871,0 kilometres per hour. Keep right in 781 m · 2.3 km remaining
+pg,crossing,Fold7,accessibility,87851,89856,0 kilometres per hour. Keep right in 781 m · 2.3 km remaining
+pg,exited,REDMAGIC,accessibility,93891,96027,
+pg,exited,Fold7,accessibility,93920,95954,
+pg,on-foot,REDMAGIC,accessibility,111851,113994,
+pg,on-foot,Fold7,accessibility,111876,113905,
+pg,packer-entry,REDMAGIC,accessibility,127706,130136,0 kilometres per hour. Keep right in 781 m · 2.3 km remaining
+pg,packer-entry,Fold7,accessibility,127717,130108,0 kilometres per hour. Keep right in 781 m · 2.3 km remaining
+pg,packer,REDMAGIC,crop,138714,139081,25 kilometres per hour. Keep right in 773 m · 2.3 km remaining
+pg,packer,Fold7,crop,138725,138991,25 kilometres per hour. Keep right in 773 m · 2.3 km remaining
+pg,highway,REDMAGIC,crop,147533,147918,33 kilometres per hour. Keep right in 696 m · 2.2 km remaining
+pg,highway,Fold7,crop,147681,147962,33 kilometres per hour. Keep right in 696 m · 2.2 km remaining
+pg,bend,REDMAGIC,crop,166660,167019,46 kilometres per hour. Keep right in 504 m · 2.0 km remaining
+pg,bend,Fold7,crop,166697,166959,46 kilometres per hour. Keep right in 498 m · 2.0 km remaining
+pg,curve,REDMAGIC,accessibility,176040,178187,0 kilometres per hour. Keep right in 386 m · 1.9 km remaining
+pg,curve,Fold7,accessibility,176139,178191,0 kilometres per hour. Keep right in 386 m · 1.9 km remaining
+pg,paused,REDMAGIC,accessibility,189753,191888,0 kilometres per hour. Keep right in 386 m · 1.9 km remaining
+pg,paused,Fold7,accessibility,189867,191889,0 kilometres per hour. Keep right in 386 m · 1.9 km remaining
+pg,repin,Fold7,accessibility,201079,203117,0 kilometres per hour. U-turn in 425 m · 2.0 km remaining
+pg,repin,REDMAGIC,accessibility,201083,203189,0 kilometres per hour. U-turn in 425 m · 2.0 km remaining
+vod,parked,REDMAGIC,accessibility,17550,19700,0 kilometres per hour. Set a waypoint
+vod,parked,Fold7,accessibility,17579,19605,0 kilometres per hour. Set a waypoint
+vod,paused,REDMAGIC,accessibility,33110,35231,
+vod,paused,Fold7,accessibility,33177,35211,
+vod,city-menu,REDMAGIC,accessibility,45822,47941,
+vod,city-menu,Fold7,accessibility,45906,47938,
+vod,resumed,REDMAGIC,accessibility,55513,57653,0 kilometres per hour. Keep right in 785 m · 1.3 km remaining
+vod,resumed,Fold7,accessibility,55552,57572,0 kilometres per hour. Keep right in 785 m · 1.3 km remaining
+vod,exited,REDMAGIC,accessibility,72123,74275,
+vod,exited,Fold7,accessibility,72230,74280,
+vod,reentered,REDMAGIC,accessibility,95225,97342,0 kilometres per hour. Keep right in 782 m · 1.3 km remaining
+vod,reentered,Fold7,accessibility,95239,97261,0 kilometres per hour. Keep right in 782 m · 1.3 km remaining
+vod,exited2,Fold7,accessibility,110207,112250,
+vod,exited2,REDMAGIC,accessibility,110231,112353,
+vod,packer-entry,Fold7,accessibility,180688,182719,0 kilometres per hour. Keep right in 788 m · 1.3 km remaining
+vod,packer-entry,REDMAGIC,accessibility,180702,183811,0 kilometres per hour. Keep right in 788 m · 1.3 km remaining
+vod,packer,REDMAGIC,crop,189427,189781,24 kilometres per hour. Keep right in 781 m · 1.3 km remaining
+vod,packer,Fold7,crop,189440,189709,24 kilometres per hour. Keep right in 781 m · 1.3 km remaining
+vod,highway,REDMAGIC,crop,201019,201401,26 kilometres per hour. U-turn in 32 m · 1.3 km remaining
+vod,highway,Fold7,crop,201125,201401,29 kilometres per hour. U-turn in 35 m · 1.3 km remaining
+vod,stop,REDMAGIC,accessibility,211054,213218,0 kilometres per hour. U-turn in 68 m · 1.3 km remaining
+vod,stop,Fold7,accessibility,211073,213099,0 kilometres per hour. U-turn in 68 m · 1.3 km remaining
+vod,bend,REDMAGIC,crop,226012,226349,13 kilometres per hour. U-turn in 61 m · 1.3 km remaining
+vod,bend,Fold7,crop,226026,226274,13 kilometres per hour. U-turn in 61 m · 1.3 km remaining
+vod,forward,REDMAGIC,crop,244398,244732,25 kilometres per hour. U-turn in 50 m · 1.3 km remaining
+vod,forward,Fold7,crop,244427,244692,25 kilometres per hour. U-turn in 50 m · 1.3 km remaining
+vod,ramp,REDMAGIC,crop,265782,266110,39 kilometres per hour. U-turn in 74 m · 1.3 km remaining
+vod,ramp,Fold7,crop,265872,266147,39 kilometres per hour. U-turn in 74 m · 1.3 km remaining
+vod,bridge,Fold7,accessibility,274970,277030,0 kilometres per hour. U-turn in 137 m · 1.4 km remaining
+vod,bridge,REDMAGIC,accessibility,274971,277090,0 kilometres per hour. U-turn in 137 m · 1.4 km remaining
+vod,paused2,REDMAGIC,accessibility,295786,297925,
+vod,paused2,Fold7,accessibility,295876,297924,
+vod,repin,Fold7,accessibility,300793,302828,0 kilometres per hour. Turn left in 137 m · 509 m remaining
+vod,repin,REDMAGIC,accessibility,300807,302953,0 kilometres per hour. Turn left in 137 m · 509 m remaining

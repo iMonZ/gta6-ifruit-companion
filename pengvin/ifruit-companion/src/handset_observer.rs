@@ -656,13 +656,14 @@ fn drive(invoke: &Native<'_>) -> Drive {
         Some((directions(here, goal, heading_radians)?, goal))
     };
     let target = target();
-    let speed = invoke(0xe5d157829f6b52fe, &[a, b, 0])
-        .filter(|v| *v != [0, 0])
+    let entity = invoke(0xe5d157829f6b52fe, &[a, b, 0]).filter(|v| *v != [0, 0]);
+    let speed = entity
         .and_then(|v| invoke(0x5acc207e04945aef, &v))
         .map(|v| f32::from_bits(v[0] as u32))
         .filter(|mps| (0.0..=150.0).contains(mps));
     Some(Vehicle {
         player: [a, b],
+        entity,
         position,
         waypoint: target.map(|t| t.0),
         road: target.and_then(|(_, goal)| gps::route(position?, goal)),
@@ -869,6 +870,56 @@ mod tests {
         group[15] = 0x80;
         assert_eq!(registered_holder(&group, name), None);
         assert_eq!(registered_holder(&group, 0x82ea56e5), None);
+    }
+
+    #[test]
+    fn speed_estimate_does_not_bridge_a_vehicle_swap_between_samples() {
+        use crate::server::handset::Handset;
+        let h = Handset::default();
+        let start = Instant::now();
+        let sample = |ms, x: f32, vehicle: Option<[u64; 2]>, speed: Option<f32>| {
+            let car = drive(&|hash, args| match hash {
+                0x6471f11ff69d8a77 => Some([77, 8]),
+                0xe2da35f466854298 => Some([1, 0]),
+                0x6c660bb25792a0f9 => Some([u64::from(x.to_bits()), 0]),
+                0xe5d157829f6b52fe => vehicle,
+                0x5acc207e04945aef => {
+                    assert_ne!(args, [0, 0]);
+                    assert_eq!(args, vehicle.unwrap());
+                    Some([u64::from(speed?.to_bits()), 0])
+                }
+                _ => None,
+            });
+            h.update(
+                start + std::time::Duration::from_millis(ms),
+                None,
+                vec![],
+                car,
+            );
+            let mut packet = serde_json::json!({});
+            h.write(&mut packet);
+            let d = packet["drive"].clone();
+            assert_eq!(d["vehicle"], true);
+            assert_eq!(d["vehicle_mps"], serde_json::json!(speed));
+            let estimate = d.get("ground_mps").and_then(|v| v.as_f64());
+            // Only the flag, lifetime and optional speeds belong on the wire.
+            assert_eq!(
+                d.as_object().unwrap().len(),
+                2 + usize::from(speed.is_some()) + usize::from(estimate.is_some())
+            );
+            estimate
+        };
+        let a = Some([11, 22]);
+        let b = Some([11, 23]);
+        assert_eq!(sample(0, 0., a, Some(4.)), None);
+        assert_eq!(sample(500, 2., a, None), Some(4.));
+        assert_eq!(sample(1000, 14., b, None), None);
+        assert_eq!(sample(1500, 15., b, None), Some(2.));
+        assert_eq!(sample(2000, 23., a, Some(0.)), None);
+        assert_eq!(sample(2500, 24., Some([0, 0]), None), None);
+        // Preserve fallback on runners that never supply the vehicle native.
+        assert_eq!(sample(3000, 25., None, None), Some(2.));
+        assert_eq!(sample(3500, 26., a, None), None);
     }
 
     #[test]
