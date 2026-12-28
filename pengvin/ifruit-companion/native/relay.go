@@ -266,13 +266,17 @@ func (s *relay) admin(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "image/png")
 		w.Write(png)
-	case r.Method == "POST" && r.URL.Path == "/qr":
-		code, err := s.qr.issue(time.Now())
-		if err != nil {
-			http.Error(w, "randomness unavailable", 500)
-			return
+	case r.Method == "POST" && (r.URL.Path == "/qr" || r.URL.Path == "/install-qr"):
+		link := s.origin() + "/setup"
+		if r.URL.Path == "/qr" {
+			code, err := s.qr.issue(time.Now())
+			if err != nil {
+				http.Error(w, "randomness unavailable", 500)
+				return
+			}
+			link += "#" + code
 		}
-		png, err := qrcode.Encode(s.origin()+"/setup#"+code, qrcode.Medium, -8)
+		png, err := qrcode.Encode(link, qrcode.Medium, -8)
 		if err != nil {
 			http.Error(w, "QR unavailable", 500)
 			return
@@ -281,7 +285,11 @@ func (s *relay) admin(w http.ResponseWriter, r *http.Request) {
 		w.Write(png)
 	case r.Method == "GET" && r.URL.Path == "/state":
 		ticket := &s.qr
-		if r.URL.Query().Get("android") == "1" && a != nil {
+		if r.URL.Query().Get("android") == "1" {
+			if a == nil {
+				http.Error(w, "Android unavailable", http.StatusServiceUnavailable)
+				return
+			}
 			ticket = &a.ticket
 		}
 		ticket.mu.Lock()

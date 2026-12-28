@@ -17,17 +17,22 @@ public final class StandbyCards extends FrameLayout {
         return Math.round(12 * getResources().getDisplayMetrics().density);
     }
 
+    // Reserve twice as much space below the buttons as above them. Use only
+    // the frame and call heights so an arriving text cannot move a held tap.
+    private static int callTop(int height, int callHeight) {
+        return Math.max(0, height - callHeight) / 3;
+    }
+
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
         super.onMeasure(widthSpec, heightSpec);
         View notice = findViewById(R.id.noticeCard);
         if (notice.getVisibility() == GONE) return;
 
-        // The weighted frame has its own height independent of the preview.
-        // During a call use only the space below the centred buttons.
+        // Constrain the preview to the same slot used by onLayout.
         View call = findViewById(R.id.callCard);
         int room = getMeasuredHeight();
         if (call.getVisibility() == VISIBLE)
-            room = (room - call.getMeasuredHeight()) / 2 - 2 * gap();
+            room -= callTop(room, call.getMeasuredHeight()) + call.getMeasuredHeight() + 2 * gap();
 
         TextView body = findViewById(R.id.noticeBody);
         View name = findViewById(R.id.noticeName);
@@ -46,7 +51,9 @@ public final class StandbyCards extends FrameLayout {
         super.onLayout(changed, left, top, right, bottom);
         View notice = findViewById(R.id.noticeCard);
         View call = findViewById(R.id.callCard);
-        if (notice.getVisibility() == GONE || call.getVisibility() != VISIBLE) return;
+        if (call.getVisibility() != VISIBLE) return;
+        call.offsetTopAndBottom(callTop(getHeight(), call.getHeight()) - call.getTop());
+        if (notice.getVisibility() == GONE) return;
 
         int gap = gap();
         int y = call.getBottom() + gap;

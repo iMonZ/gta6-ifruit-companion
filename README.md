@@ -121,11 +121,11 @@ Choose your PC build. Both packages embed the auto-managed relay and serve the s
 | [Vodka · Windows or Proton](https://github.com/iggut/gta6-ifruit-companion/releases/latest/download/ifruit-companion-vodka-vise.zip) | Install the VISE plugin with your mod manager. [Switching from another phone plugin?](vodka/asi/INSTALL.md) |
 
 1. **Start the game.** Put both devices on the same trusted LAN or Tailscale network. If setup doesn't open automatically, visit [desktop setup](http://127.0.0.1:18767/) on your PC.
-2. **Install or use the browser.** Scan the web / install QR on your PC. Choose **Download Android APK** for Android 10 or later, or **Use the web companion** to play in your browser.
-3. **Pair the Android app.** After installation, choose **Pair Android securely** on the PC. Scan the new QR, check the PC address in the app and tap **Pair this phone**. Bring the game back into focus. Next time, just open the app.
+2. **Install or use the browser.** For Android 10 or later, scan **Install Android app** and tap **Download Android APK**. To use the browser instead, choose **Pair a browser** on the PC, scan and tap **Use the web companion**.
+3. **Pair the Android app.** After installation, choose **Pair Android securely** on the PC. Scan the new QR. If the scanner only shows a link, paste it into the app and tap **Review pairing link**. Check the PC address and tap **Pair this phone**. Bring the game back into focus. Next time, just open the app.
 
 > [!TIP]
-> Keep both codes private. Each works once. The encrypted Android code lasts 60 seconds and enables screen sharing. The web / install code lasts five minutes and uses HTTP by default. On PengVIn, install the [optional renderer helper](docs/guide.md#optional-renderer-helper) for complete BuckMe, News and Snapmatic pages, PengVIn phone API apps and third-person pickup.
+> Keep both codes private. Each works once. The encrypted Android code lasts 60 seconds and enables screen sharing. The browser code lasts five minutes and uses HTTP by default. The install QR only opens the download page. On PengVIn, install the [optional renderer helper](docs/guide.md#optional-renderer-helper) for complete BuckMe, News and Snapmatic pages, PengVIn phone API apps and third-person pickup.
 
 [Pairing help](docs/guide.md#pairing) · [Direct Android APK](https://github.com/iggut/gta6-ifruit-companion/releases/latest/download/iFruitCompanion.apk) · [Troubleshooting](docs/guide.md#troubleshooting)
 

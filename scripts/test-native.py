@@ -59,15 +59,19 @@ def check_packaged_pairing(opener, desktop, port, mobile, apk):
 
     # A reissue cancels the older ticket of that type. Generating a
     # secure code must leave the current web ticket available.
+    download = f'http://127.0.0.1:{port}/setup'
+    assert issue('install-qr').geturl() == download
+    assert state(False)['seconds'] == 0
     old_web = issue('qr').fragment
     old_secure = parse_qs(issue('secure-qr').query, strict_parsing=True)['code'][0]
     web = issue('qr')
-    assert web.geturl().split('#')[0] == f'http://127.0.0.1:{port}/setup' and web.fragment
+    assert web.geturl().split('#')[0] == download and web.fragment
     for base in (desktop, f'http://127.0.0.1:{port}/'):
         with opener.open(base + 'iFruitCompanion.apk', timeout=5) as response:
             assert response.getheader('Content-Disposition') == 'attachment; filename="iFruitCompanion.apk"'
             assert response.read() == apk.read_bytes()
     secure = issue('secure-qr')
+    assert issue('install-qr').geturl() == download
     assert (secure.scheme, secure.netloc) == ('ifruit', 'pair')
     query = parse_qs(secure.query, strict_parsing=True)
     assert query['host'] == [f'https://127.0.0.1:{mobile}']
@@ -100,7 +104,7 @@ def check_packaged_pairing(opener, desktop, port, mobile, apk):
             finally:
                 conn.close()
         assert state(android)['paired']
-    print('Packaged APK, web and Android QR targets, lifetimes, certificate pin, replacement and single use passed')
+    print('Packaged APK, install, web and Android QR targets, lifetimes, certificate pin, replacement and single use passed')
 
 
 def set_android_port(http, url, value, expected=200):
@@ -173,7 +177,7 @@ def run(packaged):
                     url = 'http://127.0.0.1:' + desktop + '/'
                     with http.open(url, timeout=3) as response:
                         page = response.read()
-                        assert b'New pairing code' in page
+                        assert b'Install Android app' in page and b'Pair a browser' in page
                         if endpoint == 'custom':
                             assert f'id="android-address">127.0.0.1:{mobile}<'.encode() in page
                             with socket.create_connection(('127.0.0.1', mobile), timeout=2):
@@ -270,5 +274,5 @@ def run(packaged):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--packaged', action='store_true',
-                        help='run the built Linux release and decode both QR codes with zbarimg')
+                        help='run the built Linux release and decode all three QR codes with zbarimg')
     run(parser.parse_args().packaged)

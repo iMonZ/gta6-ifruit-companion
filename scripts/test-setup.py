@@ -1,0 +1,187 @@
+"""Check QR pixels and same-tab setup in Chromium against a packaged Linux relay."""
+import argparse
+import base64
+import hashlib
+import json
+import os
+import re
+import shutil
+import socket
+import ssl
+import subprocess
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from contextlib import contextmanager
+from http.client import HTTPSConnection
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+ROOT = Path(__file__).resolve().parents[1]
+RELEASE = ROOT / 'dist' / ('v' + (ROOT / 'VERSION').read_text().strip())
+HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def port():
+    with socket.socket() as probe:
+        probe.bind(('127.0.0.1', 0))
+        return str(probe.getsockname()[1])
+
+
+def wait_for(predicate):
+    deadline = time.monotonic() + 6
+    while time.monotonic() < deadline:
+        if predicate():
+            return
+        time.sleep(.1)
+    raise AssertionError(f'Timed out at line {predicate.__code__.co_firstlineno}')
+
+
+@contextmanager
+def browser(folder):
+    number = port()
+    endpoint = 'http://127.0.0.1:' + number
+
+    def request(path, body=None, method=None):
+        req = urllib.request.Request(endpoint + path, method=method,
+                                     data=None if body is None else json.dumps(body).encode(),
+                                     headers={'Content-Type': 'application/json'})
+        with HTTP.open(req, timeout=12) as response:
+            return json.load(response)['value']
+
+    def ready():
+        try:
+            return request('/status')['ready']
+        except urllib.error.URLError:
+            return False
+
+    args = ['--headless', '--user-data-dir=' + str(folder / 'profile'), '--window-size=1360,970',
+            '--disable-background-networking', '--no-first-run', '--disable-sync', '--disable-extensions']
+    options = {'binary': shutil.which('chromium'), 'args': args}
+    with subprocess.Popen(['chromedriver', '--port=' + number], stdout=subprocess.DEVNULL) as driver:
+        try:
+            wait_for(ready)
+            session = request('/session', {'capabilities': {'alwaysMatch': {'goog:chromeOptions': options}}})
+            endpoint += '/session/' + session['sessionId']
+            try:
+                yield request
+            finally:
+                request('', method='DELETE')
+        finally:
+            driver.terminate()
+
+
+def check_expired_code(android, params):
+    # Use the fingerprint in the original QR before sending the test ticket.
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    conn = HTTPSConnection('127.0.0.1', int(android), timeout=4, context=context)
+    try:
+        conn.connect()
+        digest = hashlib.sha256(conn.sock.getpeercert(binary_form=True)).hexdigest()
+        if params['cert'] != [digest]:
+            raise AssertionError('Android relay certificate differs from QR')
+        conn.request('POST', '/pair', b'', {'Authorization': 'Pair ' + params['code'][0]})
+        assert conn.getresponse().status == 403
+    finally:
+        conn.close()
+
+
+def check(request, local, public, android, blocked, expiry):
+    def element(key):
+        found = request('/element', {'using': 'css selector', 'value': '#' + key})
+        return '/element/' + next(iter(found.values()))
+
+    def evaluate(condition):
+        return request('/execute/sync', {'script': 'return ' + condition, 'args': []})
+
+    def visit(url):
+        request('/url', {'url': url})
+        assert evaluate('document.documentElement.scrollWidth <= innerWidth')
+
+    def qr(label):
+        wait_for(lambda: evaluate('qr.complete && qr.naturalWidth && !qr.hidden && qr.alt === ' + json.dumps(label)))
+        image = base64.b64decode(request(element('qr') + '/screenshot'))
+        return subprocess.check_output(['zbarimg', '-q', '--raw', '-'], input=image).decode().strip()
+
+    def state():
+        with HTTP.open(local + '/state', timeout=3) as response:
+            return json.load(response)
+
+    visit(local + '/')
+    assert evaluate('document.querySelector("#secure").disabled') == blocked
+    install = qr('Android download page')
+    assert install == public + '/setup' and state()['seconds'] == 0
+    if not blocked:
+        # Reach encrypted pairing with Tab, Tab, Enter.
+        keys = [{'type': action, 'value': key} for key in ('\ue004', '\ue004', '\ue007')
+                for action in ('keyDown', 'keyUp')]
+        request('/actions', {'actions': [{'type': 'key', 'id': 'keyboard', 'actions': keys}]})
+        assert evaluate('document.activeElement.id') == 'secure'
+        secure = urlsplit(qr('One-time encrypted Android pairing'))
+        params = parse_qs(secure.query)
+        assert (secure.scheme, secure.netloc) == ('ifruit', 'pair')
+        assert params['host'] == ['https://127.0.0.1:' + android] and len(params['cert'][0]) == 64
+    request(element('new') + '/click', {})
+    link = qr('One-time browser pairing')
+    assert link.startswith(install + '#') and len(urlsplit(link).fragment) == 32
+    if expiry and not blocked:
+        request(element('secure') + '/click', {})
+        previous = parse_qs(urlsplit(qr('One-time encrypted Android pairing')).query)
+        time.sleep(61)
+        wait_for(lambda: evaluate('qr.hidden && document.querySelector("#status").textContent.includes("expired")'))
+        check_expired_code(android, previous)
+        request(element('secure') + '/click', {})
+        fresh = parse_qs(urlsplit(qr('One-time encrypted Android pairing')).query)
+        assert previous['code'] != fresh['code']
+        print('Expired Android code hidden, refused and replaced')
+    request(element('install') + '/click', {})
+    assert qr('Android download page') == install
+
+    # Navigating between these links changes just the fragment. No reload.
+    request('/goog/cdp/execute', {'cmd': 'Emulation.setDeviceMetricsOverride',
+                                  'params': dict(width=320, height=704, deviceScaleFactor=1, mobile=True)})
+    for url in (install, link, install, link):
+        visit(url)
+        wait_for(lambda: request(element('actions') + '/displayed') == (url == link))
+        assert not request(element('open') + '/displayed')
+        assert evaluate('document.documentElement.scrollWidth <= innerWidth')
+    with HTTP.open(public + '/iFruitCompanion.apk', timeout=5) as response:
+        assert response.read() == (RELEASE / 'iFruitCompanion.apk').read_bytes()
+    assert not state()['paired']
+    request(element('web') + '/click', {})
+    wait_for(lambda: state()['paired'] and evaluate("location.pathname === '/' && "
+                                                   "localStorage.getItem('ifruit_t') === 'fixture-0123456789'"))
+
+
+def run(blocked, expiry):
+    with tempfile.TemporaryDirectory() as temporary:
+        folder = Path(temporary)
+        config = folder / 'fixture.json'
+        config.write_text('{"token":"fixture-0123456789","pin":"0123"}')
+        web = port()
+        android = web if blocked else port()
+        command = [RELEASE / 'ifruit-relay-linux-x86_64', '--managed', '--address', '127.0.0.1',
+                   '--config', config, '--desktop-port', '0', '--port', web, '--vodka-port', port(),
+                   '--tls-mode', 'http']
+        env = dict(os.environ, IFRUIT_NO_BROWSER='1', IFRUIT_ANDROID_PORT=android)
+        with subprocess.Popen(command, stdin=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env) as relay:
+            try:
+                local, public = re.findall(r'127[.]0[.]0[.]1:[0-9]+', relay.stderr.readline())
+                with browser(folder) as request:
+                    check(request, 'http://' + local, 'http://' + public, android, blocked, expiry)
+            finally:
+                relay.terminate()
+    print('Chromium setup passed with Android', 'unavailable' if blocked else 'available')
+
+
+if __name__ == '__main__':
+    if not __debug__:
+        raise SystemExit('Enable Python assertions to run this test.')
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--expiry', action='store_true', help='wait for real Android code expiry')
+    args = parser.parse_args()
+    for unavailable in (False, True):
+        run(unavailable, args.expiry)

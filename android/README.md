@@ -110,9 +110,9 @@ To mute just the companion, turn off **Phone sounds** in Setup and tap **Save an
 
 ## Pairing and controls
 
-For a first install, scan the web / install QR in [desktop setup](http://127.0.0.1:18767/) and tap **Download Android APK**. After installation, click **Pair Android securely** on the PC and scan the new 60-second QR. Check the address and tap **Pair this phone**. You can also [pair from the in-game tile](#share-android-with-the-in-game-phone).
+For a first install, scan **Install Android app** in [desktop setup](http://127.0.0.1:18767/) and tap **Download Android APK**. After installation, click **Pair Android securely** on the PC and scan the new 60-second QR. If the scanner only displays a link, paste it into the PC address field and tap **Review pairing link**. Check the address and tap **Pair this phone**. You can also [pair from the in-game tile](#share-android-with-the-in-game-phone).
 
-The web / install code lasts five minutes. **Open & pair** uses the web connection and does not enable **Share to game**. Both codes are single-use. Scanning and downloading the APK do not redeem a code. See [pairing help](../docs/guide.md#pairing).
+The installation QR opens the download page without issuing credentials. **Pair a browser** creates a five-minute code. Its **Open in Android via web** option uses the web connection and does not enable **Share to game**. Each pairing code works once. See [pairing help](../docs/guide.md#pairing).
 
 For manual setup, enter the PC address, token and PIN. Pairing links and ADB extras fill out the same form. Review the host, then tap **Save and connect**. The app checks the connection before it replaces a saved pairing. Back returns to a previous pairing. Display changes retain a pending draft in memory.
 

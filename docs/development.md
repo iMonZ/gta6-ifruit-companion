@@ -23,6 +23,8 @@ For a new client, read the [input and frame matching rules](../pengvin/ifruit-co
 
 On an interactive VISE menu, HTTP and WebSocket status can include `swipe_pages`. Only a literal `true` for the displayed route indicates [page swipes](../pengvin/ifruit-companion/VISE.md#swiping-between-pages). Use it to label existing LB and RB controls as **Previous** and **Next**. It grants no additional commands. With `tap_select`, show the swipe hint and keep the highlight controls. Drop page labels whenever the flag is absent or the frame and status disagree.
 
+The loopback setup listener accepts same-origin POST requests with `X-iFruit-Setup: 1`. The initial `/install-qr` encodes only the public `/setup` URL. It leaves both tickets untouched. Explicit `/qr` and `/secure-qr` requests issue browser and Android codes respectively. Read `/state` for browser pairing or `/state?android=1` for the secure listener. The latter returns HTTP 503 if Android is unavailable.
+
 Use the desktop relay as the base URL. Authenticate with `Authorization: Bearer <token>:<pin>` or the `X-iFruit-Token` and `X-iFruit-Pin` pair. Legacy query parameters `t` and `pin` can appear in logs.
 
 | Request | Purpose |
@@ -60,9 +62,11 @@ The native checks use Go with the race detector. Emulator tests require `zbarimg
 
 Before packaging, review the [open release checklist](release-checklist.md) for outstanding PengVIn feedback.
 
-After packaging on Linux x86-64, run `python3 scripts/test-native.py --packaged` with `zbarimg` installed. This exercises the release relay on loopback, checks its APK against the release file, decodes both QR images and verifies their countdowns, the Android certificate fingerprint, code replacement and single-use pairing.
+After packaging on Linux x86-64, run `python3 scripts/test-native.py --packaged` with `zbarimg` installed. This exercises the release relay on loopback, checks its APK against the release file, decodes all three QR images and verifies the download URL, pairing countdowns, the Android certificate fingerprint, code replacement and single-use pairing.
 
-For a separate real-time expiry check, issue one unused code of each type on a disposable relay. Leave the setup page open, wait 61 seconds, then redeem each on its own endpoint. In the build 31 Linux package, the secure endpoint returned HTTP 403 and the web endpoint still returned HTTP 200. The automated package check reads the countdowns without waiting for expiry.
+Run `python3 scripts/test-setup.py` with Chromium, ChromeDriver and `zbarimg` to exercise the [packaged setup pages](setup-41.md) with a temporary browser profile.
+
+Add `--expiry` to the Chromium check to leave a browser ticket pending while the secure QR expires. After 61 seconds the test checks that the page hides the code, the pinned Android endpoint refuses it and the original browser ticket still works after the Android QR is replaced.
 
 Use the [unified release workflow](releasing.md) to sign, build, test and publish all platforms together. For local builds with the pinned APK, run `./scripts/package.sh`. See the [Vodka build guide](../vodka/asi/README.md) for the Windows toolchain.
 

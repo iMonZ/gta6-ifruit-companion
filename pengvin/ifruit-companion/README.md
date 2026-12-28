@@ -156,11 +156,11 @@ Keep pairing credentials private. A paired device can operate the viewfinder whi
 ## Pair with Android v1.0.0
 
 1. Enable the mod and start the game. Keep the package’s `network = true` declaration.
-2. Scan the QR in the PC browser, or open [desktop setup](http://127.0.0.1:18767/) while playing to get a new one. Verify the displayed network.
-3. Download the signed APK if needed and confirm installation on Android. For a browser, choose **Use the web companion**. The web / install code lasts five minutes.
+2. Open [desktop setup](http://127.0.0.1:18767/) while playing. Verify the displayed network.
+3. Scan **Install Android app** for the signed APK and confirm installation on Android. For browser access, choose **Pair a browser** on the PC, scan within five minutes and tap **Use the web companion**.
 4. For Android, choose **Pair Android securely** on the PC. Scan the new QR within 60 seconds, check the PC address in the app and tap **Pair this phone**. Return focus to the game. The relay restarts with it.
 
-Each code works once. A fresh QR replaces the previous one of the same type. Never share screenshots containing a live code. For a specific adapter set `IFRUIT_ADDRESS` to its private IPv4 address. To suppress browser launch set `IFRUIT_NO_BROWSER=1`. To use your own service exclusively set `IFRUIT_AUTO_RELAY=0`.
+Each pairing code works once. A fresh pairing QR replaces the previous one of the same type. Never share screenshots containing a live code. For a specific adapter set `IFRUIT_ADDRESS` to its private IPv4 address. To suppress browser launch set `IFRUIT_NO_BROWSER=1`. To use your own service exclusively set `IFRUIT_AUTO_RELAY=0`.
 
 ## What's new in v0.3.1
 

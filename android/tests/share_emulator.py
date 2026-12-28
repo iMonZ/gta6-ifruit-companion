@@ -1,5 +1,7 @@
 """Verify Last stream in the signed app on a new Android 16 AVD, using only a local test grid."""
+import json
 import os
+import shlex
 import subprocess
 import tempfile
 import time
@@ -140,6 +142,37 @@ def exercise(f, port, code, local, apk):
     shell('am start -W -n ' + APP + '/.MainActivity')
     assert views()['connectBtn'].get('text') == 'Pair this phone'
     print('Fresh pairing link still asks for confirmation across normal launches')
+
+    # A QR reader may give the user a link to paste instead of launching iFruit.
+    # Use the prefilled form so stale credentials would break the test.
+    def accepted():
+        with urllib.request.urlopen(local + '/state?android=1', timeout=5) as state:
+            return json.load(state)['paired']
+
+    tap(views()['manualSetup'])
+    assert views()['hostInput'].get('text') == target.geturl()
+    for value in ('ifruit://pair?host=invalid', fresh):
+        tap(views()['hostInput'])
+        time.sleep(.5)
+        shell('input keycombination 113 29')  # Ctrl+A
+        subprocess.run([emulator.ADB, '-s', emulator.SERIAL, 'shell'],
+                       input=('input text ' + shlex.quote(value) + '\n').encode(),
+                       stdout=subprocess.DEVNULL, check=True, timeout=12)
+        assert views()['connectBtn'].get('text') == 'Review pairing link'
+        tap(views()['connectBtn'])
+        ui = views()
+        assert not accepted()
+        if value != fresh:
+            assert 'Incomplete pairing link' in ui['setupMsg'].get('text')
+    assert ui['hostInput'].get('text') == target.geturl()
+    assert 'tokenInput' not in ui and 'pinInput' not in ui
+    assert 'Encrypted Android' in ui['setupMsg'].get('text')
+    assert ui['connectBtn'].get('text') == 'Pair this phone'
+    f.polls.clear()
+    tap(ui['connectBtn'])
+    wait_for(lambda: accepted() and len(f.polls) >= 3, timeout=18)
+    assert not f.bad_auth and 'connectBtn' not in views()
+    print('Pasted link rejected malformed input, required review and resumed authenticated polling')
 
 
 def capture(f, briefly_plugged):

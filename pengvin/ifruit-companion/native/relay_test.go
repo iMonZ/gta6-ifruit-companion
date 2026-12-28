@@ -16,6 +16,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/skip2/go-qrcode"
 )
 
 func TestSingleUseExpiryAndReplacement(t *testing.T) {
@@ -84,11 +86,29 @@ func TestSetupBoundaries(t *testing.T) {
 			t.Fatal("third party issued QR")
 		}
 	}
+	if request(true, "POST", s.local, "/install-qr", "http://evil.test", "").Code != 403 ||
+		request(false, "POST", s.public, "/install-qr", "http://"+s.public, "").Code == 200 {
+		t.Fatal("install QR must be desktop only")
+	}
+	install := func() {
+		t.Helper()
+		prior := s.qr.code
+		expected, err := qrcode.Encode(s.origin()+"/setup", qrcode.Medium, -8)
+		w := request(true, "POST", s.local, "/install-qr", "http://"+s.local, "")
+		if err != nil || w.Code != 200 || !bytes.Equal(w.Body.Bytes(), expected) || s.qr.code != prior {
+			t.Fatal("install QR must contain only the setup URL and leave pairing state alone")
+		}
+	}
+	install()
 	result := request(true, "POST", s.local, "/qr", "http://"+s.local, "")
 	if result.Code != 200 || !bytes.HasPrefix(result.Body.Bytes(), []byte("\x89PNG")) {
 		t.Fatal("QR generation")
 	}
-	for _, path := range []string{"/qr", "/state", "/api/admin", "/pair", "/setup", "/", "/iFruitCompanion.apk"} {
+	install()
+	if request(true, "GET", s.local, "/state?android=1", "", "").Code != 503 {
+		t.Fatal("missing Android listener returned web pairing state")
+	}
+	for _, path := range []string{"/qr", "/install-qr", "/state", "/api/admin", "/pair", "/setup", "/", "/iFruitCompanion.apk"} {
 		w := request(false, "GET", s.public, path, "", "")
 		if w.Header().Get("Cache-Control") != "no-store" || bytes.Contains(w.Body.Bytes(), []byte(s.creds.Token)) || bytes.Contains(w.Body.Bytes(), []byte(s.qr.code)) {
 			t.Fatal("exposed sensitive data", path)

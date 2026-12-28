@@ -437,6 +437,11 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         btnQuality = findViewById(R.id.btnQuality);
         btnFps.setOnClickListener(v -> cycleFps());
         btnQuality.setOnClickListener(v -> cycleQuality());
+        host.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            public void afterTextChanged(android.text.Editable s) { updatePairAction(); }
+        });
         connect.setOnClickListener(v -> pair());
         findViewById(R.id.manualSetup).setOnClickListener(v -> showSetup());
         pin.setOnEditorActionListener((v, action, ev) -> {
@@ -623,6 +628,10 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
 
     private void showProposal(Config.Parsed proposal) {
         showSetup();
+        reviewProposal(proposal);
+    }
+
+    private void reviewProposal(Config.Parsed proposal) {
         host.setText(proposal.host);
         token.setText(proposal.token);
         pin.setText(proposal.pin);
@@ -630,7 +639,9 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         setTicket(proposal.code);
         pairingCert = proposal.cert;
         setupMsg.setText(pairingCode.isEmpty() ? "Review pairing details and tap Save and connect."
-                : "Check the address on your PC, then confirm this one-time pairing.");
+                : (pairingCert.isEmpty() ? "Web connection · Screen sharing unavailable."
+                                         : "Encrypted Android connection.")
+                        + " Check the address on your PC before pairing.");
         setupMsg.setVisibility(View.VISIBLE);
     }
 
@@ -792,7 +803,16 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         findViewById(R.id.credentials).setVisibility(manualVisibility);
         legacy.setVisibility(manualVisibility);
         findViewById(R.id.manualSetup).setVisibility(manual ? View.GONE : View.VISIBLE);
-        connect.setText(manual ? "Save and connect" : "Pair this phone");
+        updatePairAction();
+    }
+
+    private boolean pastedLink() {
+        return pairingCode.isEmpty() && host.getText().toString().trim().regionMatches(true, 0, "ifruit://", 0, 9);
+    }
+
+    private void updatePairAction() {
+        connect.setText(!pairingCode.isEmpty() ? "Pair this phone"
+                : pastedLink() ? "Review pairing link" : "Save and connect");
     }
 
     private void showSetup() {
@@ -840,6 +860,19 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     private void pair() {
         restoredTicket = false;
         if (unpairing) return;
+        if (pastedLink()) {
+            // Never combine a link with credentials prefilled for the saved PC.
+            Config.Parsed proposal = Config.parseInput(host.getText().toString(), "", "");
+            hideKeyboard();
+            if (proposal.host.isEmpty() || (proposal.code.isEmpty()
+                    && (proposal.token.isEmpty() || proposal.pin.isEmpty()))) {
+                setupMessage("Incomplete pairing link. Scan a fresh code from your PC.");
+                return;
+            }
+            reviewProposal(proposal);
+            setup.scrollTo(0, 0);
+            return;
+        }
         Config.Parsed p = Config.parseInput(host.getText().toString(), token.getText().toString(),
                 pin.getText().toString());
         setupMsg.setVisibility(View.VISIBLE);

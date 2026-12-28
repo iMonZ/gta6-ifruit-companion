@@ -87,16 +87,17 @@ See the [standalone guide](../vodka/README.md) for build and frame-rate options.
 ### Scan the QR
 
 1. **On your PC**, open [desktop setup](http://127.0.0.1:18767/) while the game is running. It usually opens automatically the first time. Under **Network and web security**, pick a private LAN or Tailscale IPv4 address your phone can reach.
-2. **To install the app**, scan the initial QR or choose **New pairing code (web)**. Tap **Download Android APK**. The PC serves the signed app even without internet access. If the phone cannot open the install page, choose **Save the APK on this PC** in desktop setup and transfer the file to your phone. Allow installation from your browser if prompted. Install updates over the existing app to keep your pairing. If you prefer the browser, choose **Use the web companion** and skip to step 4.
-3. **To pair Android securely**, click **Pair Android securely** on the PC. Alternatively, open the in-game **Android** tile on a [supported runner](../android/README.md#share-android-with-the-in-game-phone) and press **Select** again. Leave the tile open. Scan the new QR with a scanner that can open `ifruit://` links. Check the PC address in iFruit Companion and tap **Pair this phone**.
+2. **To install the app**, scan the initial **Install Android app** QR. Tap **Download Android APK**. The PC serves the signed app even without internet access. If the phone cannot open the install page, choose **Save the APK on this PC** in desktop setup and transfer the file to your phone. Allow installation from your browser if prompted. Install updates over the existing app to keep your pairing. If you prefer a browser, choose **Pair a browser** on the PC, scan its QR, tap **Use the web companion** and skip to step 4.
+3. **To pair Android securely**, click **Pair Android securely** on the PC. Alternatively, open the in-game **Android** tile on a [supported runner](../android/README.md#share-android-with-the-in-game-phone) and press **Select** again. Leave the tile open. Scan the new QR. If the scanner only displays an `ifruit://` link, copy it into **PC address or pairing link** under **Setup** and tap **Review pairing link**. Check the PC address in iFruit Companion and tap **Pair this phone**.
 4. Bring the game back into focus. On later launches, open the paired app or browser. See [driving and navigation](driving.md) for the standby dashboard.
 
 | Code | Expires after | What it does |
 | --- | --- | --- |
 | Pair Android securely or in-game Android tile | 60 seconds | Binds the app to the relay certificate. Required for **Share to game**. Closing the tile cancels its pending code. |
-| Web / install | 5 minutes | Installs the app or pairs a browser. **Open & pair** uses the web connection for compatibility and cannot start screen sharing. |
+| Install Android app | While the relay is available at this address | Opens the APK download page without issuing a pairing code. |
+| Pair a browser | 5 minutes | Pairs a browser. Under **Android compatibility mode**, **Open in Android via web** uses the web connection and cannot start screen sharing. |
 
-Each code pairs one client. Scanning and downloading the APK leave the code unused. Issuing a new code of the same type replaces the previous one. Android keeps its last working pairing until a new connection succeeds.
+Each pairing code pairs one client. Scanning and downloading the APK leave the code unused. Issuing a new code of the same type replaces the previous one. Android keeps its last working pairing until a new connection succeeds.
 
 ### If Android pairing times out
 
@@ -290,14 +291,14 @@ Leave Android open on **Waiting for the game…**. It waits for the game and vid
 | What you see | What to try |
 | --- | --- |
 | No QR on the PC | After pairing, the browser usually stays closed. Open [desktop setup](http://127.0.0.1:18767/) while the game runs. Check port 18767, PengVIn's network permission and any old Python relay. |
-| Expired or used code | Choose **Pair Android securely** for the installed app or **New pairing code (web)** for a browser. Scan the fresh QR. |
+| Expired or used code | Choose **Pair Android securely** for the installed app or **Pair a browser** for a browser. Scan the fresh QR. |
 | Phone cannot connect | Check the selected PC address, firewall and port shown on the PC. See [Android connection help](#if-android-pairing-times-out). The defaults are TCP 8768 for web and TCP 9768 for secure Android, with optional UDP 9768 for video. On the handset, `127.0.0.1` points to the phone itself unless you set up forwarding. |
 | Browser opens but the game is offline | Run only one game. Check that its integration is enabled and its socket or local game port is available. |
 | HTTP 401 | Verify the token and all four PIN digits against the running game's pairing file. |
 | HTTP 503 with `loading` or `unfocused` | Return focus to the game, dismiss desktop overlays and check whether the mission allows phone use. A rejected wake queues no input. |
 | Reconnecting or frozen picture | Wait through loading and check the network. A stall cancels active gestures and suspends camera input. Check the game before repeating an action after a lost reply. A 60 FPS capture limit can exceed the game's phone redraw rate. |
 | Blank BuckMe, News or Snapmatic page | Check the [renderer log](#optional-renderer-helper) and restart the launcher after activation. A failed patch can leave the stock renderer in use. |
-| PengVIn camera cannot aim, zoom or take photos | Check write access to `/dev/uinput`. Paired devices can drive the virtual mouse while the phone camera is active and the game has focus. Keep credentials private. |
+| PengVIn camera cannot aim, zoom or take photos | Keep the game focused and the in-game camera open. Check that no other mod is controlling the phone. Aim uses native look controls. Zoom and shutter use the game input queue. No extra Linux input permissions are needed. |
 | Duplicate or missing Vodka controls | Use stock `vodka.exe` with only one companion. Enable SDL3 and check `vise.log` for positional touch and virtual gamepad readiness. |
 
 Some mission-specific WhatUp replies still need testing. When reporting a problem, say whether you use PengVIn or Vodka. Include game and app versions, the screen or mission state and steps to reproduce. Remove addresses, pairing links, tokens and PINs from screenshots and logs.

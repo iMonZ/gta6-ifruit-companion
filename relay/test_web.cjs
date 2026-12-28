@@ -206,19 +206,37 @@ test('socket loss never transfers a held pointer to HTTP', () => {
 
 function mobileSetup(hash, ok) {
   const setup = readFileSync(__dirname + '/../pengvin/ifruit-companion/native/assets/setup.html', 'utf8');
-  const fields = {'#actions': {hidden: true}}, requests = [], storage = new Map();
+  const window = {}, fields = {'#actions': {hidden: true}}, requests = [], storage = new Map();
   const location = {hash, host: '192.168.1.5:8768', origin: 'http://192.168.1.5:8768',
     replace(url) { this.next = url; }};
   vm.runInNewContext(setup.split('<script>')[1].split('</script>')[0], {
-    document: {querySelector: id => fields[id] ??= {}}, location,
+    document: {querySelector: id => fields[id] ??= {}}, location, window,
     localStorage: {setItem: (key, value) => storage.set(key, value)},
     fetch: async (url, options) => {
       requests.push([url, options.method, options.headers.Authorization]);
       return {ok, json: async () => ({token: 'test-token', pin: '0123'})};
     }
   });
-  return {fields, requests, storage, location};
+  return {fields, requests, storage, location, window};
 }
+
+test('reusing an install tab updates the browser offer and ignores an obsolete response', async () => {
+  const {fields, requests, storage, location, window} = mobileSetup('', true);
+  assert.equal(fields['#actions'].hidden,true);
+  location.hash = '#' + 'a'.repeat(32);
+  window.onhashchange();
+  assert.equal(fields['#actions'].hidden,false);
+  const pending = fields['#web'].onclick();
+  location.hash = '';
+  window.onhashchange();
+  await pending;
+  assert.equal(fields['#actions'].hidden,true);
+  assert.equal(fields['#open'].href,'');
+  assert.equal(fields['#web'].onclick,null);
+  assert.equal(requests.length,1);
+  assert.equal(storage.size,0);
+  assert.equal(location.next,undefined);
+});
 
 test('one scan offers the app link without consuming the code, or pairs this browser', async () => {
   const code = 'a1'.repeat(16);
@@ -996,6 +1014,50 @@ test('only one unpair can run and late replies preserve another tab’s new cred
   assert.equal(p.streams.at(-1), null);
 });
 
+test('install never requests access and switching QR types discards stale pairing state', async () => {
+  const desktop = readFileSync(__dirname + '/../pengvin/ifruit-companion/native/assets/desktop.html','utf8');
+  const fields = {}, calls = [];
+  let tick, delayed, seconds = 59;
+  vm.runInNewContext(desktop.split('<script>')[1].split('</script>')[0], {
+    document:{querySelector:key => fields[key] ??= {}},
+    URL:{revokeObjectURL(){},createObjectURL:blob => blob},
+    setInterval(fn){ tick=fn; },
+    fetch:async (url, opts) => {
+      calls.push(url);
+      if (url === '/interfaces' || url === '/network') return {ok:true,json:async () => null};
+      if (url === '/state') return new Promise(resolve => { delayed=resolve; });
+      if (url === '/state?android=1') return {ok:true,json:async () => ({seconds})};
+      assert.equal(opts.method,'POST');
+      assert.equal(opts.headers['X-iFruit-Setup'],'1');
+      return {ok:true,blob:async () => url};
+    }
+  });
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  await settle();
+  await tick();
+  assert.deepEqual(calls,['/interfaces','/network','/install-qr']);
+  assert.equal(fields['#qr'].src,'/install-qr');
+  assert.equal(fields['#timer'].textContent,'');
+  const web = fields['#new'].onclick();
+  await settle();
+  assert.equal(fields['#qr'].src,'/qr');
+  await fields['#secure'].onclick();
+  delayed({ok:true,json:async () => ({paired:true})});
+  await web;
+  assert.equal(fields['#secure'].ariaPressed,'true');
+  assert.equal(fields['#qr'].src,'/secure-qr');
+  assert.equal(fields['#qr'].hidden,false);
+  assert.match(fields['#timer'].textContent,/0:59/);
+  seconds=0;
+  await tick();
+  assert.equal(fields['#qr'].hidden,true);
+  assert.match(fields['#status'].textContent,/expired/);
+  await fields['#install'].onclick();
+  await tick();
+  assert.equal(calls.at(-1),'/install-qr');
+  assert.equal(fields['#timer'].textContent,'');
+});
+
 test('desktop unpair confirms the action and ignores stale QR responses', async () => {
   const desktop = readFileSync(__dirname + '/../pengvin/ifruit-companion/native/assets/desktop.html','utf8');
   const fields = {}, calls = [];
@@ -1007,7 +1069,7 @@ test('desktop unpair confirms the action and ignores stale QR responses', async 
     setInterval(){},
     fetch: async url => {
       calls.push(url);
-      if (url === '/qr') return new Promise(resolve => { finishQR = resolve; });
+      if (url === '/install-qr') return new Promise(resolve => { finishQR = resolve; });
       if (url === '/unpair') return response;
       return {ok:true,json:async () => null};
     }
@@ -1028,6 +1090,7 @@ test('desktop unpair confirms the action and ignores stale QR responses', async 
   response = {ok:true,status:200,json:async () => ({ok:true})};
   await click();
   assert.match(fields['#status'].textContent, /all devices unpaired/i);
+  for (const key of ['#install','#new','#secure']) assert.equal(fields[key].disabled,true);
 });
 
 test('forget invalidates a pending save even while its status body is being read', async () => {
@@ -1074,7 +1137,7 @@ test('desktop port edit respects launcher settings and issues a fresh encrypted 
             ok:true,json:async () => state(url.endsWith('default') ? 9768 : 50123)
           };
         }
-        if (url === '/qr' || url === '/secure-qr') return {ok:true,blob:async () => ({})};
+        if (url === '/install-qr' || url === '/qr' || url === '/secure-qr') return {ok:true,blob:async () => ({})};
         return {ok:true,json:async () => ({seconds:60})};
       }
     });

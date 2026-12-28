@@ -1096,9 +1096,11 @@ def test_standby_prompts(f, sounds, card, empty):
         sent(202, 'answer', revision=2)
         update(203, 'connected', 'Harbor', notice=sms, revision=3)
         buttons = controls('Connected', 'Harbor', message=sms)
+        hangup = buttons['callHangup'].get('bounds')
         capture('standby-connected')
         tap(buttons['noticeBody'])
         buttons = controls('Connected', 'Harbor')
+        assert buttons['callHangup'].get('bounds') == hangup, 'dismissal moved Hang up'
         assert not f.events
         tap(buttons['callHangup'])
         sent(203, 'hangup', revision=3)

@@ -26,6 +26,10 @@ The [build 22 dashboard checks](driving.md#foldable-layout-checks--december-28-2
 
 The [build 27 save tests](camera-pro.md#blocked-saves-and-finalization--build-27) used the signed APK in Android 16 emulators. An in-place upgrade from build 26 retained pairing, playback, recording details and the original MP4. The [build 28 recording tests](camera-clock.md) also verified a signed 27 to 28 upgrade in emulation and measured both handset previews against replayed footage. No physical device upgrade was performed.
 
+## First installation and pairing · build 41
+
+[Setup and upgrade checks](setup-41.md) cover the packaged Linux relay, Chromium with and without an Android listener, and a signed Android 16 upgrade from build 40.
+
 ## Android reconnect after an update · build 40
 
 If you already paired, open iFruit from its icon after updating. It should reconnect with saved access. A fresh QR link still asks you to confirm **Pair this phone**.
