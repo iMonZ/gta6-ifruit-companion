@@ -50,6 +50,12 @@ final class ShareAvc implements AutoCloseable {
         }
     }
 
+    void requestSync() {
+        android.os.Bundle params = new android.os.Bundle();
+        params.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
+        codec.setParameters(params);
+    }
+
     byte[] encode(Bitmap source) {
         input.submit(source, SystemClock.elapsedRealtimeNanos());
         // Never enqueue a second picture just to retrieve the first. A slow

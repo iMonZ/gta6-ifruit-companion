@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Included in gpu.cpp's anonymous namespace. All GPU slot mutations use
+// guard. No VISE/native calls, queue waits or device flushes on this path.
+namespace direct {
+using namespace phone_surface;
+constexpr GUID phoneTag = {0xde3fe843, 0x16d4, 0x4be2, {0x82,0x3d,0x4f,0x2a,0xb9,0xe3,0xdb,0x40}};
+std::atomic<uint64_t> owner{}, ready{}, lastDraw{};
+struct Transfer {
+    ComPtr<Resource> buffer, candidate;
+    ComPtr<ID3D12Fence> fence;
+    ComPtr<ID3D12Device> device;
+    ID3D12CommandList *pending{};
+    uint64_t serial{}, generation{}, revision{};
+    bool available() const {
+        if (pending) return false;
+        if (!fence) return true;
+        auto done = fence->GetCompletedValue();
+        return done != UINT64_MAX && done >= serial;
+    }
+    bool allocate(Resource *target, bool readback) {
+        ComPtr<ID3D12Device> dev;
+        if (FAILED(target->GetDevice(IID_PPV_ARGS(&dev)))) return false;
+        if (device.Get() == dev.Get()) return true;
+        *this = {};
+        D3D12_HEAP_PROPERTIES heap{};
+        heap.Type = readback ? D3D12_HEAP_TYPE_READBACK : D3D12_HEAP_TYPE_UPLOAD;
+        D3D12_RESOURCE_DESC desc{};
+        desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+        desc.Width = readback ? pitch : pitch * height;
+        desc.Height = desc.DepthOrArraySize = desc.MipLevels = desc.SampleDesc.Count = 1;
+        desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+        if (FAILED(dev->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
+                readback ? D3D12_RESOURCE_STATE_COPY_DEST : D3D12_RESOURCE_STATE_GENERIC_READ,
+                nullptr, IID_PPV_ARGS(&buffer))) ||
+            FAILED(dev->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence)))) return false;
+        device = dev;
+        return true;
+    }
+    void recorded(List *list) {
+        pending = list;
+        ++pendingCount;
+    }
+    void signal(Queue *q, UINT n, ID3D12CommandList *const *lists) {
+        if (!pending || std::find(lists, lists + n, pending) == lists + n) return;
+        if (FAILED(q->Signal(fence.Get(), ++serial))) {
+            serial = UINT64_MAX; // Quarantine this buffer.
+            report("Android texture fence failed");
+        }
+        pending = nullptr;
+        --pendingCount;
+    }
+};
+Transfer probe, uploads[4];
+uint64_t probing{};
+unsigned attempts{};
+static bool upload(void *ctx, const uint8_t *rgba, size_t len) {
+    auto &slot = *static_cast<Transfer *>(ctx);
+    if (!rgba || len != 512 * 1024 * 4) return false;
+    D3D12_RANGE empty{};
+    void *mapped = nullptr;
+    if (FAILED(slot.buffer->Map(0, &empty, &mapped))) return false;
+    fill(static_cast<uint8_t *>(mapped), rgba);
+    slot.buffer->Unmap(0, nullptr);
+    return true;
+}
+void present(List *list, Resource *target, const Barrier *barrier, DXGI_FORMAT format) {
+    const auto id = owner.load();
+    if (!id || !rgba(format)) return;
+    std::unique_lock lock(guard, std::try_to_lock);
+    if (!lock || owner.load() != id) return;
+
+    D3D12_TEXTURE_COPY_LOCATION texture{}, buffer{};
+    texture.pResource = target;
+    texture.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    buffer.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+    if (probing != id) {
+        probing = id;
+        attempts = 0;
+    }
+    if (probe.candidate && probe.available()) {
+        void *row = nullptr;
+        if (probe.generation == id && SUCCEEDED(probe.buffer->Map(0, nullptr, &row))) {
+            const bool verified = matches(static_cast<const uint8_t *>(row));
+            D3D12_RANGE empty{};
+            probe.buffer->Unmap(0, &empty);
+            if (verified && SUCCEEDED(probe.candidate->SetPrivateData(phoneTag, sizeof id, &id))) {
+                attempts = 8;
+                report("Android private texture verified");
+            }
+        }
+        probe.candidate.Reset();
+    }
+    uint64_t tag{};
+    UINT size = sizeof tag;
+    if (FAILED(target->GetPrivateData(phoneTag, &size, &tag)) || size != sizeof tag || tag != id) {
+        if (attempts >= 8 || !probe.available() || !probe.allocate(target, true)) return;
+        ++attempts;
+        buffer.pResource = probe.buffer.Get();
+        buffer.PlacedFootprint.Footprint = {format, width, 1, 1, pitch};
+        D3D12_BOX row{0, probeRow, 0, width, probeRow + 1, 1};
+        transition(list, target, false, barrier, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        list->CopyTextureRegion(&buffer, 0, 0, 0, &texture, &row);
+        transition(list, target, true, barrier, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        probe.candidate = target;
+        probe.generation = id;
+        probe.recorded(list);
+        return;
+    }
+
+    for (auto &slot : uploads) {
+        if (!slot.available() || !slot.allocate(target, false)) continue;
+        const auto rev = android_frame(id, slot.generation == id ? slot.revision : 0, &slot, upload);
+        if (!rev || owner.load() != id) return;
+        slot.generation = id;
+        slot.revision = rev;
+        buffer.pResource = slot.buffer.Get();
+        buffer.PlacedFootprint.Footprint = {format, width, height, 1, pitch};
+        transition(list, target, false, barrier, D3D12_RESOURCE_STATE_RENDER_TARGET, true);
+        list->CopyTextureRegion(&texture, 0, 0, 0, &buffer, nullptr);
+        transition(list, target, true, barrier, D3D12_RESOURCE_STATE_RENDER_TARGET, true);
+        slot.recorded(list);
+        lastDraw = GetTickCount64();
+        if (ready.exchange(id) != id) report("Android direct D3D12 presentation active");
+        return;
+    }
+}
+} // namespace direct

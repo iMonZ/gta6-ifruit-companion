@@ -35,6 +35,7 @@ type androidRelay struct {
 	mu           sync.Mutex
 	generation   string
 	decoder      chan struct{}
+	videoClock   freshness
 }
 
 func newAndroid(s *relay, addr string, cfg *tls.Config) (*androidRelay, error) {
@@ -230,6 +231,17 @@ func (a *androidRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if video {
+			switch a.videoClock.accept(id, r.Header.Get("X-iFruit-Frame-Ms"), data, time.Now()) {
+			case requestRefresh:
+				// The entire body has been consumed. Preserve the TLS stream
+				// without forwarding expired or dependent frames to the game.
+				w.Header().Set("X-iFruit-Sync", "1")
+				w.WriteHeader(http.StatusNoContent)
+				return
+			case endStream:
+				w.WriteHeader(http.StatusConflict)
+				return
+			}
 			pixels = data // Annex B goes directly to the per-session decoder in the game plugin.
 		} else {
 			pixels, err = androidPixels(data)
@@ -246,6 +258,9 @@ func (a *androidRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer resp.Body.Close()
 	if r.URL.Path == "/api/share/start" && resp.Header.Get("X-iFruit-AVC") == "1" {
+		if resp.StatusCode == http.StatusNoContent {
+			a.videoClock.begin(id, r.Header.Get("X-iFruit-Frame-Ms"), time.Now())
+		}
 		w.Header().Set("X-iFruit-AVC", "1")
 	}
 	w.WriteHeader(resp.StatusCode)

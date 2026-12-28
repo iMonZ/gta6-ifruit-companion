@@ -247,14 +247,21 @@ public final class TransportTest {
 
     private static void boundedVideo() throws IOException {
         String ok = "HTTP/1.1 204 No Content\r\n\r\n";
+        String skip = "HTTP/1.1 204 No Content\r\nX-iFruit-Sync: 1\r\n\r\n";
+        java.io.ByteArrayOutputStream sent = new java.io.ByteArrayOutputStream();
+        ShareWire live = new ShareWire(" HTTP/1.1\r\nContent-Type: ", bytes(skip + ok), sent);
+        if (!live.video(new byte[]{1}, 987) || !live.video(new byte[]{2}, 988)
+                || !live.takeSync() || live.takeSync() || !live.drain()
+                || !sent.toString(java.nio.charset.StandardCharsets.US_ASCII).contains("X-iFruit-Frame-Ms: 987\r\n"))
+            throw new AssertionError("missing keyframe request after late picture");
         String reject = "HTTP/1.1 422 Unprocessable Entity\r\nContent-Length: 3\r\n\r\nbad";
         byte[] picture = {1, 2, 3};
         ByteArrayInputStream in = bytes(ok + ok + ok);
         java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
         ShareWire wire = new ShareWire(" HTTP/1.1\r\nContent-Type: ", in, out);
-        if (!wire.video(picture) || in.available() != 3 * ok.length())
+        if (!wire.video(picture, 100) || in.available() != 3 * ok.length())
             throw new AssertionError("first upload waited for its response");
-        if (!wire.video(picture) || in.available() != 2 * ok.length())
+        if (!wire.video(picture, 100) || in.available() != 2 * ok.length())
             throw new AssertionError("unbounded upload");
         if (!wire.drain() || in.available() != ok.length())
             throw new AssertionError("last response lost at idle");
@@ -263,12 +270,12 @@ public final class TransportTest {
             throw new AssertionError("heartbeat ordering");
         in = bytes(reject + reject + ok);
         wire = new ShareWire("", in, out);
-        if (!wire.video(picture) || wire.video(picture) || in.available() != ok.length())
+        if (!wire.video(picture, 100) || wire.video(picture, 100) || in.available() != ok.length())
             throw new AssertionError("did not drain dependent rejection");
         wire.post("frame", picture);
         if (in.available() != 0) throw new AssertionError("JPEG misaligned");
         wire = new ShareWire("", bytes("HTTP/1.1 409 Conflict\r\n\r\n"), out);
-        wire.video(picture);
+        wire.video(picture, 100);
         try {
             wire.drain();
             throw new AssertionError("continued after session loss");

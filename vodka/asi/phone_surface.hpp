@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+#include <cstdint>
+#include <cstring>
+#include <initializer_list>
+
+// Never identify a private screen by dimensions alone. The
+// renderer checks the strip through a fenced readback, then tags that exact
+// resource for this opening only.
+namespace phone_surface {
+constexpr unsigned width = 512, height = 1056, pitch = width * 4;
+// At source row 380 the setup artwork (android_setup.svg) crosses the
+// phone outline twice and the upload arrow once. Check all three colors and
+// the negative space between strokes. A modified or scaled UI fails closed.
+constexpr unsigned probeRow = 392;
+inline bool matches(const uint8_t *row) {
+    auto near = [row](int x, int r, int g, int b) {
+        const auto p = row + x * 4;
+        auto close = [](int a, int b) { return a >= b - 6 && a <= b + 6; };
+        return close(p[0], r) && close(p[1], g) && close(p[2], b);
+    };
+    if (!near(24, 16, 42, 43) || !near(488, 16, 42, 43)) return false;
+    for (auto x : {182, 256, 330})
+        if (!near(x, 140, 237, 194)) return false;
+    for (auto x : {49, 128, 173, 191, 247, 265, 321, 339, 384, 462})
+        if (!near(x, 32, 68, 69)) return false;
+    return true;
+}
+inline void fill(uint8_t *dst, const uint8_t *src) {
+    for (unsigned y = 0; y < height; ++y)
+        std::memcpy(dst + y * pitch, src + ((2 * y + 1) * 512 / height) * pitch, pitch);
+}
+} // namespace phone_surface

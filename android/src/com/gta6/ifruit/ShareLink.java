@@ -35,7 +35,7 @@ final class ShareLink {
             // Coalesce request headers and typical access units in one TLS write.
             wire = new ShareWire(headers, new BufferedInputStream(connected.getInputStream()),
                     new BufferedOutputStream(connected.getOutputStream(), 64 * 1024));
-            avc = wire.post("start", null).avc
+            avc = wire.post("start", null, android.os.SystemClock.elapsedRealtime()).avc
                     && c.getSharedPreferences("ifruit", Context.MODE_PRIVATE).getBoolean("share_avc", true);
         } catch (IOException | RuntimeException e) {
             raw.close();
@@ -43,9 +43,13 @@ final class ShareLink {
         }
     }
 
-    boolean sendAvc(byte[] frame) throws IOException {
+    boolean takeSync() {
+        return wire.takeSync();
+    }
+
+    boolean sendAvc(byte[] frame, long capturedMs) throws IOException {
         if (stopped.get()) throw new IOException("Sharing ended");
-        return wire.video(frame);
+        return wire.video(frame, capturedMs);
     }
 
     boolean drain() throws IOException {

@@ -125,7 +125,7 @@ final class HttpWire {
 
     static final class Response {
         final int code;
-        boolean closeAfter, avc;
+        boolean closeAfter, avc, requestSync;
         private int length = -1;
         private boolean chunked;
 
@@ -182,6 +182,8 @@ final class HttpWire {
             String value = line.substring(colon + 1).trim();
             if ("x-ifruit-avc".equals(name)) {
                 response.avc = "1".equals(value);
+            } else if ("x-ifruit-sync".equals(name)) {
+                response.requestSync = "1".equals(value);
             } else if ("content-length".equals(name)) {
                 int n = parseNumber(value, 10);
                 if (response.length >= 0 && response.length != n) throw new IOException("Conflicting lengths");

@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A single native VISE app on the script thread. The render target belongs
-// to this app. No D3D resource discovery or writing to a stock screen.
+// to this app. Only the verified private target accepts render-thread updates.
 #pragma once
 
 #include <vise_game.hpp>
 #include <vise/game_ui.hpp>
+#include "phone_surface.hpp"
 #include <array>
+
+extern "C" bool android_direct(uint64_t owner);
 #include <cstdio>
 
 extern "C" void report(const char *);
@@ -55,7 +58,7 @@ struct AndroidTile {
         NativeHandle entity{};
         int previous = -1, target = -1;
         unsigned draws = 0, restore_wait = 0, unchanged = 0;
-        bool attached = false, held = true, covered = false, restored = false;
+        bool direct = false, attached = false, held = true, covered = false, restored = false;
         Picture picture;
     } session;
 
@@ -183,6 +186,7 @@ struct AndroidTile {
 
     bool close(const char *reason) {
         if (session.owner) {
+            android_direct(0);
             android_close(session.owner);
             session.owner = 0;
             ui.phone_overlay_set(ui.ctx, id, 0, "");
@@ -290,7 +294,7 @@ struct AndroidTile {
             s.previous = *observed;
             // Distinct from BOTH readback sizes (native 512x1024 and VISE
             // 690x1206), so a private frame cannot enter the MJPEG pipeline.
-            auto target = game.try_call<int>(GRAPHICS::_ALLOCATE_RENDER_TARGET, 640, 1120, 28, false);
+            auto target = game.try_call<int>(GRAPHICS::_ALLOCATE_RENDER_TARGET, phone_surface::width, phone_surface::height, 28, false);
             if (!target || *target < 0 || *target == *def || *target == s.previous)
                 return close("Android tile closed: private target unavailable");
             s.target = *target;
@@ -298,6 +302,19 @@ struct AndroidTile {
         if (!owns(*observed))
             return close("Android tile closed: another app owns the phone");
 
+        const bool ready = android_direct(s.owner);
+        if (s.attached && ready) {
+            // Keep the private pass alive. A neutral underlay ensures a lost
+            // device or missed upload cannot expose an old phone picture.
+            s.direct = true;
+            if (!paint(*def, {icon, joaat32("ifruit_android_tile")}))
+                return close("Android tile closed: private pass failed");
+            return true;
+        }
+        if (s.direct) {
+            s.direct = false;
+            s.revision = 0; // Force a full VISE refresh on fallback.
+        }
         const auto rev = android_frame(s.owner, s.revision, this, upload);
         if (!rev) return close("Android tile closed: picture unavailable");
         // This app owns a persistent target. After the three attachment
@@ -309,6 +326,7 @@ struct AndroidTile {
         s.revision = rev;
         if (!paint(*def, s.picture)) return close("Android tile closed: drawing failed");
         if (!s.attached && ++s.draws == 3) {
+            s.revision = 0; // Redraw after binding so the GPU can verify the setup screen.
             s.attached = true;
             if (!bind(s.target)) return close("Android tile closed: attach failed");
             report("Android tile attached");

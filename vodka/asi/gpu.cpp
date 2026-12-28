@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copies the retail and VISE app portrait surfaces and, while Snapmatic is open,
 // the center square of the presentation surface. No runner symbols.
+#include "phone_surface.hpp"
 #include <windows.h>
 #include <d3d12.h>
 #include <wrl/client.h>
@@ -14,6 +15,7 @@
 using Microsoft::WRL::ComPtr;
 extern "C" void portrait_seen();
 extern "C" bool android_presenting();
+extern "C" uint64_t android_frame(uint64_t, uint64_t, void *, bool (*)(void *, const uint8_t *, size_t));
 extern "C" unsigned stream_mode();
 extern "C" bool stage_hook(uintptr_t, uintptr_t, uintptr_t *);
 extern "C" void report(const char *);
@@ -55,14 +57,15 @@ bool bgra(DXGI_FORMAT f) {
            f == DXGI_FORMAT_B8G8R8A8_TYPELESS;
 }
 void transition(List *list, Resource *src, bool reverse, const Barrier *current,
-                D3D12_RESOURCE_STATES state) {
+                D3D12_RESOURCE_STATES state, bool write = false) {
+    const auto copyState = write ? D3D12_RESOURCE_STATE_COPY_DEST : D3D12_RESOURCE_STATE_COPY_SOURCE;
     if (current) {
         Barrier b = *current;
         b.SyncBefore = D3D12_BARRIER_SYNC_RENDER_TARGET;
         b.SyncAfter = D3D12_BARRIER_SYNC_COPY;
         b.AccessBefore = D3D12_BARRIER_ACCESS_RENDER_TARGET;
-        b.AccessAfter = D3D12_BARRIER_ACCESS_COPY_SOURCE;
-        b.LayoutAfter = D3D12_BARRIER_LAYOUT_COPY_SOURCE;
+        b.AccessAfter = write ? D3D12_BARRIER_ACCESS_COPY_DEST : D3D12_BARRIER_ACCESS_COPY_SOURCE;
+        b.LayoutAfter = write ? D3D12_BARRIER_LAYOUT_COPY_DEST : D3D12_BARRIER_LAYOUT_COPY_SOURCE;
         b.Flags = D3D12_TEXTURE_BARRIER_FLAG_NONE;
         if (reverse) {
             std::swap(b.SyncBefore, b.SyncAfter);
@@ -74,15 +77,16 @@ void transition(List *list, Resource *src, bool reverse, const Barrier *current,
         g.NumBarriers = 1;
         g.pTextureBarriers = &b;
         enhanced(static_cast<List7 *>(list), 1, &g);
-    } else if (state != D3D12_RESOURCE_STATE_COPY_SOURCE) {
+    } else if (state != copyState) {
         Legacy b{};
         b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-        b.Transition = {src, 0, state, D3D12_RESOURCE_STATE_COPY_SOURCE};
+        b.Transition = {src, 0, state, copyState};
         if (reverse)
             std::swap(b.Transition.StateBefore, b.Transition.StateAfter);
         legacy(list, 1, &b);
     }
 }
+#include "phone_gpu.inl"
 void copy(List *list, Resource *src, bool camera, const Barrier *barrier, D3D12_RESOURCE_STATES state) {
     if (!src || list->GetType() != D3D12_COMMAND_LIST_TYPE_DIRECT)
         return;
@@ -90,6 +94,12 @@ void copy(List *list, Resource *src, bool camera, const Barrier *barrier, D3D12_
     if (d.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D || d.SampleDesc.Count != 1 ||
         d.DepthOrArraySize != 1 || !(d.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET))
         return;
+    if (android_presenting()) {
+        if (!camera && d.Width == phone_surface::width && d.Height == phone_surface::height &&
+            d.MipLevels == 1 && (!barrier || barrier->Flags == D3D12_TEXTURE_BARRIER_FLAG_NONE))
+            direct::present(list, src, barrier, d.Format);
+        return;
+    }
     bool wide = d.Format == DXGI_FORMAT_R16G16B16A16_FLOAT;
     if (!rgba(d.Format) && !bgra(d.Format) &&
         !(camera && (wide || d.Format == DXGI_FORMAT_R10G10B10A2_UNORM)))
@@ -172,7 +182,7 @@ void copy(List *list, Resource *src, bool camera, const Barrier *barrier, D3D12_
         report(camera ? "Viewfinder capture active" : "Portrait capture active");
 }
 void STDMETHODCALLTYPE onEnhanced(List7 *l, UINT n, const Group *groups) {
-    if (active && !android_presenting())
+    if (active)
         for (UINT i = 0; i < n; i++) {
             auto &g = groups[i];
             if (g.Type != D3D12_BARRIER_TYPE_TEXTURE)
@@ -190,7 +200,7 @@ void STDMETHODCALLTYPE onEnhanced(List7 *l, UINT n, const Group *groups) {
     enhanced(l, n, groups);
 }
 void STDMETHODCALLTYPE onLegacy(List *l, UINT n, const Legacy *barriers) {
-    if (active && !android_presenting())
+    if (active)
         for (UINT i = 0; i < n; i++) {
             auto &b = barriers[i];
             if (b.Type != D3D12_RESOURCE_BARRIER_TYPE_TRANSITION ||
@@ -219,6 +229,8 @@ void STDMETHODCALLTYPE onExecute(Queue *q, UINT n, ID3D12CommandList *const *lis
     // Keep new recordings out of this batch until its fence is queued.
     std::lock_guard lock(guard);
     execute(q, n, lists);
+    direct::probe.signal(q, n, lists);
+    for (auto &slot : direct::uploads) slot.signal(q, n, lists);
     for (auto &s : slots)
         if (s.pending && std::find(lists, lists + n, s.pending) != lists + n) {
             ++s.serial;
@@ -324,4 +336,12 @@ void capture_enabled(bool value) { active = value; }
 
 extern "C" bool rendering() {
     return frameCount.load() > 2 && GetTickCount64() - lastSubmit.load() < 350;
+}
+
+extern "C" bool android_direct(uint64_t owner) {
+    direct::owner = owner;
+    if (!owner || direct::ready.load() != owner) return false;
+    if (GetTickCount64() - direct::lastDraw.load() <= 250) return true;
+    if (direct::ready.exchange(0)) report("Android direct pass timeout, restoring VISE");
+    return false;
 }

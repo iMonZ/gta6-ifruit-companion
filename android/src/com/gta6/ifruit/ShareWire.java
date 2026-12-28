@@ -11,7 +11,7 @@ final class ShareWire {
     private final String headers;
     private final InputStream input;
     private final OutputStream output;
-    private boolean outstanding;
+    private boolean outstanding, sync;
 
     ShareWire(String headers, InputStream input, OutputStream output) {
         this.headers = headers;
@@ -19,11 +19,12 @@ final class ShareWire {
         this.output = output;
     }
 
-    private void write(String action, byte[] data) throws IOException {
+    private void write(String action, byte[] data, long stamp) throws IOException {
         int n = data == null ? 0 : data.length;
         if (n > LIMIT) throw new IOException("Frame too large");
         output.write(("POST /api/share/" + action + headers
                 + ("avc".equals(action) ? "video/avc" : "image/jpeg")
+                + (stamp > 0 ? "\r\nX-iFruit-Frame-Ms: " + stamp : "")
                 + "\r\nContent-Length: " + n + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
         if (n > 0) output.write(data);
         output.flush();
@@ -42,13 +43,21 @@ final class ShareWire {
     boolean drain() throws IOException {
         if (!outstanding) return true;
         outstanding = false;
-        return read(true).code == 204;
+        HttpWire.Response response = read(true);
+        sync = response.requestSync;
+        return response.code == 204;
     }
 
-    boolean video(byte[] frame) throws IOException {
+    boolean takeSync() {
+        boolean requested = sync;
+        sync = false;
+        return requested;
+    }
+
+    boolean video(byte[] frame, long stamp) throws IOException {
         // Let the next picture go out before waiting for its predecessor's
         // reply. A third request cannot pass until the oldest is confirmed.
-        write("avc", frame);
+        write("avc", frame, stamp);
         boolean accepted = drain();
         outstanding = true;
         if (accepted) return true;
@@ -59,8 +68,13 @@ final class ShareWire {
     }
 
     HttpWire.Response post(String action, byte[] jpeg) throws IOException {
+        return post(action, jpeg, 0);
+    }
+
+    HttpWire.Response post(String action, byte[] jpeg, long stamp) throws IOException {
         drain();
-        write(action, jpeg);
+        sync = false;
+        write(action, jpeg, stamp);
         return read(false);
     }
 }

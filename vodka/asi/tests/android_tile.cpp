@@ -33,7 +33,7 @@ vise_status_t native(void *, uint64_t hash, vise_native_ctx_v1 *ctx) {
         value = sim.original_slot ? home : sim.current;
         break;
     case GRAPHICS::_ALLOCATE_RENDER_TARGET:
-        assert(ctx->args[0] == 640 && ctx->args[1] == 1120);
+        assert(ctx->args[0] == 512 && ctx->args[1] == 1056);
         value = screen;
         break;
     case GRAPHICS::_UPDATE_RENDER_TARGET_ON_ENTITY:
@@ -161,6 +161,11 @@ extern "C" void report(const char *) {}
 extern "C" bool android_icon(uint8_t *, size_t n) { return n == 128 * 128 * 4; }
 extern "C" uint64_t android_open() { ++sim.opens; return 97; }
 extern "C" void android_setup(uint64_t owner) { assert(owner == 97); ++sim.setup; }
+static bool direct;
+extern "C" bool android_direct(uint64_t owner) {
+    if (!owner) direct = false;
+    return direct;
+}
 extern "C" void android_close(uint64_t owner) { assert(owner == 97); ++sim.closes; }
 extern "C" uint64_t android_frame(uint64_t owner, uint64_t previous, void *ctx, Upload upload) {
     assert(owner == 97 && sim.overlay == app);
@@ -171,13 +176,40 @@ extern "C" uint64_t android_frame(uint64_t owner, uint64_t previous, void *ctx, 
 
 int main() {
     {
+        using namespace phone_surface;
+        static uint8_t source[512 * 1024 * 4]{}, target[pitch * height]{};
+        auto image = std::fopen("tests/setup.rgba", "rb");
+        assert(image && std::fread(source, 1, sizeof source, image) == sizeof source);
+        std::fclose(image);
+        source[sizeof source - 1] = 42;
+        fill(target, source);
+        assert(matches(target + probeRow * pitch) && target[sizeof target - 1] == 42);
+        target[probeRow * pitch + 256 * 4] ^= 255;
+        assert(!matches(target + probeRow * pitch));
+        assert(!matches(target + 12 * pitch));
+    }
+    {
         Fixture f;
         f.attach();
-        for (int i = 0; i < 7; ++i) assert(f.tick());
-        assert(sim.uploads == 1 && sim.draws == 3);
-        assert(f.tick() && sim.draws == 4 && sim.uploads == 1);
+        direct = true;
+        sim.fail_upload = true;
         ++sim.revision;
+        assert(f.tick() && sim.uploads == 1 && sim.draws == 4);
+        direct = false;
+        sim.fail_upload = false;
+        assert(f.tick() && sim.uploads == 2);
+        assert(f.tick(false, true) && sim.closes == 1);
+        f.detached();
+    }
+    {
+        Fixture f;
+        f.attach();
+        assert(f.tick() && sim.uploads == 2); // remove probe strip
+        for (int i = 0; i < 7; ++i) assert(f.tick());
+        assert(sim.uploads == 2 && sim.draws == 4);
         assert(f.tick() && sim.draws == 5 && sim.uploads == 2);
+        ++sim.revision;
+        assert(f.tick() && sim.draws == 6 && sim.uploads == 3);
         assert(f.tick(false, true) && sim.closes == 1);
         f.detached();
     }
