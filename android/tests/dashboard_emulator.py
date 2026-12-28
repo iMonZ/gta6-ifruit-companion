@@ -1,4 +1,5 @@
 """Run the dashboard against synthetic vehicle status through a real disposable relay and AVD."""
+import argparse
 import re
 import threading
 import time
@@ -9,9 +10,25 @@ from emulator import APP, adb, capture, push_json, shell, tap, views, wait_for
 from handset_emulator import ids
 
 
-def exercise(f, port, code, local, apk):
+def posture(opened):
+    # The Android 36 default image reports the new hinge state while often
+    # retaining its full virtual framebuffer. Set the two windows separately.
+    command = 'unfold' if opened else 'fold'
+    assert b'OK' in adb('emu', command)
+    state = 'OPENED' if opened else 'CLOSED'
+    match = re.search(r"identifier=(\d+), name='" + state + "'", shell("cmd device_state print-states"))
+    assert match, 'Missing foldable AVD state ' + state
+    wait_for(lambda: shell('cmd device_state print-state') == match[1])
+    shell('wm size ' + ('1968x2184' if opened else '1080x2520'))
+
+
+def exercise(f, port, code, local, apk, *, fold=False):
     shell('settings put secure immersive_mode_confirmations confirmed')
-    shell('wm size 1080x2520')
+    if fold:
+        shell('wm density 420')
+        posture(False)
+    else:
+        shell('wm size 1080x2520')
     shell('wm dismiss-keyguard')
     adb('install', '--no-incremental', '-r', apk)
     adb('reverse', 'tcp:' + port, 'tcp:' + port)
@@ -55,7 +72,7 @@ def exercise(f, port, code, local, apk):
             except OSError:
                 pass  # Configuration changes can replace the reader.
 
-    def panel(contains, name):
+    def panel(contains, name, expect=None):
         time.sleep(1.4)
         ui = views()
         capture(name)
@@ -68,8 +85,28 @@ def exercise(f, port, code, local, apk):
         x, y, r, b = bounds('driveInfo')
         assert x > 0 and y >= 0 and r > x and b > y and b <= bounds('standbySetup')[1]
         assert '804' in ids()
+        assert ui['driveInfo'].get('clickable') == 'true'
+        if expect:
+            assert bounds('standby')[2:] == list(expect), bounds('standby')
+            assert shell('pidof ' + APP) == pid, 'process restarted on display change'
+            # Inspect the pixels too. Accessibility can report text hidden by clipping.
+            crop = emulator.screenshot().crop((x, y, r, b)).convert('L')
+            width, height = crop.size
+            def bright(start, end):
+                return crop.crop((int(width*start), 10, int(width*end), height-10)).getextrema()[1]
+            assert bright(.06, .30) > 160 and bright(.72, .94) > 160, 'missing speed or guidance'
+            if expect[0] == 1968:
+                assert bright(.475, .525) < 128, 'instrument drawn over the middle of the display'
+                assert bright(.56, .66) > 160, 'missing direction icon'
+            else:
+                assert bright(.36, .46) > 160, 'missing cover icon'
+            for control in ('standbyMessages', 'standbyGallery', 'standbySetup', 'standbyShare'):
+                l, top, right, bottom = bounds(control)
+                assert 0 <= l < right <= expect[0] and b < top < bottom <= expect[1], (control, bounds(control))
+
         print(name, description, (x, y, r, b), flush=True)
 
+    pid = shell('pidof ' + APP)
     worker = threading.Thread(target=send, daemon=True)
     worker.start()
     try:
@@ -79,12 +116,31 @@ def exercise(f, port, code, local, apk):
         panel('72 kilometres per hour. Turn right in 494 m · 1.7 km remaining', 'route-cover')
         tap(views()['driveInfo'])
         panel('45 miles per hour. Turn right in 0.31 mi · 1.07 mi remaining', 'miles')
-        shell('wm size 1968x2184')
-        panel('Turn right in 0.31 mi · 1.07 mi remaining', 'inner')
+        if fold:
+            before = len(f.events)
+            for i, opened in enumerate((True, False, True)):
+                posture(opened)
+                panel('45 miles per hour. Turn right in 0.31 mi · 1.07 mi remaining',
+                      'open-' + str(i) if opened else 'closed-' + str(i),
+                      (1968, 2184) if opened else (1080, 2520))
+            assert all(path not in ('/api/touch', '/api/input', '/api/unlock') for path, _ in f.events[before:])
+        else:
+            shell('wm size 1968x2184')
+            panel('Turn right in 0.31 mi · 1.07 mi remaining', 'inner')
         tap(views()['driveInfo'])
         data = dict(vehicle=True, distance=1210, bearing=-31, vehicle_mps=0,
                     road_m=1840, turn='left', turn_m=343, remaining_ms=3000)
         panel('Turn left in 343 m · 1.8 km remaining', 'route-changed')
+        if fold:
+            posture(False)
+            data = dict(vehicle=True, distance=920, bearing=151, vehicle_mps=31,
+                        road_m=1410, turn='keep_right', turn_m=135, remaining_ms=3000)
+            panel('Keep right in 135 m · 1.4 km remaining', 'keep-right', (1080, 2520))
+            shell('wm density 480')
+            data = dict(vehicle=True, distance=780, bearing=-92, vehicle_mps=17,
+                        road_m=1230, turn='u_turn', turn_m=48, remaining_ms=3000)
+            panel('U-turn in 48 m · 1.2 km remaining', 'u-turn', (1080, 2520))
+            shell('wm density 420')
         data = dict(vehicle=True, distance=1210, bearing=-31, road_m=1840,
                     turn='keep_left', turn_m=5300, remaining_ms=3000)
         panel('Follow route · 1.8 km remaining', 'no-turn')
@@ -112,4 +168,10 @@ def exercise(f, port, code, local, apk):
 
 
 if __name__ == '__main__':
-    emulator.main(exercise)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--fold', action='store_true', help='exercise the disposable foldable AVD')
+    args = parser.parse_args()
+    if args.fold:
+        emulator.main(lambda *params: exercise(*params, fold=True), profile='pixel_9_pro_fold')
+    else:
+        emulator.main(exercise)

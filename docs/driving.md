@@ -4,13 +4,23 @@ The dashboard uses the position of your player in the game. You do not need phon
 
 1. Pair the Android app with the game. In **Setup**, turn on **Lock screen calls, texts and driving directions**, save and allow notifications.
 2. Enter a vehicle in the game. Close the in-game phone and leave the Android app on its **Tap to wake** screen. The driving panel appears above the standby buttons. Open a call prompt and the panel makes room for the call.
-3. Set a waypoint on the game map and return to play. When the game provides turn guidance, the large number on the right counts down to the next maneuver. Read the action and remaining road distance below it. **Follow route** gives only the remaining road distance. Refer to the in-game map for junction detail.
+3. Set a waypoint on the game map and return to play. When the game provides turn guidance, the large number on the right counts down to the next maneuver. Read the action above that number and the remaining road distance below it. **Follow route** gives only the remaining road distance. Refer to the in-game map for junction detail.
 4. Tap the dashboard to switch between kilometres and miles. The app remembers this preference on each phone. The navigation notification follows the same setting, omits speed and uses the existing low-importance channel.
 5. Change or remove the pin on the game map. The dashboard updates after play resumes. Leaving the vehicle or disconnecting clears the panel.
 
+## Reading the dashboard on either screen
+
+On the cover screen, look beside the speed for the next action. A bent arrow means turn, a diagonal branch means keep left or right, and a hooked arrow means U-turn. A triangle points toward the pin when only a direct bearing is available. The text repeats the action. A screen reader announces the speed, guidance and unit switch as one control.
+
+![Fold7 cover preview showing 29 mph, keep left in 459 ft, 0.76 mi remaining](images/drive-cover.png)
+
+With at least 540 dp of available panel width, speed and guidance sit on opposite sides of a clear centre strip. The panel also shrinks vertically in short windows. The example below shows the inner layout in the emulator. Both examples use test readings.
+
+![Wide emulator preview showing 45 mph, turn right in 0.31 mi, 1.07 mi remaining](images/drive-inner.png)
+
 ## How to read the numbers
 
-**Direct** means the arrow points straight at the map pin relative to the player's heading. The number is the straight-line distance. A pin across a river may point away from a bridge. If the game draws a long dotted stretch at the end of a route, try moving the pin onto the connecting road. When the game has no matching road path, an older host supplies only a bearing, or the route changes during a read, use the game map to find the road. **At waypoint** requires less than 35 metres of direct distance and no remaining road leg of 35 metres or more. The dashboard doesn't steer the vehicle.
+**Direct to pin** means the arrow points straight at the map pin relative to the player's heading. The number is the straight-line distance. A pin across a river may point away from a bridge. If the game draws a long dotted stretch at the end of a route, try moving the pin onto the connecting road. When the game has no matching road path, an older host supplies only a bearing, or the route changes during a read, use the game map to find the road. **At waypoint** requires less than 35 metres of direct distance and no remaining road leg of 35 metres or more. The dashboard doesn't steer the vehicle.
 
 **km/h** or **mph** comes from the game's vehicle speed reading. **Est.** uses horizontal displacement between player positions divided by elapsed time on the host, sampled about every 450 ms. It can differ in slow motion or sharp turns. Player changes, missing positions, gaps outside 250–1200 ms and estimates above 120 m/s suppress this fallback. A dash means no valid reading. Zero means stationary or very slow.
 
@@ -26,9 +36,27 @@ Run `bash scripts/check.sh` from the project root. To exercise a packaged Androi
 
 ```sh
 IFRUIT_TEST_BUNDLED_APK=1 python3 android/tests/dashboard_emulator.py
+IFRUIT_TEST_BUNDLED_APK=1 python3 android/tests/dashboard_emulator.py --fold
 ```
 
 The emulator uses a local relay with synthetic status. It exercises changes to the usable window, accessibility labels, waypoint replacement, arrival, leaving and re-entering a vehicle, a legacy host, and stale data. Its display sizes simulate narrow and wide windows. It cannot verify a physical hinge, game coordinates or the accuracy of a speed measurement.
+
+### Foldable layout checks · December 28, 2026
+
+**Signed 1.0.0 preview, build 22.** Both commands passed on Android 16. The second uses a Pixel 9 Pro Fold virtual device. Each fold command changed Android’s reported posture but left the virtual framebuffer at its original size. The test therefore checks the posture and separately resizes the window to match the Fold7 cover (1080 × 2520) and inner display (1968 × 2184) at 420 dpi.
+
+Across closed → open → closed → open, the app kept the same process and showed 45 mph, a right turn in 0.31 mi and 1.07 mi remaining after each change settled. The test checks for visible instruments, a clear centre strip on the wide display, accessible guidance, on-screen standby buttons and no touch, input or unlock requests during these transitions. It also checks a new route, a keep-right instruction and a U-turn at 480 dpi. These checks cannot detect a brief flash during resize or verify the physical handoff between displays.
+
+**Handset previews.** The Fold7 stayed closed. Both phones used separate temporary preview packages built from the same Android sources as build 22. A desktop relay served synthetic vehicle updates over router Wi-Fi without ADB port mappings. We switched only the Fold7 to miles.
+
+| Relay update | Fold7 cover | REDMAGIC 9 Pro |
+| --- | --- | --- |
+| Keep left in 140 m | 459 ft | 140 m |
+| Expired reading | Panel and notification cleared | Panel and notification cleared |
+| Direct bearing ahead left | 377 ft | 115 m |
+| Restart both previews, then send a right turn | 45 mph, 0.31 mi to turn, 1.07 mi remaining | 72 km/h, 494 m to turn, 1.7 km remaining |
+
+We removed the temporary packages and confirmed both original installations remained. These checks cover display and recovery with controlled inputs. The game runs below used earlier builds.
 
 ## Direct bearing baseline · December 28, 2026
 

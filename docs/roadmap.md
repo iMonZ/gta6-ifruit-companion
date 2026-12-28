@@ -13,7 +13,7 @@ For every milestone, check the signed or packaged artifacts separately from inst
 
 The [streaming studies](bidirectional-mirroring.md) track the current measurements. The [Android stream report](stream-report.md) explains the on-device measurements and their limits.
 
-The [driving dashboard preview](driving.md) covers minimap turns, direct waypoint fallback and vehicle speed. Physical folding and longer route comparisons remain open.
+The [driving dashboard preview](driving.md) covers minimap turns, direct waypoint fallback and vehicle speed. Build 22 passed simulated posture and window changes on Android 16. The Fold7 cover and REDMAGIC passed a Wi-Fi replay and restart. Physical folding, speed calibration and longer route comparisons remain open.
 
 The [Camera Pro preview](camera-pro.md) records the game viewfinder and supports local replay. The new queue passed a controlled replay. In 28 live recordings, both handsets experienced delivery gaps. Per-viewer pacing reduced stalls in a controlled Wi-Fi replay. Improving live cadence and qualifying physical stabilization remain open.
 

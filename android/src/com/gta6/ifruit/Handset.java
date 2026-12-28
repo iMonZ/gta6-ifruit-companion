@@ -45,11 +45,13 @@ final class Handset {
         }
 
         static final class Display {
-            final String speed, units, distance, caption, notice, description;
+            final String speed, units, distance, heading, detail, notice, description;
+            enum Symbol { BEARING, TURN, KEEP, U_TURN, ROUTE, ARRIVED, PIN }
+            final Symbol symbol;
             final double bearing;
             Display(Drive d, boolean miles) {
                 speed = d.speed < 0 ? "—" : Long.toString(Math.round(d.speed * (miles ? 3600 / 1609.344 : 3.6)));
-                units = (d.measured ? "" : "Est. ") + (miles ? "mph" : "km/h");
+                units = (d.measured || d.speed < 0 ? "" : "Est. ") + (miles ? "mph" : "km/h");
                 String spoken = d.speed < 0 ? "Speed unavailable" : (d.measured ? "" : "Estimated ")
                         + speed + (miles ? " miles per hour" : " kilometres per hour");
                 String instruction = "";
@@ -63,13 +65,17 @@ final class Handset {
                 }
                 if (d.direct < 0) {
                     distance = "Set a waypoint";
-                    caption = "Game map";
+                    heading = "Navigation";
+                    detail = "On the game map";
+                    symbol = Symbol.PIN;
                     bearing = Double.NaN;
                     notice = "Driving · Set a waypoint on the game map";
                     description = spoken + ". Set a waypoint";
                 } else if (d.direct < 35 && d.road < 35) {
                     distance = "At waypoint";
-                    caption = "Within " + range(35, miles);
+                    heading = "Arrived";
+                    detail = "Within " + range(35, miles);
+                    symbol = Symbol.ARRIVED;
                     bearing = Double.NaN;
                     notice = "Waypoint reached";
                     description = spoken + ". At waypoint";
@@ -78,11 +84,16 @@ final class Handset {
                     bearing = arrow;
                     if (instruction.isEmpty()) {
                         distance = total;
-                        caption = "Follow route";
+                        heading = "Follow route";
+                        detail = "Remaining";
+                        symbol = Symbol.ROUTE;
                         notice = "Follow route · " + total + " remaining";
                     } else {
                         distance = range(d.ahead, miles);
-                        caption = instruction + " · " + total + " route";
+                        heading = instruction;
+                        detail = total + " remaining";
+                        symbol = d.action.equals("u_turn") ? Symbol.U_TURN
+                                : d.action.startsWith("keep_") ? Symbol.KEEP : Symbol.TURN;
                         notice = instruction + " in " + distance + " · " + total + " remaining";
                     }
                     description = spoken + ". " + notice;
@@ -90,7 +101,9 @@ final class Handset {
                     bearing = d.angle;
                     String side = COMPASS[(int) Math.round(bearing / 45) & 7];
                     distance = range(d.direct, miles);
-                    caption = "Direct · " + side;
+                    heading = "Direct to pin";
+                    detail = side;
+                    symbol = Symbol.BEARING;
                     notice = direction(bearing) + "  Direct to pin · " + distance;
                     description = spoken + ". Direct to waypoint, " + side + ", " + distance;
                 }

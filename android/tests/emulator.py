@@ -2291,7 +2291,7 @@ def test_app(f, port, code, local, apk):
         shell("setprop log.tag.iFruitAudio ''")
 
 
-def main(exercise=test_app):
+def main(exercise=test_app, *, profile='pixel_6'):
     # Never install or send input to an existing emulator or physical phone.
     if SERIAL in subprocess.check_output([ADB, 'devices']).decode():
         raise SystemExit('Test port in use. Set IFRUIT_EMULATOR_PORT to another free even port.')
@@ -2310,7 +2310,7 @@ def main(exercise=test_app):
         threading.Thread(target=f.serve_forever, daemon=True).start()
         env = dict(os.environ, ANDROID_HOME=str(SDK), ANDROID_AVD_HOME=avds)
         subprocess.run([SDK / 'cmdline-tools/latest/bin/avdmanager', 'create', 'avd', '-n', NAME,
-                        '-k', 'system-images;android-36;default;x86_64', '-d', 'pixel_6'],
+                        '-k', 'system-images;android-36;default;x86_64', '-d', profile],
                        input=b'no\n', env=env, check=True, stdout=subprocess.DEVNULL)
         with subprocess.Popen([SDK / 'emulator/emulator', '-avd', NAME, '-no-snapshot', '-no-window',
                                '-no-audio', '-no-boot-anim', '-gpu', 'swangle', '-port', str(PORT)],
