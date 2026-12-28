@@ -1,5 +1,7 @@
 # Repeated in-game Wi-Fi tests with RAM recording
 
+The [USB-only Fold7 follow-up](fold7-usb.md) showed substantially less packet bunching and different relative results. Treat the recommendation below as specific to the original test conditions.
+
 **Use TCP on Fold7 and try encrypted UDP on REDMAGIC.** Every repeat on both ports favored that choice on 95th-percentile frame age. Keep TCP as the general default and fallback. Two runs per case on one network give too little evidence for automatic selection by phone model.
 
 The 0.9.0 preview at `09b8155` completed 16 two-minute windows, totaling 32 minutes. All eight encrypted UDP sessions stayed on UDP. All eight TCP sessions used TCP. We changed the benchmarking tools and added timing probes to the test builds. Production streaming and recovery settings stayed the same.

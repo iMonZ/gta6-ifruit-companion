@@ -68,3 +68,14 @@ The analyzer reads one directory per window. The optional `vod-` prefix selects 
 | pressure | Optional host monotonic ms, available KiB, swap pages in/out and cumulative some/full stall µs for memory, I/O and CPU |
 
 In the event CSV, `interior_writes` counts writes after trimming half the minimum clock RTT plus 10 ms from each end of the gap. `adjacent_write_ms` uses the UDP picture numbers on either side of a gap. `burst_pictures_10ms` counts distinct picture numbers in the next 10 ms. Capture and submission gaps give the longest overlapping interval between samples. A burst of overlapping socket waits counts as a single event.
+
+## Fold7 picture spacing
+
+For the [USB-only follow-up](../../docs/fold7-usb.md), unpack the combined evidence archive and run the following from its root. The older subset contains only the four Fold7 UDP windows required for the spacing comparison.
+
+```bash
+python3 scripts/benchmark/bunching.py previous/evidence evidence > spacing.csv
+cmp spacing.csv docs/fold7-usb-bunching.csv
+```
+
+The two spacing thresholds are descriptive. The script counts consecutive sequence numbers with both timestamps, ignores gaps in sequence numbers and reports reordering separately. Missing or repeated sender sessions require separate trial directories.
