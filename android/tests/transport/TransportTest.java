@@ -1077,25 +1077,37 @@ public final class TransportTest {
                 ShareDatagram.pauseNanos(32, 0) != 4_800_000 ||
                 ShareDatagram.pauseNanos(36, 0) != 0)
             throw new AssertionError("UDP pacing budget");
+        ShareDatagram.Recovery fast = new ShareDatagram.Recovery();
+        if (fast.update(79, 79, 0, 4, 2) != 204 || fast.update(80, 80, 0, 4, 2) != 205
+                || fast.update(113, 0, 205, 5, 4) != 204 // Delayed, predates request.
+                || fast.update(123, 0, 205, 6, 5) != 205 // New negative feedback.
+                || fast.update(164, 0, 205, 7, 6) != 204
+                || fast.update(302, 0, 205, 8, 7) != 204
+                || fast.update(303, 0, 205, 9, 8) != 205
+                || fast.update(320, 0, 204, 9, 9) != 204
+                || fast.update(370, 0, 205, 10, 10) != 205
+                || fast.update(399, 0, 205, 11, 11) != 204
+                || fast.update(410, 0, 205, 12, 12) != 205)
+            throw new AssertionError("bounded recovery after fresh negative feedback");
         ShareDatagram.Recovery silent = new ShareDatagram.Recovery();
-        if (silent.update(119, 119, 0) != 204 || silent.update(120, 120, 0) != 205
-                || silent.update(209, 209, 205) != 204 || silent.update(210, 210, 0) != 205
-                || silent.update(389, 389, 205) != 204 || silent.update(390, 390, 0) != 205
-                || silent.update(391, 0, 204) != 204 || silent.update(392, 0, 205) != 205)
+        if (silent.update(119, 119, 0, 1, 0) != 204 || silent.update(120, 120, 0, 1, 0) != 205
+                || silent.update(209, 209, 205, 1, 0) != 204 || silent.update(210, 210, 0, 1, 0) != 205
+                || silent.update(389, 389, 205, 1, 0) != 204 || silent.update(390, 390, 0, 1, 0) != 205
+                || silent.update(391, 0, 204, 1, 0) != 204 || silent.update(392, 0, 205, 1, 0) != 205)
             throw new AssertionError("silent recovery and bounded retry");
         try {
-            silent.update(850, 850, 0);
+            silent.update(850, 850, 0, 1, 0);
             throw new AssertionError("lost hard fallback");
         } catch (IOException expected) { /* switch to TLS */ }
         ShareDatagram.Recovery recovery = new ShareDatagram.Recovery();
-        if (recovery.update(0, 0, 205) != 205) throw new AssertionError("first refresh");
+        if (recovery.update(0, 0, 205, 1, 0) != 205) throw new AssertionError("first refresh");
         for (int i = 1; i < 14; i++)
-            if (recovery.update(i, 0, 205) != 204) throw new AssertionError("burst refresh");
-        if (recovery.update(180, 0, 0) != 205 || recovery.update(220, 0, 204) != 204
-                || recovery.update(901, 0, 0) != 204 || recovery.update(902, 0, 205) != 205)
+            if (recovery.update(i, 0, 205, 1, 0) != 204) throw new AssertionError("burst refresh");
+        if (recovery.update(180, 0, 0, 1, 0) != 205 || recovery.update(220, 0, 204, 1, 0) != 204
+                || recovery.update(901, 0, 0, 1, 0) != 204 || recovery.update(902, 0, 205, 1, 0) != 205)
             throw new AssertionError("refresh recovery");
         try {
-            recovery.update(1802, 0, 205);
+            recovery.update(1802, 0, 205, 1, 0);
             throw new AssertionError("unbounded refresh");
         } catch (IOException expected) { /* persistent IDR failure */ }
         multipart();

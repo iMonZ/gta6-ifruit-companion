@@ -25,7 +25,9 @@ The useful distinction in the [switch logic](https://github.com/elmariolo/vice-v
 
 A successful authenticated start advertises `X-iFruit-AVC: 1` only through a compatible plugin and relay. Without it the app keeps sending independent JPEG frames. The reverse stream uses one POST per frame, the project's equivalent of MJPEG. The game-to-phone stream still uses multipart MJPEG.
 
-See the [capture, Wi-Fi and GPU pacing measurements](pace-video.md) for the latest in-game comparison.
+See the [presentation and recovery study](flight-video.md) and the earlier [capture, Wi-Fi and GPU pacing measurements](pace-video.md).
+
+After two pictures without feedback the sender can request an independent picture at 80 ms. A single outstanding picture keeps the 120 ms threshold. A fresh authenticated 205 for a picture sent after that request can trigger one retry after 30 ms. Older replies cannot trigger the early retry. Otherwise the first retry waits 90 ms and later retries wait 180 ms. Acceptance resets the recovery state. Persistent failure still switches to the reliable connection.
 
 With the switch enabled, six changed captures at intervals of at most 120 ms start an Android hardware MediaCodec encoder. On compatible devices, MediaProjection feeds a SurfaceTexture. OpenGL ES scales and letterboxes the latest frame, compares fitted pixels on the GPU and draws changed frames into the encoder surface. JPEG stills use a readback. The ImageReader and bitmap path remains available when GPU capture is unavailable. The app requests baseline AVC with [adaptive bitrate and keyframe sizing](rate-video.md) starting at 1.8 Mbit/s with no B-frames and attaches codec headers to keyframes. The phone sends Annex B access units up to 512 KiB via `/api/share/avc` on TCP or [encrypted UDP](datagram-video.md) on the same port number. Both feed the same game decoder. With a timestamped sender, the relay discards AVC pictures over 100 ms behind the fastest relative transit and requests a new IDR. It suppresses dependent pictures until a fresh IDR arrives.
 

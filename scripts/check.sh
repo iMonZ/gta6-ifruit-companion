@@ -74,6 +74,9 @@ cargo fmt --manifest-path "$calls" --check
 cargo clippy --locked --manifest-path "$calls" --all-targets -- -D warnings
 cargo test --locked --manifest-path "$calls"
 
+echo "==> Checking the Vodka launch environment"
+bash vodka/launch/test-presentation.sh
+
 echo "==> Testing Vodka wake readiness"
 (
     temp=$(mktemp -d)

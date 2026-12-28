@@ -1,0 +1,4 @@
+trial,kind,start_ms,gap_ms,outputs,writes,interior_writes,adjacent_write_ms,burst_pictures_10ms,capture_gap_ms,submit_gap_ms,phone_peak,router_peak,uplink_peak
+pg-baseloss1-r-auto,arrival,7924.146,107.15,2,2,1,97.623,1,31.46,,9.88,1.87,
+pg-baseloss1-r-auto,arrival,31909.46,101.194,2,2,1,101.947,1,37.15,,,,
+vod-fast1-r-auto,arrival,34717.471,107.375,2,2,2,50.134,2,62.62,78.0,,2.62,5.8

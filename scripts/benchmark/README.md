@@ -171,3 +171,23 @@ cmp report/pacing.csv docs/pace-090-pacing.csv
 - Packet density is the maximum number of fragments from one picture in a half-open 250 µs window at the desktop kernel. The analyzer includes only complete pictures of more than eight fragments with one observation for each fragment index. Kernel timestamps also reflect host batching.
 
 The PengVIn fullscreen HUD crop contains the bottom six rows of each numeral. The pacing evidence includes the five 7×6 grayscale glyphs per sample in `digits`, preceded by the sample index. The reference rows in `evidence/templates` represent digits 0 through 9 from 25 full HUD samples. The analyzer checks both FPS digits and all three frame-time digits independently. It requires mean absolute intensity error below 0.5, a margin above 24 to the next match and an FPS × milliseconds product within 50 of 1000. The desktop replay timestamp reader operates separately.
+
+## Presentation and recovery
+
+The [presentation study](../../docs/flight-video.md) uses the pacing tables with prefix `flight-090`. Run the earlier commands with that prefix, then run the two analyses below from the extracted evidence archive.
+
+```bash
+for metric in stalls loss contention; do
+    python3 "scripts/benchmark/$metric.py" evidence > "report/$metric.csv"
+    cmp "report/$metric.csv" "docs/flight-090-$metric.csv"
+done
+```
+
+- `faults` pairs a deliberately omitted UDP picture (0) with the next omitted keyframe (1) by sequence number. This experiment runs only in the preview. The relay must never see either sequence. Gaps run from the last acceptance preceding the omission to the first following it. Negative-to-accept time starts at the first 205. An empty duration indicates an unobserved endpoint. The sums include normal picture spacing.
+- `ticks` records the host wall clock at entry to the VISE callback, elapsed time inside it (both µs, with entry rounded down to 100 µs), thread ID and cumulative thread CPU time (µs). The timer stops before logging. CPU counters are compared only for consecutive calls on the same thread. Thread runtime can include unrelated work between callbacks.
+- `hitch` records the host log timestamp in epoch ms followed by the reported frame interval, Present, GPU wait, preparation, pre-preparation, frame wait pipeline wait, thin wait, heap feed, residency, copy and copyback durations in ms. These measurements may overlap. The instrumented runs use a 1 ms hitch threshold.
+- A script gap exceeds 50 ms. We count a concurrent host gap when one reported interval over 50 ms overlaps at least half the script gap. Native log timestamps approximate interval ends. A completed UDP picture during the gap confirms arrival before decoding. Neither association establishes causality.
+
+For the separate loading comparison, run `python3 scripts/benchmark/stalls.py startup > report/startup.csv` and compare against `docs/flight-090-startup.csv`. The `base` and `fast` directories contain the first 45 seconds from the first callback at each launch. The arrival column is blank because the phone was not yet streaming. The profile table records process and swapchain settings. The limit is configuration, and the debug-only outstanding-present counter was unavailable in this build.
+
+The contention report uses five-second intervals starting at the first pressure observation. The `pressure` records contain monotonic milliseconds, available KiB, swap-in and swap-out pages, then cumulative microseconds of some and full pressure for memory, I/O and CPU. `cpu_some_pct` measures the share of the sampled interval in which runnable tasks waited for CPU time. It is a system-wide indication of contention. The epoch pairs map monotonic screen observations to wall-clock runner events. The final interval may end early. Sample counts and coverage accompany the percentiles.

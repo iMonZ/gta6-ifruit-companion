@@ -46,6 +46,8 @@ The Android tile uses [GPU scaling and hardware H.264](docs/gpu-video.md) for su
 
 See [encrypted pairing and sharing](android/README.md#share-android-with-the-in-game-phone) and [streaming benchmarks](docs/bidirectional-mirroring.md) for PengVIn and stock Vodka with VISE.
 
+See the [release goals and acceptance criteria](docs/roadmap.md) through v1.0.0.
+
 ## Android handset mode
 
 [Set up Android lock-screen alerts and driving directions](android/README.md#android-handset-mode) to receive calls and texts while the app is in the background. Camera gyro smoothing is enabled by default. For supported incoming calls the desktop plugin can read the caller picture and ringtone directly from your installed game.

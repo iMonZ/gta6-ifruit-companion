@@ -28,11 +28,14 @@ final class ShareDatagram implements AutoCloseable {
     static final class Recovery {
         private long since = -1, requested = -1;
         private int retry;
+        private long beforeRefresh;
+        private boolean expedited;
 
-        int update(long now, long silence, int status) throws IOException {
+        int update(long now, long silence, int status, long sent, long acknowledged) throws IOException {
             if (status == 204) {
                 since = requested = -1;
                 retry = 0;
+                expedited = false;
             } else if (status == 205 && since < 0) {
                 since = now;
             }
@@ -40,10 +43,16 @@ final class ShareDatagram implements AutoCloseable {
                 throw new IOException("UDP delivery stalled");
             // Probe with an independent picture even if the refresh reply
             // was lost. Never request a new keyframe for each stale ACK.
-            // A stalled radio can delay feedback for several frame periods.
-            // Send an independent picture after three 25 Hz intervals. Allow
-            // one fast retry if that IDR was also lost, then back off.
-            if ((since >= 0 || silence >= 120) && (requested < 0 || now - requested >= retry)) {
+            // Two pictures without feedback justify an earlier probe.
+            // A negative reply to a picture sent *after* our request is
+            // evidence the refresh hasn't repaired the chain. Advance one
+            // retry, but never for delayed replies to older pictures.
+            boolean early = status == 205 && requested >= 0 && !expedited
+                    && acknowledged > beforeRefresh && now - requested >= 30;
+            boolean silent = silence >= (sent - acknowledged >= 2 ? 80 : 120);
+            if (early || ((since >= 0 || silent) && (requested < 0 || now - requested >= retry))) {
+                expedited |= requested >= 0;
+                beforeRefresh = sent;
                 retry = requested < 0 ? 90 : 180;
                 requested = now;
                 return 205;
@@ -131,7 +140,7 @@ final class ShareDatagram implements AutoCloseable {
             if (transport.congested(skipped, result)) return CONGESTED;
             code = result;
         }
-        return recovery.update(now, sent > acknowledged ? now - lastReply : 0, code);
+        return recovery.update(now, sent > acknowledged ? now - lastReply : 0, code, sent, acknowledged);
     }
 
     // Spread large pictures over small bursts. Time already spent

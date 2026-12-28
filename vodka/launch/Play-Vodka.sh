@@ -56,7 +56,16 @@ elif [[ ${1:-} == --stock || ${1:-} == --vanilla ]]; then
     ifruit=0
     shift
 fi
-if (( $# )); then fail "Use --stock for the unmodded runtime or ViceLauncher for port options."; fi
+# The host reads this once, before the first asynchronous Present. Set
+# it in the launch environment, including after the Steam service hop.
+# This affects the entire title. Opt in per run and leave other profiles alone.
+if [[ ${1:-} == --one-present ]]; then
+    export LARP_PRESENT_MAX_INFLIGHT=1
+    # Keep one extra slot for overlap at the Proton swapchain.
+    export VKD3D_SWAPCHAIN_LATENCY_FRAMES=2
+    shift
+fi
+if (( $# )); then fail "Usage: Play-Vodka.sh [--fullscreen] [--stock|--ifruit] [--one-present]"; fi
 
 [[ -x "$vice_launcher" && -f "$port_dir/app/run-vicelauncher.cmd" &&
    -f "$port_dir/app/vodka.exe" && -d "$port_dir/app/mods" ]] ||

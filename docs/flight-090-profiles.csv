@@ -1,0 +1,4 @@
+variant,vodka_sha256,runner_limit,proton_latency_frames,swapchain_width,swapchain_height,buffers
+base,15df4824b8451fc75212da390316c91529d7ffc4aea17f96cdf0367e9f4b7ccb,0,3,3840,2160,2
+fast,15df4824b8451fc75212da390316c91529d7ffc4aea17f96cdf0367e9f4b7ccb,1,2,3840,2160,2
+repeat,15df4824b8451fc75212da390316c91529d7ffc4aea17f96cdf0367e9f4b7ccb,0,3,3840,2160,2

@@ -1,0 +1,14 @@
+# iFruit Companion release goals
+
+These are acceptance criteria for future releases. The version in a test build does not mean that milestone has shipped.
+
+| Milestone | What a player should be able to do | Evidence to collect before release |
+| --- | --- | --- |
+| **v0.9.0 · Streaming and connectivity** | Pair securely from the game, share a chosen Android app and stay connected as motion or Wi-Fi quality changes. | Exercise setup, invalid and expired pairing, revocation, privacy on lock, adaptive bitrate, refresh recovery and fallback. Measure frame age, touch-to-visible response, host frame time, bandwidth and handset energy separately. |
+| **v0.10.0 · Second screen** | Follow a route and see driving information on the handset. Switch between Fold7 cover and inner screens without losing the route. | Compare guidance and telemetry with the game during rerouting, vehicle changes and reconnects. Check rotation, folding, safe areas, legibility and touch targets on both phones. |
+| **v0.11.0 · Camera Pro** | Stabilize the camera, use physical controls and start, stop and review recordings. | Compare steady and moving footage, measure control response and verify playable files, interruption handling, storage exhaustion, permission denial and an unambiguous recording indicator. |
+| **v1.0.0 · Compatibility and polish** | Install, upgrade, play and uninstall across supported runners without losing settings or saves. | Qualify additional runners. Publish a feature matrix with exact tested versions and explicit gaps. Test clean installation, upgrades, rollback, conflicts, repeated sessions and long runs with the packaged builds. |
+
+For every milestone, check the signed or packaged artifacts separately from instrumented previews. Record the test environment, sample counts, failures, uncertainty and known limitations. Keep reproducible regression tests and accessible instructions for setup, recovery and removal. Preserve existing installations and saves during qualification. Release publication is a separate decision.
+
+The [streaming studies](bidirectional-mirroring.md) track the current measurements.

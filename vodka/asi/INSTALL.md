@@ -21,6 +21,12 @@ Web pairing codes expire after five minutes and work once. The desktop setup lis
 
 The desktop relay listens on the selected private IPv4 address. The Android port is the normal phone port plus 1000 (usually **9768/TCP**). Allow it only on the trusted network. The QR binds the connection to the relay certificate. If the certificate or address changes, request a fresh QR. The legacy web installation page and HTTP relay remain available for compatibility. They cannot start screen sharing.
 
+## Optional presentation limit on Proton
+
+Leave the default in place for normal play. To try a shorter queue, close Vodka and set `LARP_PRESENT_MAX_INFLIGHT=1` and `VKD3D_SWAPCHAIN_LATENCY_FRAMES=2` for a single launch. In a Steam shortcut that starts the game directly, use `LARP_PRESENT_MAX_INFLIGHT=1 VKD3D_SWAPCHAIN_LATENCY_FRAMES=2 %command%`. If using the project's Linux reference wrapper, run `Play-Vodka.sh --stock --one-present` instead. The wrapper is separate from the plugin.
+
+These settings affect the whole game and may reduce performance. The runner must support the presentation limit. The Proton setting requires compatible vkd3d-proton support. The plugin leaves both settings alone. Remove the options and restart to restore your previous behavior.
+
 ## Troubleshooting and removal
 
 Check `vise.log` for “Positional touch ready”, “iFruit 0.9.0 ready” and “iFruit virtual gamepad ready”. If no gamepad is available, enable SDL3 in Vodka. If the game cannot open the phone, check focus, menu and cutscene state. Check for another app using those ports if pairing is unavailable. Restart the game after changing plugins. Hot reload is unsupported.
