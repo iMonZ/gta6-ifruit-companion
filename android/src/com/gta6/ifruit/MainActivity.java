@@ -122,6 +122,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     private Button record, review, recoverDraft;
     private CameraClip clip;
     private boolean preparing, saving, draftPending, checkingDraft = true;
+    private boolean blockedDraftNotice;
     private long recordingAt;
     private boolean volumeShutterEnabled;
     private Button camGyro, camGyroGear;
@@ -621,6 +622,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     @Override protected void onResume() {
         super.onResume();
         resumed = true;
+        showBlockedDraft();
         callAccess();
         HandsetService.foreground = true;
         if (!requestingShare && !ShareService.sharing() && prefs.getBoolean("handset", false))
@@ -705,6 +707,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
             if (cameraMode) startGyro();
             updateWeaponSensors();
             refreshLiveNotice();
+            showBlockedDraft();
         } else {
             liveNotice.clear();
             notices.waiting(null, false);
@@ -2061,9 +2064,27 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         showRecordingResult(outcome);
     }
 
+    private void showBlockedDraft() {
+        // A fast retry can fail before the previous dialog has returned focus.
+        if (!blockedDraftNotice || !resumed || !hasWindowFocus() || isFinishing() || isDestroyed()) return;
+        blockedDraftNotice = false;
+        if (!draftPending || saving) return;
+        new AlertDialog.Builder(this)
+                .setTitle("Couldn’t save clip")
+                .setMessage("Android blocked access to Movies. Your draft is still on this device. "
+                        + "Try again now, or choose Later and tap Recover when you’re ready.")
+                .setNegativeButton("Later", null)
+                .setPositiveButton("Try again", (d, w) -> recoverClip(false))
+                .show();
+    }
+
     private void showRecordingResult(CameraClip.Outcome outcome) {
         boolean partial = outcome == CameraClip.Outcome.PARTIAL;
-        if ((partial || outcome == CameraClip.Outcome.NO_SPACE) && resumed && !isFinishing()
+        blockedDraftNotice = outcome == CameraClip.Outcome.BLOCKED_DRAFT && resumed
+                && !isFinishing() && !isDestroyed();
+        if (blockedDraftNotice) {
+            showBlockedDraft();
+        } else if ((partial || outcome == CameraClip.Outcome.NO_SPACE) && resumed && !isFinishing()
                 && !isDestroyed() && hasWindowFocus() && cameraMode && cameraBar.isShown()) {
             String message = partial
                     ? "Saved the clip so far in Movies/iFruit. Storage is low."

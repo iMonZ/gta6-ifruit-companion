@@ -29,7 +29,8 @@ final class CameraClip {
         PARTIAL("Low storage · clip saved in Movies/iFruit"),
         NO_SPACE("Storage low · no new clip was saved"),
         TOO_SHORT("Clip too short · record for at least a second"),
-        DENIED("Android blocked saving to Movies"),
+        DENIED("Android blocked access to Movies"),
+        BLOCKED_DRAFT("Android blocked access to Movies · draft kept · tap Recover to retry"),
         RECOVERED("Recovered clip saved in Movies/iFruit"),
         DISCARDED("Interrupted recording discarded"),
         RETRY("Couldn’t save clip · check storage and try Recover again"),
@@ -101,7 +102,7 @@ final class CameraClip {
                 }
             } catch (Exception failure) {
                 android.util.Log.w("iFruit", "Clip recovery failed", failure);
-                outcome = Outcome.RETRY;
+                outcome = !discard && failure instanceof SecurityException ? Outcome.DENIED : Outcome.RETRY;
             }
             report(store, result, outcome);
         });
@@ -109,7 +110,8 @@ final class CameraClip {
 
     private static void report(ClipStore store, Result result, Outcome outcome) {
         boolean pending = store.draft.isFile();
-        new Handler(Looper.getMainLooper()).post(() -> result.finished(outcome, pending));
+        Outcome reported = pending && outcome == Outcome.DENIED ? Outcome.BLOCKED_DRAFT : outcome;
+        new Handler(Looper.getMainLooper()).post(() -> result.finished(reported, pending));
     }
 
     private void save() {
@@ -133,8 +135,8 @@ final class CameraClip {
         } catch (Exception failure) {
             android.util.Log.w("iFruit", "Recording failed", failure);
             if (created && store.draft.length() == 0) store.draft.delete();
-            outcome = store.draft.isFile() ? Outcome.RETRY
-                    : failure instanceof SecurityException ? Outcome.DENIED : Outcome.FAILED;
+            outcome = failure instanceof SecurityException ? Outcome.DENIED
+                    : store.draft.isFile() ? Outcome.RETRY : Outcome.FAILED;
         } finally {
             stop();
             pixels.recycle();

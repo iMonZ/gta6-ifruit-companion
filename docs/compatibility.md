@@ -20,6 +20,8 @@ The [build 25 TCP comparison](camera-tcp.md) added 12 live clips on PengVIn and 
 
 The [build 22 dashboard checks](driving.md#foldable-layout-checks--december-28-2026) used a signed APK in emulation and separate previews on the two phones with simulated telemetry. A test with a previous companion build does not qualify the 1.0.0 release. The studies linked above distinguish preview APKs from signed packages. Physical folding, recording cadence, long sessions, additional hosts and cross-runner parity remain release checks. See the [milestone criteria](roadmap.md).
 
+The [build 27 save tests](camera-pro.md#blocked-saves-and-finalization--build-27) used the signed APK in Android 16 emulators. An in-place upgrade from build 26 retained pairing, playback, recording details and the original MP4. No physical device upgrade was performed.
+
 ## Installation evidence · December 28, 2026
 
 The installer ZIP includes an optional Python installer. It checks the x64 file headers, the VISE 0.9.8 bundle layout, both retail profiles, common conflicting mods and the packaged plugin digest. Check the ZIP against the distribution checksums before running it. The embedded digest detects mismatched files after extraction. It cannot authenticate the archive itself.

@@ -104,6 +104,107 @@ def choose(label):
     tap(next(n for n in ET.fromstring(dialog()).iter('node') if n.get('text', '').lower() == label))
 
 
+def publication_test():
+    require_avd()
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(['bash', Path(__file__).parent/'clip-store/build.sh', tmp], check=True)
+        adb('install', '--no-incremental', Path(tmp)/'test.apk')
+
+    def launch(phase=None, external_id=None):
+        shell('am force-stop ' + APP)
+        if phase:
+            extra = '' if external_id is None else f' -e external {int(external_id)}'
+            shell(f'am instrument -e mode {phase}{extra} com.gta6.ifruit.cliptest/.ClipTest')
+        else:
+            shell('am start -W -n ' + APP + '/.MainActivity')
+        wait_for(lambda: 'camRecord' in views(), 18)
+        return views()
+
+    def record(ui):
+        button = ui['camRecord']
+        assert 'Record' in button.get('text')
+        tap(button)
+        time.sleep(2)
+        assert recording(button)
+        tap(button)
+
+    def recover():
+        ui = launch()
+        assert ui['camRecord'].get('text') == 'Recover'
+        tap(ui['camRecord'])
+        choose('save clip')
+        wait_for(lambda: 'Record' in views()['camRecord'].get('text'), 15)
+        assert views()['camReview'].get('enabled') == 'true'
+        assert not shell('ls -a /sdcard/Movies/iFruit | grep pending || true')
+
+    def pending():
+        return shell('ls -a /sdcard/Movies/iFruit | grep pending || true').splitlines()
+
+    # Give Android a video row created by the shell. The test redirects a non-truncating
+    # open to it. The recorder itself never needs access to third-party media.
+    print('Testing Android scoped storage')
+    media = 'content://media/external/video/media'
+    shell(f'content insert --uri {media} --bind _display_name:s:foreign.mp4 '
+          '--bind mime_type:s:video/mp4 --bind relative_path:s:Movies/Sample/')
+    rows = shell(f'content query --uri {media} --projection _id:owner_package_name:_display_name')
+    row, = [line for line in rows.splitlines() if '_display_name=foreign.mp4' in line]
+    assert re.search(r'owner_package_name=(NULL|com\.android\.shell),', row), row
+    external_id = int(re.search(r'_id=(\d+)', row)[1])
+    before = saved()
+    record(launch('external', external_id))
+    wait_for(lambda: 'Android refused test video' in shell('logcat -d -s ClipTest:I'), 10)
+    print(shell('logcat -d -s ClipTest:I | tail -2'))
+    assert saved() == before
+    text = dialog()
+    assert 'Couldn’t save clip' in text, text[:250]
+    choose('try again')
+    wait_for(lambda: len(saved() - before) == 1)
+    path, = saved() - before
+    decode(path, 'external-retry')
+    assert not pending()
+
+    for phase in ('after', 'before'):
+        print('Testing interruption', phase, 'publication')
+        before = saved()
+        record(launch(phase))
+        wait_for(lambda: 'Holding ' + phase + ' publication' in
+                 shell('logcat -d -s ClipTest:I'), 12)
+        shell('am force-stop ' + APP)
+        if phase == 'after':
+            path, = saved() - before
+            digest = shell('sha256sum', path)
+            assert not pending()
+        else:
+            assert saved() == before and len(pending()) == 1
+        recover()
+        if phase == 'after':
+            assert saved() == before | {path} and shell('sha256sum', path) == digest
+        new, = saved() - before
+        decode(new, 'publish-' + phase)
+
+    print('Testing denied publication')
+    before = saved()
+    originals = {path: shell('sha256sum', path) for path in before}
+    record(launch('denied'))
+    wait_for(lambda: 'Test denied publication' in shell('logcat -d -s iFruit:W'))
+    assert saved() == before and len(pending()) == 1
+    text = dialog()
+    assert 'Couldn’t save clip' in text and 'Your draft is still on this device' in text
+    capture('denied')
+    choose('try again')
+    wait_for(lambda: 'Clip recovery failed' in shell('logcat -d -s iFruit:W'))
+    assert 'Couldn’t save clip' in dialog()
+    assert saved() == before and len(pending()) == 1
+    choose('later')
+    assert views()['camRecord'].get('text') == 'Recover'
+    recover()
+    path, = saved() - before
+    decode(path, 'publish-retry')
+    for prior, digest in originals.items():
+        assert shell('sha256sum', prior) == digest
+    print('Denied publication, denied retry, defer and normal save passed')
+
+
 def destination_test(buttons):
     # A regular file in place of the output folder forces a real MediaStore failure.
     require_avd()
@@ -315,7 +416,7 @@ def upgrade_test(buttons, apk):
     return views()
 
 
-def exercise(f, port, code, local, apk, *, storage=False, interruption=False, destination=False):
+def exercise(f, port, code, local, apk, *, storage=False, interruption=False, destination=False, publication=False):
     shell('settings put secure immersive_mode_confirmations confirmed')
     shell('wm dismiss-keyguard')
     previous = os.environ.get('IFRUIT_UPGRADE_FROM')
@@ -368,6 +469,8 @@ def exercise(f, port, code, local, apk, *, storage=False, interruption=False, de
         assert buttons['camReview'].get('enabled') == 'false'
         if previous:
             buttons = upgrade_test(buttons, apk)
+        if publication:
+            return publication_test()
         if destination:
             return destination_test(buttons)
         if interruption:
@@ -461,9 +564,9 @@ def exercise(f, port, code, local, apk, *, storage=False, interruption=False, de
         worker.join(2)
 
 
-def checked(*args, storage=False, interruption=False, destination=False):
+def checked(*args, storage=False, interruption=False, destination=False, publication=False):
     try:
-        exercise(*args, storage=storage, interruption=interruption, destination=destination)
+        exercise(*args, storage=storage, interruption=interruption, destination=destination, publication=publication)
     except Exception:
         # An offline emulator cannot provide diagnostics. Keep the original failure.
         try:
@@ -478,6 +581,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--interruption', action='store_true', help='force-stop during recording in the disposable emulator')
+    mode.add_argument('--publication', action='store_true', help='test denied or interrupted publication in a disposable emulator')
     mode.add_argument('--destination', action='store_true', help='block the output directory in the disposable emulator')
     mode.add_argument('--storage', action='store_true', help='test low space in the disposable emulator')
     args = parser.parse_args()

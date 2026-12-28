@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.gta6.ifruit.cliptest">
+    <application android:allowBackup="false" android:label="Camera recorder test" />
+    <instrumentation android:name=".ClipTest" android:targetPackage="com.gta6.ifruit" />
+</manifest>

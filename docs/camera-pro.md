@@ -38,7 +38,8 @@ Hold a button for a single action. The shortcuts require a live, focused camera 
 - Switching away from the camera, backgrounding the app, opening a dialog or losing a fresh stream ends recording. Check **Movies/iFruit** for the completed portion. Recording never resumes automatically. If Android stops the process, look for **Recover** when you next open the camera.
 - **Recording stopped** with a **Last clip** button means storage ran low and the app saved the playable portion. Tap **Last clip** to check it. **Storage low** means no new clip was saved. A failed attempt keeps your previous Last clip shortcut.
 - Free up space on the handset, then tap **Record** to start another clip. The app requires more than 64 MiB free to start. It checks again roughly once per second of incoming video. From build 25, allow roughly twice the size of your clip in addition to that reserve. During saving, the private draft and the final MP4 briefly coexist. The threshold cannot guarantee space if another app fills the disk between checks.
-- If saving still fails, check Android media settings and make sure **Movies/iFruit** is a folder. A recording needs a first keyframe and at least a quarter second of video.
+- **Couldn’t save clip** means Android blocked access to Movies and the recorder kept a draft. Tap **Try again** to save it now. Choose **Later** to leave it on this device, then use **Recover** when you’re ready. If this happens in the background, look for **Recover** when you return. Keep the app installed and leave its data intact until you finish recovery.
+- If saving still fails, make sure **Movies/iFruit** is a folder and the storage volume is available. Camera Pro does not request access to your photo library. A recording needs a first keyframe and at least a quarter second of video.
 - The player opens the last clip made by this installation. After a move or deletion, use your gallery app to locate other files. A new successful recording updates the shortcut.
 
 ### Recover an interrupted recording
@@ -60,9 +61,12 @@ IFRUIT_TEST_BUNDLED_APK=1 python3 android/tests/camera_emulator.py
 IFRUIT_TEST_BUNDLED_APK=1 python3 android/tests/camera_emulator.py --storage
 IFRUIT_TEST_BUNDLED_APK=1 python3 android/tests/camera_emulator.py --interruption
 IFRUIT_TEST_BUNDLED_APK=1 python3 android/tests/camera_emulator.py --destination
+IFRUIT_TEST_BUNDLED_APK=1 python3 android/tests/camera_emulator.py --publication
 ```
 
-Run these separately. To test an upgrade, set `IFRUIT_UPGRADE_FROM` to a trusted build 24 APK signed with the same key and run the first command. It records a clip before updating, then checks that the new app reconnects and plays the original file with its recording details.
+The publication test builds a separate Android instrumentation APK in a temporary directory. It needs the same local test signing key as the app. Set `KEYSTORE` if your test key is outside `android/debug.keystore`. Run this test only in the disposable emulator harness. The helper is separate from the distributed APK.
+
+Run these separately. To test an upgrade, set `IFRUIT_UPGRADE_FROM` to a trusted earlier APK signed with the same key and run the first command. It records a clip before updating, then checks that the new app reconnects and plays the original file with its recording details.
 
 The interruption test stops the app process during capture. The destination test temporarily puts a file where the output directory should be. The storage test uses `fallocate` inside a fresh Android emulator to leave about 48 MiB free on its small virtual data partition. It checks the emulator identity and available temporary space first. It releases its reservation in a cleanup block and the harness discards the entire AVD. Set `TMPDIR` to a local directory with at least 10 GiB available if your normal temporary directory is small. Never reproduce this by filling a physical phone.
 
@@ -290,8 +294,35 @@ After checking the three-minute clips, we recorded again and force-stopped both 
 
 The [recording measurements](camera-recovery.csv) leave unavailable fields blank for interrupted clips. Both full recordings included the initial picture plus every sample admitted by the recording queue. Neither queue overflowed. The longest network reads exceeded 900 ms on both phones. Each full recording had fewer pauses over 250 ms than in the build 24 replay, but the total time beyond that threshold rose on both. One run under varying load cannot establish a change in performance. These trials do not measure live gameplay or identify where each pause originated.
 
-Power loss, interruption during the final MediaStore update, revoked media access, physical folding during recording and low space on real handsets remain unverified.
+These build 25 runs did not exercise power loss, interruption during the final MediaStore update, revoked media access, physical folding during recording or low space on real handsets.
 
 ## Live build 25 on both runners
 
 After the replay tests, both handsets recorded live gameplay using the final build 25 source and a separate test relay. See the [TCP comparison](camera-tcp.md) for the 28 recordings, the repeated Vodka windows, and the limits of attributing a delay to the network. We removed the verified temporary clips and preview packages and confirmed both original applications remained installed.
+
+## Blocked saves and finalization · build 27
+
+**December 28, 2026.** Camera Pro keeps the encoded frames in an app-private draft until the MP4 is ready. If Android refuses access to Movies, build 27 explains how to retry or keep that draft. Older builds suggested checking storage even when Android returned an access error. If a second attempt fails before the previous dialog has closed, the app waits for focus before showing the choices again.
+
+![Camera Pro dialog explaining that Android blocked access to Movies and offering Later or Try again](images/clip-denied.png)
+
+### Android 16 results
+
+The [emulator test](../android/tests/camera_emulator.py) paired the signed build 27 app through the local relay. A [separate test component](../android/tests/clip-store/ClipTest.java) intercepted recorder file operations. The app used its normal encoder and a real MediaStore. In each case FFmpeg decoded the recovered MP4 and the test checked the viewfinder crop, timestamp order and motion. The clips contained 12 distinct marker positions each.
+
+| Failure during save | Result after retry or restart | Decoded frames |
+| --- | --- | ---: |
+| The test redirected one non-truncating open to a video entry created by the Android shell. Android refused access with a SecurityException. | **Try again** saved the draft to a new entry owned by the app. | 29 |
+| Android stopped the app just before the final update. | The unfinished file was still pending. **Recover** produced one public clip and cleared the pending file. | 29 |
+| Android stopped the app just after the final update, before it recorded the Last clip shortcut. | **Recover** kept the existing MP4 with the same SHA-256 and created no duplicate. | 28 |
+| The test injected a SecurityException at the final update twice. | The recovery dialog returned on the second failure. **Later**, restart and **Save clip** recovered the recording. All three earlier files retained their digests. | 29 |
+
+The force-stop checks pause the recorder before or after the Android call, then stop its process from the emulator controller. They leave a crash inside the media provider or a power failure untested. The redirected open exercised a real access refusal on an entry the app did not own. The update failures were injected. The test did not revoke access to an app-owned file on a physical Fold7 or REDMAGIC.
+
+The build 26 to 27 upgrade kept the existing connection settings, the original 24-frame video, its digest and its playback details. Build 27 then passed manual recording, volume-key stop and hold suppression, a change of camera route, rejection of untagged frames, and a background save.
+
+### Storage and file checks
+
+With about 48 MiB free in the virtual data partition the recorder stopped and saved 26 frames. Both the screen button and the volume key refused new recordings. Freeing space allowed a new 24-frame clip. A separate emulator had a file blocking creation of the Movies/iFruit directory. Saving and the first retry failed. Removing the obstruction allowed the next retry to save 25 frames.
+
+Across the four final suites, FFmpeg decoded [11 MP4s containing 294 frames](clip-save-27.csv) with strict error detection. One clip was made before the upgrade. All files contained one silent 512 × 512 H.264 track, with timestamps increasing from zero. The emulator printed decoder warnings during playback. The in-app replay, frame checks and independent file decodes passed.
