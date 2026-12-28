@@ -39,6 +39,12 @@ class RecordingGaps(unittest.TestCase):
 
 class ArchivedCameraTraces(unittest.TestCase):
     def test_live_reports_match_observations(self):
+        self.check_reports('camera-live-28', 'camera-live-28-intervals.csv', 6)
+
+    def test_optimized_jpeg_reports_match_observations(self):
+        self.check_reports('camera-jpeg-live', 'camera-jpeg-intervals.csv', 4)
+
+    def check_reports(self, stem, events_file, trials):
         import csv
         import gzip
         import json
@@ -47,16 +53,16 @@ class ArchivedCameraTraces(unittest.TestCase):
         from camera_age import measure
 
         docs = Path(__file__).resolve().parents[2] / 'docs'
-        with gzip.open(docs / 'camera-live-28.json.gz', 'rt') as source:
+        with gzip.open(docs / f'{stem}.json.gz', 'rt') as source:
             traces = json.load(source)
-        with (docs / 'camera-live-28.csv').open(newline='') as source:
+        with (docs / f'{stem}.csv').open(newline='') as source:
             summary = list(csv.DictReader(source))
-        with (docs / 'camera-live-28-intervals.csv').open(newline='') as source:
+        with (docs / events_file).open(newline='') as source:
             intervals = list(csv.DictReader(source))
 
-        self.assertEqual(len(traces), 24)
+        self.assertEqual(len(traces), 4 * trials)
         expected = {(game, trial, phone) for game in ('pg', 'vod')
-                    for trial in range(1, 7) for phone in ('Fold7', 'REDMAGIC')}
+                    for trial in range(1, trials + 1) for phone in ('Fold7', 'REDMAGIC')}
         for trace, row in zip(traces, summary, strict=True):
             label = {k: str(trace[k]) for k in ('game', 'trial', 'phone', 'quality')}
             with self.subTest(**label):

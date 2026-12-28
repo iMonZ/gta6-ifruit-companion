@@ -27,6 +27,7 @@ include!(concat!(env!("OUT_DIR"), "/runtime_mod.rs"));
 mod android_tile;
 mod pacing;
 mod phone_companion;
+mod stream_jpeg;
 mod title;
 const WIDTH: u32 = 512;
 const HEIGHT: u32 = 1024;

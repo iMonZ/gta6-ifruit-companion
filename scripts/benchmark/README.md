@@ -366,3 +366,29 @@ Use the 44 Hz [camera replay](clip_source.py) with `--host-clock`, identical inp
 For each trial, take clock probes, record both phones together for 22 seconds and collect the handoffs as in the [clock experiment](#camera-pro-recording-clock-and-viewfinder-freshness). Sample Linux `ss -Hnti` on the camera port every 150 ms during the window. Use the long-running stream connection on each handset. Require a single stable peer and increasing sample times. Read the sender queue from the Send-Q column, and use `bytes_sent`, `bytes_acked` and `bytes_retrans` from the TCP information. Reject missing coverage or counter resets. Check for an active candidate using the relay's `camera wait` messages. Run [clips.py](clips.py) with `--motion` on all saved movies.
 
 The compressed archive uses one object per clip. Each has a trial number, policy and device name. Handoffs and clocks use the same local origins as the live camera traces. After checking connection continuity, use `camera:1` in place of each peer, subtract the first value from each TCP counter, and store socket sample times relative to the desktop start mark. Store the MP4 packet times in microseconds as `pts`. The replay command recomputes the age, send queue and excess interval fields of [the results](../../docs/camera-queue.csv). The source clip, credentials, device addresses and raw logs stay private.
+
+## Camera JPEG size and encoding time
+
+The [JPEG measurement tool](camera_entropy.py) supports two comparisons. Both require Pillow. Use trusted test footage. Neither command writes the pictures to the report.
+
+**Live JPEGs.** Subscribe to a separate timed camera stream during the recording window and read each exact Content-Length as in [camera_trace.py](camera_trace.py). Keep a private sample of every tenth complete timed JPEG starting with the first inside each window. Supply the samples in order. The tool uses `jpegtran` from libjpeg-turbo to encode the same quantized coefficients with standard and optimized entropy tables. It checks full RGB equality for both results. It also measures top-square crops separately. Metadata order may change on re-encoding. Keep these files out of the game protocol.
+
+```bash
+python3 scripts/benchmark/camera_entropy.py --live "$samples"/*.jpg
+```
+
+**Encoder cost.** The [Rust fixture](camera-jpeg/src/main.rs) imports both host implementations from this checkout. Build it using the locked dependencies on Linux with system TurboJPEG available. Use a 512 × 512 Camera Pro recording with at least 200 frames. Set the runner to `pg` or `vod` and repeat for quality 45 and 62.
+
+```bash
+set -o pipefail
+bench=scripts/benchmark/camera-jpeg
+cargo build --locked --release --manifest-path "$bench/Cargo.toml"
+ffmpeg -v error -threads 2 -i "$clip" -frames:v 200 -enc_time_base demux -fps_mode passthrough \
+  -f rawvideo -pix_fmt rgba - |
+  "$bench/target/release/camera-jpeg" vod 62 |
+  python3 scripts/benchmark/camera_entropy.py > paired.csv
+```
+
+The input is tightly packed RGBA. The tool restores each runner’s flat lower panel and alternates which encoder configuration goes first. It times both JPEG encodes of each frame, then sends a flag, elapsed nanoseconds, size and JPEG bytes to the verifier. It excludes the capture, route and time markers, network and Android decode. A byte-identical decode is required for each pair. The source itself has already passed through the game and phone codecs. Compare only the two encodes of the same frame.
+
+Use `/usr/bin/python3 -m unittest discover -s scripts/benchmark -p 'test_camera_entropy.py'` for stream corruption, image mismatch and host encoder checks. The last checks need Cargo and Pillow. The PengVIn case needs Linux with system TurboJPEG.

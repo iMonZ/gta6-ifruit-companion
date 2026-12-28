@@ -165,12 +165,7 @@ pub fn start_encoder() -> std::io::Result<()> {
                 if route != 0 {
                     bytes.resize(18, 0);
                 }
-                let mut encoder = jpeg_encoder::Encoder::new(&mut bytes, q);
-                encoder.set_sampling_factor(jpeg_encoder::SamplingFactor::F_2_2);
-                if encoder
-                    .encode(&rgba, 512, 1024, jpeg_encoder::ColorType::Rgba)
-                    .is_ok()
-                {
+                if crate::stream_jpeg::encode(&mut bytes, &rgba, q, route != 0).is_ok() {
                     if crate::android_tile::capture_blocked() {
                         continue;
                     }

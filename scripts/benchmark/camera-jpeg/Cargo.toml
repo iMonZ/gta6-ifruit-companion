@@ -1,0 +1,17 @@
+[workspace]
+
+[package]
+name = "camera-jpeg"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[[bin]]
+name = "camera-jpeg"
+test = false
+bench = false
+
+[dependencies]
+jpeg-encoder = "0.6"
+libloading = "0.8"

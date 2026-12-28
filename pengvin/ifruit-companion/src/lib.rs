@@ -1931,9 +1931,9 @@ impl FrameEncoder {
         }
     }
 
-    fn compress(&mut self, rgba: &[u8], quality: u8) -> Option<&[u8]> {
+    fn compress(&mut self, rgba: &[u8], quality: u8, camera: bool) -> Option<&[u8]> {
         if let Some(turbo) = &mut self.turbo
-            && let Some(bytes) = turbo.encode(rgba, quality)
+            && let Some(bytes) = turbo.encode(rgba, quality, camera)
         {
             return Some(bytes);
         }
@@ -1975,7 +1975,11 @@ impl FrameEncoder {
         {
             return FrameResult::Unchanged;
         }
-        let Some(bytes) = self.compress(rgba, quality) else {
+        let Some(bytes) = self.compress(
+            rgba,
+            quality,
+            route != 0 && bridge.camera_active.load(Ordering::Acquire),
+        ) else {
             return FrameResult::Skipped;
         };
         if !bridge.publish_if(bytes, route, current) {
