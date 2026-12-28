@@ -162,6 +162,11 @@ extern "C" bool android_icon(uint8_t *, size_t n) { return n == 128 * 128 * 4; }
 extern "C" uint64_t android_open() { ++sim.opens; return 97; }
 extern "C" void android_setup(uint64_t owner) { assert(owner == 97); ++sim.setup; }
 static bool direct;
+static bool due = true;
+extern "C" bool android_draw_due(uint64_t owner, uint64_t, phone_surface::DrawBudget *) {
+    assert(owner == 97);
+    return due;
+}
 extern "C" bool android_direct(uint64_t owner) {
     if (!owner) direct = false;
     return direct;
@@ -175,6 +180,18 @@ extern "C" uint64_t android_frame(uint64_t owner, uint64_t previous, void *ctx, 
 }
 
 int main() {
+    {
+        phone_surface::DrawBudget budget;
+        assert(budget.due(100, 1, 0, 0));
+        assert(budget.due(110, 2, 1, 0));
+        assert(!budget.due(120, 2, 1, 1));
+        assert(!budget.due(140, 3, 0, 2));
+        assert(budget.due(160, 4, 0, 1));
+        assert(budget.due(240, 4, 1, 2)); // Abandoned list watchdog.
+        assert(!budget.due(280, 4, 0, 0));
+        assert(budget.due(290, 5, 0, 0)); // Resume immediately.
+        assert(budget.due(300, 0, 1, 2)); // Revocation always clears.
+    }
     {
         using namespace phone_surface;
         static uint8_t source[512 * 1024 * 4]{}, target[pitch * height]{};
@@ -244,6 +261,9 @@ int main() {
         sim.fail_upload = true;
         ++sim.revision;
         assert(f.tick() && sim.uploads == 1 && sim.draws == 4);
+        due = false;
+        assert(f.tick() && sim.draws == 4);
+        due = true;
         direct = false;
         sim.fail_upload = false;
         assert(f.tick() && sim.uploads == 2);

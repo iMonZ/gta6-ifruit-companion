@@ -134,12 +134,27 @@ final class ShareDatagram implements AutoCloseable {
         return recovery.update(now, sent > acknowledged ? now - lastReply : 0, code);
     }
 
+    // Spread large pictures over small bursts. Time already spent
+    // sealing/writing counts toward the budget. A delayed scheduler
+    // never accumulates extra debt to repay on the next picture.
+    static long pauseNanos(int part, long elapsed) {
+        if (part <= 0 || part > 32 || part % 4 != 0) return 0;
+        return Math.max(0, part / 4 * 600_000L - elapsed);
+    }
+
     void send(byte[] frame, long captured, long now) throws IOException, GeneralSecurityException {
         if (sent == Long.MAX_VALUE || frame.length == 0 || frame.length > ShareWire.LIMIT)
             throw new IOException("Invalid video picture");
         if (sent == acknowledged) lastReply = now;
         ++sent;
-        for (int i = 0; i * FRAGMENT < frame.length; i++) sendPart(sent, i, captured, frame);
+        long start = System.nanoTime();
+        for (int i = 0; i * FRAGMENT < frame.length; i++) {
+            if (frame.length > FRAGMENT * 8 && i > 0 && i % 4 == 0) {
+                long delay = pauseNanos(i, System.nanoTime() - start);
+                if (delay > 0) java.util.concurrent.locks.LockSupport.parkNanos(delay);
+            }
+            sendPart(sent, i, captured, frame);
+        }
     }
 
     @Override public void close() {

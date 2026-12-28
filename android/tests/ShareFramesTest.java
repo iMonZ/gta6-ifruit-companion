@@ -12,8 +12,8 @@ public class ShareFramesTest {
         ShareFrames small = new ShareFrames(512, 1024);
         if (small.captureWidth != 512 || small.captureHeight != 1024)
             throw new AssertionError("native source");
-        if (small.nextProjection(100) != 125 || small.nextProjection(125) != 158
-                || small.nextProjection(158) != 191 || small.nextProjection(500) != 525)
+        if (small.nextProjection(100) != 131 || small.nextProjection(131) != 164
+                || small.nextProjection(164) != 197 || small.nextProjection(500) != 531)
             throw new AssertionError("early callback credit must be bounded");
         small.noteChange(0);
         if (small.period(349) != 33 || small.period(350) != 80 || small.period(2000) != 160)

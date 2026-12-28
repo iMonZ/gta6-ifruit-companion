@@ -155,3 +155,19 @@ for metric in rates sf gpu; do
     cmp "report/$metric.csv" "docs/rate-090-$metric.csv"
 done
 ```
+
+## Frame and packet pacing
+
+The [pacing study](../../docs/pace-video.md) uses the same numeric tables as the adaptive AVC study with the prefix `pace-090`. Run its commands with this prefix and then run
+
+```bash
+python3 scripts/benchmark/pacing.py evidence > report/pacing.csv
+cmp report/pacing.csv docs/pace-090-pacing.csv
+```
+
+- `bursts` stores the UDP picture sequence, number of positive pacing requests and sum of requested nanoseconds. Scheduling may change the actual time slept.
+- `pulse` stores the asynchronous flag and heartbeat duration in µs where instrumented. A missing file means uninstrumented. The sender logs include about five seconds beyond the desktop measurement.
+- `admission` stores Vodka script time in epoch ms, latest revision, recorded uploads, submitted uploads with unfinished fences, whether the new policy was active, and whether it requested a draw. Count deferrals only when enabled.
+- Packet density is the maximum number of fragments from one picture in a half-open 250 µs window at the desktop kernel. The analyzer includes only complete pictures of more than eight fragments with one observation for each fragment index. Kernel timestamps also reflect host batching.
+
+The PengVIn fullscreen HUD crop contains the bottom six rows of each numeral. The pacing evidence includes the five 7×6 grayscale glyphs per sample in `digits`, preceded by the sample index. The reference rows in `evidence/templates` represent digits 0 through 9 from 25 full HUD samples. The analyzer checks both FPS digits and all three frame-time digits independently. It requires mean absolute intensity error below 0.5, a margin above 24 to the next match and an FPS × milliseconds product within 50 of 1000. The desktop replay timestamp reader operates separately.

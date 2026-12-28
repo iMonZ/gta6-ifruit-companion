@@ -245,7 +245,41 @@ public final class TransportTest {
         return HttpWire.readResponse(in).readBody(in);
     }
 
+    private static void asynchronousHeartbeat() throws Exception {
+        String ok = "HTTP/1.1 204 No Content\r\n\r\n";
+        CountDownLatch writing = new CountDownLatch(1), release = new CountDownLatch(1);
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream() {
+            @Override public void flush() throws IOException {
+                writing.countDown();
+                try {
+                    if (!release.await(2, TimeUnit.SECONDS)) throw new IOException("write timeout");
+                } catch (InterruptedException e) { throw new IOException(e); }
+            }
+        };
+        ShareWire wire = new ShareWire("", bytes(ok + ok), out);
+        wire.keepAlive();
+        if (!writing.await(1, TimeUnit.SECONDS) || wire.pollHeartbeat())
+            throw new AssertionError("UDP blocked on TLS heartbeat");
+        try {
+            wire.keepAlive();
+            throw new AssertionError("two heartbeat writers");
+        } catch (IOException expected) { /* Single outstanding writer. */ }
+        release.countDown();
+        if (!wire.video(new byte[]{1}, 42) || !wire.drain() || !wire.pollHeartbeat())
+            throw new AssertionError("failed to resume reliable transport");
+        String requests = out.toString(US_ASCII);
+        if (!requests.startsWith("POST /api/share/frame") || !requests.contains("POST /api/share/avc"))
+            throw new AssertionError("heartbeat request order");
+        ShareWire ended = new ShareWire("", bytes("HTTP/1.1 409 Conflict\r\n\r\n"), out);
+        ended.keepAlive();
+        try {
+            ended.drain();
+            throw new AssertionError("continued after rejected heartbeat");
+        } catch (IOException expected) { /* Stop sharing. */ }
+    }
+
     private static void datagrams() throws Exception {
+        asynchronousHeartbeat();
         String ok = "HTTP/1.1 204 No Content\r\n";
         java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
         ShareWire wire = new ShareWire(" HTTP/1.1\r\nContent-Type: ", bytes(ok + "\r\n"), out);
@@ -1036,6 +1070,13 @@ public final class TransportTest {
             int status = (i == 12 || (i >= 45 && i < 55) || i == 71) ? 205 : 204;
             if (burst.congested(0, status)) throw new AssertionError("count contiguous refresh only once");
         }
+        if (ShareDatagram.pauseNanos(0, 0) != 0 ||
+                ShareDatagram.pauseNanos(3, 0) != 0 ||
+                ShareDatagram.pauseNanos(4, 400_000) != 200_000 ||
+                ShareDatagram.pauseNanos(8, 1_300_000) != 0 ||
+                ShareDatagram.pauseNanos(32, 0) != 4_800_000 ||
+                ShareDatagram.pauseNanos(36, 0) != 0)
+            throw new AssertionError("UDP pacing budget");
         ShareDatagram.Recovery silent = new ShareDatagram.Recovery();
         if (silent.update(119, 119, 0) != 204 || silent.update(120, 120, 0) != 205
                 || silent.update(209, 209, 205) != 204 || silent.update(210, 210, 0) != 205

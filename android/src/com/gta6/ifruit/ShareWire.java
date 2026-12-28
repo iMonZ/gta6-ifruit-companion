@@ -4,14 +4,56 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 
-/** One worker, one ordered HTTP/1.1 connection. Only AVC may overlap responses. */
+/** One ordered TLS stream. A UDP heartbeat can run alongside datagram video. */
 final class ShareWire {
     static final int LIMIT = 512 * 1024;
     private final String headers;
     private final InputStream input;
     private final OutputStream output;
     private boolean outstanding, sync;
+    private FutureTask<Void> heartbeat;
+    private long started;
+
+    // The projection worker owns this object. Lend the stream exclusively
+    // to one heartbeat until its response arrives. Never overlap TLS calls
+    // or let a stalled socket create a queue of keepalives.
+    void keepAlive() throws IOException {
+        if (outstanding || heartbeat != null) throw new IOException("TLS stream busy");
+        started = System.nanoTime();
+        heartbeat = new FutureTask<>(() -> {
+            write("frame", null, 0, false);
+            read(false);
+            return null;
+        });
+        new Thread(heartbeat, "iFruit UDP keepalive").start();
+    }
+
+    boolean pollHeartbeat() throws IOException {
+        if (heartbeat == null) return true;
+        if (!heartbeat.isDone()) {
+            if (System.nanoTime() - started >= 3_500_000_000L)
+                throw new IOException("Sharing heartbeat timed out");
+            return false;
+        }
+        finishHeartbeat();
+        return true;
+    }
+
+    private void finishHeartbeat() throws IOException {
+        if (heartbeat == null) return;
+        try {
+            heartbeat.get(3500, java.util.concurrent.TimeUnit.MILLISECONDS);
+            heartbeat = null;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Sharing interrupted", interrupted);
+        } catch (ExecutionException | java.util.concurrent.TimeoutException failure) {
+            throw new IOException("Sharing heartbeat failed", failure);
+        }
+    }
 
     ShareWire(String headers, InputStream input, OutputStream output) {
         this.headers = headers;
@@ -42,6 +84,7 @@ final class ShareWire {
     }
 
     boolean drain() throws IOException {
+        finishHeartbeat();
         if (!outstanding) return true;
         outstanding = false;
         HttpWire.Response response = read(true);
@@ -56,12 +99,14 @@ final class ShareWire {
     }
 
     String offer() throws IOException {
+        finishHeartbeat();
         if (outstanding) throw new IOException("Pending TCP video");
         write("frame", null, 0, true);
         return read(false).datagram;
     }
 
     boolean video(byte[] frame, long stamp) throws IOException {
+        finishHeartbeat();
         // Let the next picture go out before waiting for its predecessor's
         // reply. A third request cannot pass until the oldest is confirmed.
         write("avc", frame, stamp, false);

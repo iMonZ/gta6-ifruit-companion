@@ -40,6 +40,29 @@ inline void fill(uint8_t *dst, const uint8_t *src) {
     }
 }
 
+// Admit private draws before the script queues its neutral underlay.
+// A recorded list still latches the newest revision at submission. Two
+// unfinished uploads are enough for overlap. Never block a game queue.
+struct DrawBudget {
+    uint64_t lastPaint{}, lastChange{}, revision{};
+
+    bool due(uint64_t now, uint64_t latest, unsigned pending, unsigned inFlight) {
+        if (!latest) return true; // Let the renderer clear a revoked picture.
+        if (latest != revision) {
+            revision = latest;
+            lastChange = now;
+        }
+        // Refresh periodically even if a list was abandoned or the game
+        // stopped sampling the target. Stay inside the 250 ms watchdog.
+        if (lastPaint && now - lastPaint < 80) {
+            if (pending + inFlight >= 2) return false;
+            if (now - lastChange >= 120) return false;
+        }
+        lastPaint = now;
+        return true;
+    }
+};
+
 // The worker borrows a slot only while it is neither reserved by a
 // command list nor in GPU use. The renderer skips staging slots instead
 // of waiting for the copy. It still checks the current revision at latch.

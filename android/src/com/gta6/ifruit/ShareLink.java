@@ -125,8 +125,8 @@ final class ShareLink {
         ShareDatagram active = udp;
         if (active == null) return wire.video(frame, capturedMs);
         long now = SystemClock.elapsedRealtime();
-        if (now - keepAlive >= 4000) {
-            wire.post("frame", null);
+        if (wire.pollHeartbeat() && now - keepAlive >= 4000) {
+            wire.keepAlive();
             keepAlive = now;
         }
         try {
@@ -139,6 +139,7 @@ final class ShareLink {
     }
 
     boolean drain() throws IOException {
+        if (udp != null && !wire.pollHeartbeat()) return true;
         return wire.drain();
     }
 

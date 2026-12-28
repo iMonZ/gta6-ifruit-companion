@@ -9,6 +9,7 @@
 #include <array>
 
 extern "C" bool android_direct(uint64_t owner);
+extern "C" bool android_draw_due(uint64_t owner, uint64_t now, phone_surface::DrawBudget *budget);
 #include <cstdio>
 
 extern "C" void report(const char *);
@@ -57,6 +58,7 @@ struct AndroidTile {
         uint64_t owner = 0, since = 0, revision = 0;
         NativeHandle entity{};
         int previous = -1, target = -1;
+        phone_surface::DrawBudget budget{};
         unsigned draws = 0, restore_wait = 0, unchanged = 0;
         bool direct = false, attached = false, held = true, covered = false, restored = false;
         Picture picture;
@@ -306,6 +308,7 @@ struct AndroidTile {
         if (s.attached && ready) {
             // Keep the private pass alive. A neutral underlay ensures a lost
             // device or missed upload cannot expose an old phone picture.
+            if (s.direct && !android_draw_due(s.owner, now, &s.budget)) return true;
             s.direct = true;
             if (!paint(*def, {icon, joaat32("ifruit_android_tile")}))
                 return close("Android tile closed: private pass failed");
@@ -313,6 +316,7 @@ struct AndroidTile {
         }
         if (s.direct) {
             s.direct = false;
+            s.budget = {};
             s.revision = 0; // Force a full VISE refresh on fallback.
         }
         const auto rev = android_frame(s.owner, s.revision, this, upload);

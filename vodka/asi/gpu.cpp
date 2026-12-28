@@ -349,6 +349,23 @@ extern "C" void android_stage(uint64_t owner) {
     direct::stageLatest(owner);
 }
 
+extern "C" bool android_draw_due(uint64_t id, uint64_t now, phone_surface::DrawBudget *budget) {
+    // Fetch the revision without copying any bytes. Release the bridge
+    // lock before querying the GPU and fail open on renderer contention.
+    auto latest = android_frame(id, 0, nullptr, [](void *, const uint8_t *, size_t) { return true; });
+    unsigned pending = 0, inFlight = 0;
+    {
+        std::unique_lock lock(guard, std::try_to_lock);
+        if (!lock || direct::owner != id || direct::ready != id) return true;
+        for (auto &slot : direct::uploads) {
+            if (slot.generation != id) continue;
+            if (slot.pending) ++pending;
+            else if (slot.fence && slot.fence->GetCompletedValue() < slot.serial) ++inFlight;
+        }
+    }
+    return budget->due(now, latest, pending, inFlight);
+}
+
 extern "C" bool android_direct(uint64_t owner) {
     direct::owner = owner;
     if (!owner || direct::ready.load() != owner) return false;

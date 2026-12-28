@@ -169,7 +169,14 @@ public final class GridActivity extends Activity {
                 c.drawText(line, 20, y, paint);
                 y += 23;
             }
-            if (!frozen) postInvalidateOnAnimation();
+            // Schedule only the next distinct camera picture. Drawing
+            // identical buffers every vsync can back up SurfaceFlinger.
+            if (!frozen && footage) {
+                long next = (lastFrame + 1) * 40;
+                postInvalidateDelayed(Math.max(1, next - SystemClock.elapsedRealtime()));
+            } else if (!frozen) {
+                postInvalidateOnAnimation();
+            }
         }
     }
 

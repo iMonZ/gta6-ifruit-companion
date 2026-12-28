@@ -1,0 +1,9 @@
+trial,submits,newer_at_submit,changed_since_last_submit,record_to_prepare_p50_us,record_to_prepare_p95_us,prepare_p50_us,prepare_p95_us,changed_prepare_p50_us,changed_prepare_p95_us
+vod-base1-f-auto,1984,478,1333,5824.0,26263.2,2.0,634.7,3.0,701.8
+vod-base1-r-auto,2321,415,1428,4130.0,18260.0,2.0,503.0,3.0,620.95
+vod-base2-f-auto,2068,315,1424,3908.5,25257.1,2.0,605.65,2.0,734.55
+vod-base2-r-auto,2300,377,1426,3844.0,18756.2,2.0,411.1,2.0,481.0
+vod-paced1-f-auto,2315,378,1501,4496.0,18264.9,2.0,506.4,2.0,605.0
+vod-paced1-r-auto,2128,398,1391,4849.5,20094.5,2.0,681.95,3.0,789.5
+vod-paced2-f-auto,2304,256,1496,3389.0,17703.8,2.0,402.55,2.0,492.5
+vod-paced2-r-auto,2263,336,1437,3756.0,18729.9,2.0,413.9,2.0,510.2

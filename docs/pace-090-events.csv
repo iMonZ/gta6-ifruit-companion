@@ -1,0 +1,8 @@
+trial,kind,start_ms,gap_ms,outputs,writes,interior_writes,adjacent_write_ms,burst_pictures_10ms,capture_gap_ms,submit_gap_ms,phone_peak,router_peak,uplink_peak
+pg-base2-r-auto,arrival,26873.819,100.388,2,2,0,30.653,2,32.68,,15.1,2.29,
+pg-paced1-r-auto,arrival,37137.323,125.193,1,1,0,126.465,1,32.07,,528.0,,
+pg-paced1-r-auto,arrival,41163.08,190.951,1,1,0,214.69,1,49.39,,108.0,12.5,
+pg-paced1-r-auto,arrival,45139.104,135.393,1,1,0,136.845,1,29.18,,,15.9,
+pg-paced1-r-auto,arrival,49177.216,360.765,1,1,0,360.859,1,41.19,,616.0,539.0,9.54
+pg-paced2-r-auto,arrival,31841.997,117.498,3,3,2,56.443,3,35.16,,40.2,,18.4
+vod-base2-r-auto,arrival,3364.652,101.472,2,2,1,46.15,2,33.53,31.0,6.98,2.14,

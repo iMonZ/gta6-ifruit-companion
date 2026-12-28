@@ -417,8 +417,13 @@ public final class ShareService extends Service {
             }
             int period = frames.period(now);
             if (gpu != null && period > 33) earliest = now + period;
-            long spent = SystemClock.elapsedRealtime() - now;
-            if (!stopping) worker.postDelayed(nextPump, Math.max(1, period - spent));
+            // Timer and callback wakeups share one lower bound. An old
+            // polling deadline must not consume a bunched image early.
+            long finished = SystemClock.elapsedRealtime();
+            long spent = finished - now;
+            long delay = period - spent;
+            if (gpu != null) delay = Math.max(delay, earliest - finished);
+            if (!stopping) worker.postDelayed(nextPump, Math.max(1, delay));
         } catch (IOException | RuntimeException failure) {
             main.post(() -> finishShare("Sharing stopped. Check the connection and the Android tile."));
         }
