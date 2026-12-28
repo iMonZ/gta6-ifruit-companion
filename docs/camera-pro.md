@@ -58,9 +58,10 @@ Hold a button for a single action. The shortcuts require a live, focused camera 
 
 ### Recover an interrupted recording
 
-In build 25, tap **Recover** in Camera or **Recover interrupted recording** near the top of Setup. You can use Setup without opening the game.
+Tap **Recover** in Camera or **Recover interrupted recording** near the top of Setup. You can use Setup without opening the game.
 
 - **Save clip** saves the complete portion to **Movies/iFruit**. Open **Last clip** in Camera to check it. The end may be missing. If saving fails, free up space or fix the destination, then try again.
+- If **Recording changed** appears after you moved or renamed a video, [save a new copy](camera-recovery-46.md). The existing file stays untouched.
 - **Later** leaves the draft on this device. You can still play the previous clip. Resolve the draft before starting another recording.
 - **Discard** asks for confirmation. Tap **Keep** to cancel. Saved videos are unaffected.
 

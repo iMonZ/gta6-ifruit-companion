@@ -36,7 +36,7 @@ def inspect_clip(streams, packets):
                 excess250_ms=sum(max(0, x - 250_000) for x in gaps_us) / 1000)
 
 
-def verify(path):
+def decoded(path):
     data = json.loads(subprocess.check_output([
         "ffprobe", "-v", "error", "-show_entries",
         "stream=codec_name,width,height,duration:packet=pts_time,flags", "-of", "json", path]))
@@ -44,10 +44,30 @@ def verify(path):
     # Decode every frame. Retain the source time base for variable frame rate.
     output = subprocess.check_output([
         "ffmpeg", "-v", "error", "-xerror", "-i", path, "-enc_time_base", "demux",
-        "-fps_mode", "passthrough", "-f", "framehash", "-"])
-    if sum(not line.startswith(b"#") for line in output.splitlines() if line) != metrics["frames"]:
+        "-fps_mode", "passthrough", "-f", "framehash", "-hash", "sha256", "-"])
+    hashes = [line.rsplit(b",", 1)[-1].strip() for line in output.splitlines()
+              if line and not line.startswith(b"#")]
+    if len(hashes) != metrics["frames"]:
         raise ValueError("Decoded frame count differs from packet count")
-    return dict(clip=Path(path).stem, **metrics)
+    if any(len(digest) != 64 for digest in hashes):
+        raise ValueError("Missing SHA-256 frame hash")
+    times = [round(float(packet["pts_time"]) * 1_000_000) for packet in data["packets"]]
+    return dict(clip=Path(path).stem, **metrics), list(zip(times, hashes))
+
+
+def verify(path):
+    return decoded(path)[0]
+
+
+def match_recovery(original, recovered):
+    """Compare two exports of the same draft, ignoring MP4 creation metadata."""
+    if len(original) != len(recovered):
+        raise ValueError(f"Different frame count ({len(original)} and {len(recovered)})")
+    for index, ((t1, h1), (t2, h2)) in enumerate(zip(original, recovered), 1):
+        if t1 != t2:
+            raise ValueError(f"Timestamp differs at frame {index} ({t1} and {t2} us)")
+        if h1 != h2:
+            raise ValueError(f"Decoded picture differs at frame {index}")
 
 
 def motion_pairs(stream, frames):
@@ -80,11 +100,24 @@ def movement(path, frames):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--motion", action="store_true", help="also count changed thumbnail pairs")
+    parser.add_argument("--match-recovery", action="store_true",
+                        help="require identical decoded frames and timestamps in two exports of one draft")
     parser.add_argument("files", nargs="+")
     args = parser.parse_args()
+    if args.match_recovery:
+        if len(args.files) != 2:
+            parser.error("--match-recovery requires the original and recovered MP4")
+        (first, original), (second, recovered) = map(decoded, args.files)
+        try:
+            match_recovery(original, recovered)
+        except ValueError as err:
+            parser.error(str(err))
+        print(f"Matched {len(original)} decoded frames and timestamps", file=sys.stderr)
+        rows = [first, second]
+    else:
+        rows = map(verify, args.files)
     writer = None
-    for name in args.files:
-        row = verify(name)
+    for name, row in zip(args.files, rows):
         if args.motion:
             row["motion_pairs"] = movement(name, row["frames"])
         if writer is None:

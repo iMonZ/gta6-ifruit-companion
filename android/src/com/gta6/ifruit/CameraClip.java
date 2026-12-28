@@ -34,6 +34,7 @@ final class CameraClip {
         TOO_SHORT("Clip too short · record for at least a second"),
         DENIED("Android blocked access to Movies"),
         BLOCKED_DRAFT("Android blocked access to Movies · draft kept · tap Recover to retry"),
+        CHANGED("Recording changed · draft kept · tap Recover to save a new copy"),
         RECOVERED("Recovered clip saved in Movies/iFruit"),
         DISCARDED("Interrupted recording discarded"),
         RETRY("Couldn’t save clip · check storage and try Recover again"),
@@ -108,24 +109,30 @@ final class CameraClip {
         });
     }
 
-    static void recover(Context context, boolean discard, Result result) {
+    enum Recovery { SAVE, NEW_COPY, DISCARD }
+
+    static void recover(Context context, Recovery action, Result result) {
         Context app = context.getApplicationContext();
         worker.execute(() -> {
             ClipStore store = new ClipStore(app);
             Outcome outcome;
             try {
-                if (discard) {
+                if (action == Recovery.DISCARD) {
                     store.discard();
                     outcome = Outcome.DISCARDED;
                 } else if (!store.recoverable()) {
                     outcome = Outcome.UNREADABLE;
                 } else {
-                    store.publish(0);
+                    if (action == Recovery.NEW_COPY) store.saveNewCopy();
+                    else store.publish(0);
                     outcome = Outcome.RECOVERED;
                 }
+            } catch (ClipStore.DestinationChanged changed) {
+                outcome = Outcome.CHANGED;
             } catch (Exception failure) {
                 android.util.Log.w("iFruit", "Clip recovery failed", failure);
-                outcome = !discard && failure instanceof SecurityException ? Outcome.DENIED : Outcome.RETRY;
+                outcome = action != Recovery.DISCARD && failure instanceof SecurityException
+                        ? Outcome.DENIED : Outcome.RETRY;
             }
             report(store, result, outcome);
         });

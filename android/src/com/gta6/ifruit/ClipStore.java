@@ -68,6 +68,10 @@ final class ClipStore {
 
     // A kill can also interrupt muxing or occur just after publication. Never
     // replace or delete an existing public file, even if a media ID was reused.
+    static final class DestinationChanged extends IOException {
+        DestinationChanged() { super("Recording destination changed"); }
+    }
+
     private enum State { MISSING, PENDING, SAVED }
 
     private State state(Uri row) throws IOException {
@@ -78,7 +82,7 @@ final class ClipStore {
             if (!c.moveToFirst()) return State.MISSING; // Pending entries can expire.
             if (!app.getPackageName().equals(c.getString(1))
                     || !DEST.equals(c.getString(2)) || !prefs.getString(NAME, "").equals(c.getString(3)))
-                throw new IOException("Recording destination changed");
+                throw new DestinationChanged();
             return c.getInt(0) == 1 ? State.PENDING : State.SAVED;
         }
     }
@@ -136,7 +140,16 @@ final class ClipStore {
     // expected == 0 only for an explicitly requested recovery. A normal
     // recording must retain every sample the encoder handed to the writer.
     void publish(int expected) throws IOException {
-        Uri row = destination();
+        publish(expected, destination());
+    }
+
+    // Only after explicit confirmation. Do not inspect, replace or clean up
+    // the mismatched row. A new insert becomes the retry target on failure.
+    void saveNewCopy() throws IOException {
+        publish(0, null);
+    }
+
+    private void publish(int expected, Uri row) throws IOException {
         State destination = state(row);
         boolean write = destination != State.SAVED;
         if (expected == 0 && write && !space()) throw new IOException("Free space before recovery");

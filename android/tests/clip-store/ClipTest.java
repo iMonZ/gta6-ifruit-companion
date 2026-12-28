@@ -77,7 +77,7 @@ public final class ClipTest extends Instrumentation {
             if ("denied".equals(mode)) throw new SecurityException("Test denied publication");
             if ("before".equals(mode)) hold("before");
             int count = real.update(uri, values, where, args);
-            if (count == 1 && "after".equals(mode)) hold("after");
+            if (count == 1 && ("after".equals(mode) || "rename".equals(mode))) hold(mode);
             return count;
         }
         private void hold(String phase) {

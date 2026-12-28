@@ -126,7 +126,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     private Button record, review, recoverDraft;
     private CameraClip clip;
     private boolean preparing, saving, draftPending, checkingDraft = true;
-    private boolean blockedDraftNotice;
+    private CameraClip.Outcome draftNotice;
     private long recordingAt;
     private boolean volumeShutterEnabled;
     private Button camGyro, camGyroGear;
@@ -665,7 +665,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     @Override protected void onResume() {
         super.onResume();
         resumed = true;
-        showBlockedDraft();
+        showDraftNotice();
         callAccess();
         HandsetService.foreground = true;
         if (!requestingShare && !ShareService.sharing() && prefs.getBoolean("handset", false))
@@ -751,7 +751,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
             if (cameraMode) startGyro();
             updateWeaponSensors();
             refreshLiveNotice();
-            showBlockedDraft();
+            showDraftNotice();
         } else {
             liveNotice.clear();
             notices.waiting(null, false);
@@ -2125,13 +2125,13 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
                 .setTitle("Interrupted recording")
                 .setMessage("Save the complete frames in Movies/iFruit? The end may be missing. "
                         + "Choose Later to keep the recording private on this device.")
-                .setPositiveButton("Save clip", (d, w) -> recoverClip(false))
+                .setPositiveButton("Save clip", (d, w) -> recoverClip(CameraClip.Recovery.SAVE))
                 .setNeutralButton("Later", null)
                 .setNegativeButton("Discard", (d, w) -> new AlertDialog.Builder(this)
                         .setTitle("Discard interrupted recording?")
                         .setMessage("This permanently removes the unfinished recording. Saved clips stay in Movies.")
                         .setNegativeButton("Keep", null)
-                        .setPositiveButton("Discard", (dialog, which) -> recoverClip(true)).show())
+                        .setPositiveButton("Discard", (dialog, which) -> recoverClip(CameraClip.Recovery.DISCARD)).show())
                 .show();
     }
 
@@ -2177,11 +2177,11 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         main.postDelayed(clipTick, 250);
     }
 
-    private void recoverClip(boolean discard) {
+    private void recoverClip(CameraClip.Recovery action) {
         if (saving || !draftPending) return;
         saving = true;
         updateRecorder();
-        CameraClip.recover(this, discard, this::recordingFinished);
+        CameraClip.recover(this, action, this::recordingFinished);
     }
 
     private void recordingFinished(CameraClip.Outcome outcome, boolean pending) {
@@ -2194,26 +2194,38 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         showRecordingResult(outcome);
     }
 
-    private void showBlockedDraft() {
+    private void showDraftNotice() {
         // A fast retry can fail before the previous dialog has returned focus.
-        if (!blockedDraftNotice || !resumed || !hasWindowFocus() || isFinishing() || isDestroyed()) return;
-        blockedDraftNotice = false;
+        if (draftNotice == null || !resumed || !hasWindowFocus() || isFinishing() || isDestroyed()) return;
+        CameraClip.Outcome notice = draftNotice;
+        draftNotice = null;
         if (!draftPending || saving) return;
+        if (notice == CameraClip.Outcome.CHANGED) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Recording changed")
+                    .setMessage("The original video may have moved or been renamed. "
+                            + "Save the draft as a new video in Movies/iFruit? "
+                            + "Existing files will stay untouched.")
+                    .setNegativeButton("Later", null)
+                    .setPositiveButton("Save new copy", (d, w) -> recoverClip(CameraClip.Recovery.NEW_COPY))
+                    .show();
+            return;
+        }
         new AlertDialog.Builder(this)
                 .setTitle("Couldn’t save clip")
                 .setMessage("Android blocked access to Movies. Your draft is still on this device. "
                         + "Try again now, or choose Later and tap Recover when you’re ready.")
                 .setNegativeButton("Later", null)
-                .setPositiveButton("Try again", (d, w) -> recoverClip(false))
+                .setPositiveButton("Try again", (d, w) -> recoverClip(CameraClip.Recovery.SAVE))
                 .show();
     }
 
     private void showRecordingResult(CameraClip.Outcome outcome) {
         boolean partial = outcome == CameraClip.Outcome.PARTIAL;
-        blockedDraftNotice = outcome == CameraClip.Outcome.BLOCKED_DRAFT && resumed
-                && !isFinishing() && !isDestroyed();
-        if (blockedDraftNotice) {
-            showBlockedDraft();
+        boolean needsAction = outcome == CameraClip.Outcome.BLOCKED_DRAFT || outcome == CameraClip.Outcome.CHANGED;
+        draftNotice = needsAction && resumed && !isFinishing() && !isDestroyed() ? outcome : null;
+        if (draftNotice != null) {
+            showDraftNotice();
         } else if ((partial || outcome == CameraClip.Outcome.NO_SPACE) && resumed && !isFinishing()
                 && !isDestroyed() && hasWindowFocus() && cameraMode && cameraBar.isShown()) {
             String message = partial

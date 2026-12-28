@@ -1,7 +1,7 @@
 import io
 import unittest
 
-from clips import inspect_clip, motion_pairs
+from clips import inspect_clip, match_recovery, motion_pairs
 
 
 class CameraTests(unittest.TestCase):
@@ -37,3 +37,13 @@ class CameraTests(unittest.TestCase):
         for bad in [pictures[:-1], pictures + b"x"]:
             with self.assertRaises(ValueError):
                 motion_pairs(io.BytesIO(bad), 5)
+
+    def test_recovery_requires_each_timestamp_and_picture(self):
+        original = [(0, 'frame A'), (83000, 'frame B'), (150000, 'frame C')]
+        match_recovery(original, original.copy())
+        for changed in [(83001, 'frame B'), (83000, 'frame A')]:
+            with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, 'frame 2'):
+                match_recovery(original, [original[0], changed, original[2]])
+        for other in (original[:-1], original + [original[-1]]):
+            with self.assertRaisesRegex(ValueError, 'frame count'):
+                match_recovery(original, other)

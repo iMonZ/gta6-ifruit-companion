@@ -140,10 +140,54 @@ def publication_test():
     def pending():
         return shell('ls -a /sdcard/Movies/iFruit | grep pending || true').splitlines()
 
+    print('Testing renamed recording after interrupted publication')
+    media = 'content://media/external/video/media'
+    before = saved()
+    record(launch('rename'))
+    wait_for(lambda: 'Holding rename publication' in shell('logcat -d -s ClipTest:I'), 12)
+    shell('am force-stop ' + APP)
+    path, = saved() - before
+    name = Path(path).name
+    assert re.fullmatch(r'iFruit-[0-9]+\.mp4', name)
+    rows = shell(f'content query --uri {media} --projection _id:_display_name')
+    row, = [line for line in rows.splitlines() if '_display_name=' + name in line]
+    item = media + '/' + re.search(r'_id=(\d+)', row)[1]
+    renamed = '/sdcard/Movies/iFruit/renamed.mp4'
+    assert renamed not in saved()
+    shell(f'mv {path} {renamed}')
+    wait_for(lambda: '_display_name=renamed.mp4' in
+             shell(f'content query --uri {item} --projection _display_name'))
+    digest = shell('sha256sum', renamed)
+    stamps = decode(renamed, 'renamed')
+    for action in ('later', 'save new copy'):
+        ui = launch()
+        assert ui['camRecord'].get('text') == 'Recover'
+        tap(ui['camRecord'])
+        choose('save clip')
+        text = dialog()
+        assert 'Recording changed' in text and 'untouched' in text, text[:150]
+        assert saved() == before | {renamed} and not pending()
+        assert shell('sha256sum', renamed) == digest
+        if action == 'later':
+            capture('changed')
+        choose(action)
+        if action == 'later':
+            assert views()['camRecord'].get('text') == 'Recover'
+    wait_for(lambda: 'Record' in views()['camRecord'].get('text'), 15)
+    new, = saved() - before - {renamed}
+    assert decode(new, 'new-copy') == stamps
+    assert not pending() and shell('sha256sum', renamed) == digest
+    ui = launch()
+    assert 'Record' in ui['camRecord'].get('text')
+    assert ui['camReview'].get('enabled') == 'true'
+    tap(ui['camReview'])
+    wait_for(lambda: 'replay' in dialog().lower(), 25)
+    choose('close')
+    print('Renamed video untouched, new copy recovered and replayed after restart')
+
     # Give Android a video row created by the shell. The test redirects a non-truncating
     # open to it. The recorder itself never needs access to third-party media.
     print('Testing Android scoped storage')
-    media = 'content://media/external/video/media'
     shell(f'content insert --uri {media} --bind _display_name:s:foreign.mp4 '
           '--bind mime_type:s:video/mp4 --bind relative_path:s:Movies/Sample/')
     rows = shell(f'content query --uri {media} --projection _id:owner_package_name:_display_name')
