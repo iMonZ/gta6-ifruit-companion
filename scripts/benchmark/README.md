@@ -624,3 +624,27 @@ python3 -m unittest discover -s scripts/benchmark -p 'test_replay_groups.py'
 For a new series, use the startup probes above with the shipping policy for every share. Keep a separate launch log. Verify the settings in the game process and check the Proton game surface with `swapchain.display_profile`. Assign a unique trial ID to every attempt and preserve execution order in the plan. An attempt with missing data needs its own explanation and a fresh ID for a repeat. The plan maps each included trial to a launch, profile and phone. The frame-time CSV uses the same trial IDs and includes the sample index, observation midpoint in ms, FPS and the frame-time readout in ms. Leave unreadable values blank.
 
 `replay_groups.py` computes one median per column across runs on the same profile and phone. It sums counts, preserves missing age percentiles if a run lacks coverage, and weights each run equally regardless of desktop capture speed. The payload rate counts bytes at the relay's complete-picture event, including subsequently rejected pictures, from second 1 inclusive through second 17 exclusive. It excludes network overhead, feedback and incomplete pictures.
+
+## Controlled UDP fallback
+
+Use a disposable phone preview and private game profile for the [build 45 recovery comparison](../../docs/fallback-45.md). The optional second argument applies a test-only patch in the temporary source copy. Do not distribute this preview. It deliberately interrupts every UDP burst that reaches picture 85.
+
+```sh
+bash scripts/benchmark/build-startup.sh /tmp/ifruit-fallback-qa --fallback
+python3 scripts/benchmark/fallback.py docs/fallback-45.json.gz | cmp - docs/fallback-45.csv
+python3 -m unittest discover -s scripts/benchmark -p 'test_fallback.py'
+```
+
+Follow the [startup procedure](#in-game-h264-startup) for sharing one app, selecting Auto, checking real Wi-Fi routes and collecting numeric data. Use a 12-second desktop capture, leader tolerance 5 and minimum contrast 25. In this experiment, both policies defer the first picture on a slow start. The test sender reports a single zero-byte write on picture 36 and persistent zero-byte writes on 85. It performs real socket writes for every other picture.
+
+Use `adb -s "$serial" shell run-as com.gta6.ifruit.preview` with the following arguments before starting a fresh share. These flags affect the instrumented preview only.
+
+| Suffix | Commands in the preview sandbox | Expected response |
+| --- | --- | --- |
+| c1, c2 | `rm -f files/reject-sync` then `touch files/control` | Release and recreate the encoder |
+| v1, v2 | `rm -f files/reject-sync files/control` | Reuse the encoder and request a keyframe |
+| r1 | `rm -f files/control` then `touch files/reject-sync` | Withhold the requested picture and exercise the safe restart |
+
+Place `time`, `symbols`, `relay` and `timeline` in a directory per run, such as `pg-redmagic-v1` or `vod-fold7-c2`. Keep only filtered timing events in `relay`. Export using `python3 scripts/benchmark/fallback.py NEW.json.gz /path/to/trials/* > NEW.csv`. The extractor replaces phone timestamps with unique input numbers. The numeric trace contains no images. Phone events and relay events have independent origins. All trace times use microseconds. Desktop samples share the relay clock.
+
+The extra phone event codes are 12 for the single simulated zero write, 13 for each blocked attempt, 14 for the requested transition, 15 for the outgoing encoder result and 16 for the withheld picture. A type 15 event contains an independent-picture flag and byte length. The analyzer checks for an independent restart, the expected still count and a compatible encoded byte length for the first accepted TCP picture. The game image check uses the replay stamp. A missing still observation leaves the corresponding duration blank.

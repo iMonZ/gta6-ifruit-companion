@@ -25,6 +25,8 @@ REDMAGIC’s frame age exceeded Fold7’s by 23–27 ms in all three groups. The
 
 ## REDMAGIC switched to TCP during one additional share
 
+The [build 45 comparison](fallback-45.md) measures the subsequent recovery change with a controlled interruption.
+
 During the third measured Vodka launch, the relay took 123 ms between assembling UDP pictures 82 and 83. Pictures 83 and 84 then arrived less than a millisecond apart. The game accepted both. Their encoded sizes were 67,165 and 38,036 bytes. The sender began sending picture 85 (29,336 bytes) but did not record completion. There is no corresponding relay assembly. The last acknowledgment read on the phone before the switch was for 82. These events locate the interruption inside the send. They cannot distinguish socket backpressure from another local error. The trace does not contain the exception.
 
 The relay acknowledged one still 39.9 ms after the last accepted UDP picture, followed by the first H.264 picture over TLS about 197.1 ms later. The game view showed the still's stamp on seven consecutive samples. The first match for the next picture came **207.3 ms** after the first match for the still. The two capture half-intervals were 15.5 and 8.0 ms. This recovery left a visible pause.

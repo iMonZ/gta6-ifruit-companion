@@ -24,7 +24,16 @@ final class ShareLink {
     private final ShareTransport transport;
     private boolean decoderRejected;
     private long keepAlive;
-    static final class SwitchTransport extends IOException {}
+    static final class SwitchTransport extends IOException {
+        final boolean toTcp;
+        SwitchTransport(boolean toTcp) { this.toTcp = toTcp; }
+    }
+
+    private SwitchTransport fallback(ShareStats.Fallback why) {
+        wire.stats.fallback(why);
+        disableUdp(true);
+        return new SwitchTransport(true);
+    }
 
     static int mode(android.content.SharedPreferences prefs) {
         // Respect choices stored by earlier previews, including explicit TCP.
@@ -100,13 +109,11 @@ final class ShareLink {
             int status;
             try { status = active.poll(SystemClock.elapsedRealtime(), transport); }
             catch (IOException | RuntimeException failure) {
-                disableUdp(true);
-                throw new SwitchTransport();
+                throw fallback(ShareStats.Fallback.FEEDBACK);
             }
             if (status == ShareDatagram.CONGESTED) {
                 android.util.Log.i("iFruitShare", "Adaptive video: sustained UDP delivery gaps");
-                disableUdp(true);
-                throw new SwitchTransport();
+                throw fallback(ShareStats.Fallback.GAPS);
             }
             if (status == 205) return true;
             if (status == 422) decoderRejected = true;
@@ -114,7 +121,7 @@ final class ShareLink {
         } else if (transport.probe(SystemClock.elapsedRealtime())) {
             // The caller sends a reliable still (draining pending TCP)
             // and creates a fresh encoder before negotiating new keys.
-            throw new SwitchTransport();
+            throw new SwitchTransport(false);
         }
         return wire.takeSync();
     }
@@ -133,8 +140,8 @@ final class ShareLink {
             active.send(frame, capturedMs, now);
             return true;
         } catch (IOException | GeneralSecurityException | RuntimeException failure) {
-            disableUdp(true);
-            throw new SwitchTransport();
+            throw fallback(failure instanceof ShareDatagram.QueueFull
+                    ? ShareStats.Fallback.QUEUE : ShareStats.Fallback.SEND);
         }
     }
 

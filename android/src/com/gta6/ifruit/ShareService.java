@@ -220,9 +220,11 @@ public final class ShareService extends Service {
     private boolean waitingForImage;
     private ShareFrames frames;
     private ShareAvc video;
+    private boolean restartOnTcp;
     private ShareFrames.Motion motion = new ShareFrames.Motion();
 
     private void releaseVideo() {
+        restartOnTcp = false;
         if (video != null) video.close();
         video = null;
     }
@@ -362,24 +364,35 @@ public final class ShareService extends Service {
                         if (motion.deferFirst(SystemClock.elapsedRealtime())) return false;
                     } else {
                         boolean refresh = transport.takeSync();
-                        video.adjust(refresh, transport.behind());
+                        video.adjust(refresh || restartOnTcp, transport.behind());
                     }
                     long encoding = System.nanoTime();
                     byte[] encoded = video.encode(output);
                     measurements.encoded(System.nanoTime() - encoding);
+                    if (restartOnTcp && !ShareTransport.independent(encoded)) {
+                        // Use the same cold restart as an unsupported sync request.
+                        // Keep the recovery upload outside the codec try block.
+                        throw new IllegalStateException("Missing independent AVC restart");
+                    }
+                    restartOnTcp = false;
                     long sending = SystemClock.elapsedRealtime();
                     if (transport.sendAvc(encoded, now)) {
                         video.noteWrite(SystemClock.elapsedRealtime() - sending);
                         return true;
                     }
                 } catch (ShareLink.SwitchTransport transition) {
-                    // A reliable still commits the switchover. Recreate the
-                    // encoder on the next change so either transport starts at an IDR.
-                    releaseVideo();
+                    // A reliable still commits the switch even if motion
+                    // stops. Keep the live codec only for UDP to TCP.
+                    if (transition.toTcp) restartOnTcp = true;
+                    else releaseVideo();
                     return sendJpeg(transport);
                 } catch (IOException error) {
                     if (video != null) throw error; // Transport failure, never replay.
                 } catch (RuntimeException codecError) {
+                    if (restartOnTcp) {
+                        releaseVideo();
+                        return sendJpeg(transport);
+                    }
                     android.util.Log.w("iFruitShare", "Encoder unavailable: " + codecError.getClass().getSimpleName());
                 }
                 android.util.Log.i("iFruitShare", "Falling back to JPEG");

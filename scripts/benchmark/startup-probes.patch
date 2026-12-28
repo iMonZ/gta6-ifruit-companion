@@ -51,7 +51,7 @@
      }
 
 @@ -164,4 +168,5 @@
-         if (sent == acknowledged) lastReply = now;
+         writes.reset();
          ++sent;
 +        stats.mark(1,sent,frame.length);
          long start = System.nanoTime();
@@ -94,7 +94,7 @@
 +                        if (!control && motion.deferFirst(SystemClock.elapsedRealtime())) {measurements.mark(11,1,0);return false;}
                      } else {
                          boolean refresh = transport.takeSync();
-                         video.adjust(refresh, transport.behind());
+                         video.adjust(refresh || restartOnTcp, transport.behind());
                      }
 -                    long encoding = System.nanoTime();
 +                    stamp(7); long encoding = System.nanoTime();

@@ -41,7 +41,24 @@ final class ShareStats {
     private final int[] sent = new int[Path.values().length];
     private Path latest;
     private long first, bytes;
-    private int refreshes;
+    private int refreshes, queueRecoveries, switches;
+    private Fallback lastFallback;
+
+    enum Fallback {
+        QUEUE("Send queue full"), SEND("Send error"), FEEDBACK("Feedback stalled or unavailable"),
+        GAPS("Repeated delivery gaps");
+
+        final String label;
+        Fallback(String label) { this.label = label; }
+    }
+
+    synchronized void queueRecovered() { if (!stopped) queueRecoveries++; }
+
+    synchronized void fallback(Fallback why) {
+        if (stopped) return;
+        switches++;
+        lastFallback = why;
+    }
     private boolean stopped;
     private long end;
     private String battery;
@@ -82,7 +99,7 @@ final class ShareStats {
         }
         return new Snapshot(latest, sent.clone(), bytes, refreshes,
                 latest == null ? 0 : Math.max(0, (stopped ? end : now) - first),
-                encode.copy(), samples, totals, battery);
+                encode.copy(), samples, totals, battery, queueRecoveries, switches, lastFallback);
     }
 
     static final class Snapshot {
@@ -94,9 +111,15 @@ final class ShareStats {
         final long[][] feedback;
         private final Totals[] totals;
         final String battery;
+        final int queueRecoveries, switches;
+        final Fallback lastFallback;
 
         Snapshot(Path latest, int[] sent, long bytes, int refreshes, long duration,
-                long[] encode, long[][] feedback, Totals[] totals, String battery) {
+                long[] encode, long[][] feedback, Totals[] totals, String battery,
+                int queueRecoveries, int switches, Fallback lastFallback) {
+            this.queueRecoveries = queueRecoveries;
+            this.switches = switches;
+            this.lastFallback = lastFallback;
             this.latest = latest;
             this.sent = sent;
             this.bytes = bytes;
@@ -137,6 +160,11 @@ final class ShareStats {
                         "\nSession · %d of %d over 250 ms · %.1f ms max",
                         all.slow, all.count, all.peak / 1e6));
             }
+            if (queueRecoveries > 0)
+                text.append("\n\nUDP packets sent after a brief wait · ").append(queueRecoveries);
+            if (switches > 0)
+                text.append("\n\nUDP to TCP switches · ").append(switches)
+                        .append("\nLast reason · ").append(lastFallback.label);
             text.append("\n\nRefresh replies received · ").append(refreshes);
             return text.append("\n\nFeedback runs from the start of a picture upload until the phone "
                     + "reads its acceptance. This includes waiting to check replies. Display time is unknown."

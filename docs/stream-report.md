@@ -2,6 +2,10 @@
 
 In **Share to game**, choose the required transport before granting screen capture. Select a single app, then return to iFruit after the trial. If the session has ended, use **Share to game → Last stream**. Read [the measurement definitions](../android/README.md#measure-a-sharing-session) before comparing values.
 
+## UDP recovery in build 45
+
+The [controlled interruption study](fallback-45.md) used the actual **Last stream** dialog on the Fold7 and REDMAGIC. Each report identified a recovered packet, a switch to TCP and a full send queue. The test preview intentionally supplied the zero-write results. Other send exceptions take a separate reporting path.
+
 ## Session feedback in build 40
 
 **Last stream → Session** reports the longest measured acceptance wait and how many exceeded 250 ms for each transport. A slow reply may reflect time spent waiting to read it on the handset. See the [eight Wi-Fi trials](feedback.md) for the first keyframe, regular delivery and the limits of these measurements. The [in-game study](startup.md) compares those replies with observations of the Android tile.
