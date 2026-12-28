@@ -124,11 +124,16 @@ final class Handset {
     }
 
     static final class Gyro {
-        private float velocity, trend;
+        private float rising, falling, previousRate, velocity, trend, steady;
         private float pan, fine, follow;
 
         void reset() {
-            velocity = trend = pan = fine = follow = 0;
+            rising = falling = previousRate = velocity = trend = steady = pan = fine = follow = 0;
+        }
+
+        private static float blend(float x) {
+            x = Math.min(1, Math.max(0, x));
+            return x * x * (3 - 2 * x);
         }
 
         float step(float delta, float seconds) {
@@ -138,18 +143,33 @@ final class Handset {
             }
             float quick = (float) -Math.expm1(-seconds / .021f);
             float smooth = (float) -Math.expm1(-seconds / .038f);
-            // Signed velocity cancels alternating tremor. Give a fast turn
-            // some immediate response before the trend catches up.
+            // Estimate the sustained turn separately from hand tremor. Speed
+            // up the estimate when two consecutive samples agree that the
+            // turn has changed by at least .30 rad/s in the same direction.
             float rate = delta / seconds;
-            velocity += quick * (rate - velocity);
-            trend += smooth * (velocity - trend);
-            float speed = Math.max(Math.abs(trend), .72f * Math.abs(rate));
-            float mix = Math.min(1, Math.max(0, (speed - .37f) / .28f));
-            mix *= mix * (3 - 2 * mix);
+            float change = rate - steady, prior = previousRate - steady;
+            float alpha = (float) -Math.expm1(-seconds / .075f);
+            // Repeated increases and decreases are evidence of shake.
+            // A single acceleration has no opposing movement to count.
+            float diff = rate - previousRate;
+            rising = rising * (1 - alpha) + Math.max(0, diff);
+            falling = falling * (1 - alpha) + Math.max(0, -diff);
+            float jitter = Math.min(.20f, Math.min(rising, falling));
+            previousRate = rate;
+            float agreed = change * prior > 0 ? Math.min(Math.abs(change), Math.abs(prior)) : 0;
+            alpha += (1 - alpha) * blend((agreed - jitter - .30f) / .22f);
+            velocity += alpha * (rate - velocity);
+            trend += alpha * (velocity - trend);
+            steady += alpha * (trend - steady);
 
-            // Split only new motion. Changing speed must not release an old
-            // backlog at the fast rate. Two passes smooth small corrections.
-            float turn = delta * mix;
+            // Send the sustained part down the quick path. Never borrow
+            // displacement from a future sample or move against a reversal.
+            float speed = Math.abs(steady);
+            float sustained = speed * blend((speed - .37f) / .28f);
+            float turn = delta * steady > 0
+                    ? Math.copySign(Math.min(Math.abs(delta), sustained * seconds), delta) : 0;
+            // Respond to a large flick even on its first sample.
+            turn += (delta - turn) * blend((Math.abs(rate) - .85f) / .25f);
             pan += turn;
             fine += delta - turn;
             float direct = quick * pan;

@@ -65,7 +65,65 @@ public class HandsetTest {
         check(gyro.step(.1f, .3f) == 0 && gyro.step(0, dt) == 0);
         check(gyro.step(.3f * dt, dt) == new Handset.Gyro().step(.3f * dt, dt));
     }
+    static void checkPanTremor(int hz) {
+        Handset.Gyro gyro = new Handset.Gyro();
+        float dt = 1f / hz;
+        for (double pan : new double[] {.5, -.5, .65, -.65}) {
+            for (int frequency : new int[] {6, 8, 10, 12}) {
+                gyro.reset();
+                double squared = 0, position = 0;
+                for (int i = 0; i < 2 * hz; ++i) {
+                    double rate = pan + .19 * Math.cos(2 * Math.PI * frequency * i / hz);
+                    float move = gyro.step((float) (rate * dt), dt);
+                    double error = move / dt - pan;
+                    if (i >= hz) squared += error * error;
+                    position += move;
+                }
+                check(Math.sqrt(squared / hz) < (Math.abs(pan) == .5 ? .055 : .08));
+                for (int i = 0; i < hz; ++i) position += gyro.step(0, dt);
+                check(Math.abs(position - 2 * pan) < .00001);
+            }
+        }
+        // Short pans and quick reversals still have to track the requested angle.
+        for (float rate : new float[] {.5f, .65f, 1.2f}) {
+            gyro.reset();
+            double target = 0, actual = 0;
+            for (int i = 0; i < hz / 4; ++i) {
+                target += rate * dt;
+                actual += gyro.step(rate * dt, dt);
+            }
+            double delay = (target - actual) / rate;
+            check(delay >= 0 && delay < (rate == .5f ? .052 : .025));
+            for (int i = 0; i < hz / 4; ++i) actual += gyro.step(-rate * dt, dt);
+            for (int i = 0; i < hz; ++i) actual += gyro.step(0, dt);
+            check(Math.abs(actual) < .00001);
+        }
+    }
+    static void checkUnevenPan() {
+        Handset.Gyro gyro = new Handset.Gyro();
+        // Strong 6 Hz shake should not repeatedly switch into a fast turn.
+        for (int hz : new int[] {47, 52, 90, 120}) {
+            gyro.reset();
+            double t = 0, squared = 0, span = 0, remaining = 0;
+            for (int i = 0; i < 4 * hz; ++i) {
+                float dt = (i % 2 == 0 ? 1.08f : .92f) / hz;
+                double end = t + dt;
+                double w = 12 * Math.PI;
+                double move = i < 3 * hz ? .3 * dt + .4 * (Math.sin(w * end) - Math.sin(w * t)) / w : 0;
+                float out = gyro.step((float) move, dt);
+                if (i >= hz && i < 3 * hz) {
+                    double error = out / dt - .3;
+                    squared += error * error * dt;
+                    span += dt;
+                }
+                remaining += move - out;
+                t = end;
+            }
+            check(Math.sqrt(squared / span) < .13 && Math.abs(remaining) < .00001);
+        }
+    }
     public static void main(String[] args) {
+        checkUnevenPan();
         Handset.Drive.Display direct = new Handset.Drive.Display(new Handset.Drive(1550, -90, 20, 3000), false);
         check(direct.distance.equals("1.6 km") && direct.detail.equals("Left")
                 && direct.heading.equals("Direct to pin") && direct.symbol == Handset.Drive.Display.Symbol.BEARING);
@@ -117,6 +175,7 @@ public class HandsetTest {
         for (int hz : new int[] {50, 60, 90, 120, 200}) {
             checkGyroRate(hz);
             checkPanTransitions(hz);
+            checkPanTremor(hz);
         }
         Handset.Gyro g = new Handset.Gyro();
         float sum = 0, shake = 0;

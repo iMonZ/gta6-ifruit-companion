@@ -2,6 +2,8 @@
 
 Build 29 reduces the sudden speed change that build 28 produced around 0.75 rad/s. It also tracks a sustained 0.5 rad/s pan faster, at the cost of passing through more tremor at that speed. The results below cover the camera controls in the Android preview. They do not measure the time between moving a phone and seeing the game respond.
 
+[Build 30](camera-gyro-30.md) follows up on moderate-speed shake and measures the response using the signed filter on both phones.
+
 ## What changed
 
 The previous filter used the latest speed sample to choose how quickly to spend all pending rotation. Speed oscillating around the cutoff could repeatedly release a backlog. [Handset.Gyro](../android/src/com/gta6/ifruit/Handset.java) now estimates the signed velocity over time and splits each new angular change between a quick path and two smoothing stages. If both paths together exceed 106% of recent input speed, the filter can defer their overlap. Either path can finish on its own. The 6% figure refers to constant-speed starts in the tests. It is not a universal bound on arbitrary motion.

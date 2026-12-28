@@ -1,4 +1,6 @@
 """Exercise the signed handset app through the native relay in a fresh Android 36 AVD."""
+import cmath
+import math
 import re
 import time
 import urllib.parse
@@ -74,18 +76,41 @@ def motion(f):
     def spin(speed):
         assert b'OK' in adb('emu', 'sensor', 'set', 'gyroscope-uncalibrated', f'0:{speed}:0')
 
-    def measure(rate, intervals, period):
+    class TimedEvents(list):
+        def __init__(self):
+            super().__init__()
+            self.looks = []
+
+        def append(self, event):
+            if event[0] == '/api/look':
+                self.looks.append((time.monotonic(), float(event[1]['dx'])))
+            super().append(event)
+
+    def measure(rate, intervals, period, pan=0):
         time.sleep(.8)
-        f.events.clear()
+        previous = f.events
+        captured = TimedEvents()
+        f.events = captured
         start = time.monotonic()
         try:
-            for i in range(intervals):
-                spin(rate if i % 2 == 0 else -rate)
-                time.sleep(max(0, start + (i + 1) * period - time.monotonic()))
+            try:
+                for i in range(intervals):
+                    spin(pan + (rate if i % 2 == 0 else -rate))
+                    time.sleep(max(0, start + (i + 1) * period - time.monotonic()))
+            finally:
+                spin(0)
+            time.sleep(.8)
         finally:
-            spin(0)
-        time.sleep(.8)
-        events = [a for path, a in f.events if path == '/api/look']
+            f.events = previous
+        events = [a for path, a in captured if path == '/api/look']
+        if pan:
+            # Estimate the 8 Hz speed component at the receiver, including
+            # batching. Two seconds cancel the 2/T Fourier amplitude factor.
+            band = [dx * cmath.exp(-2j * math.pi * 8 * (t - start))
+                    for t, dx in captured.looks if .5 <= t - start < 2.5]
+            assert len(band) >= 25, len(band)
+            print(f'Pan {pan:+.1f} rad/s, received 8 Hz amplitude {abs(sum(band)) / 1800:.4f} rad/s'
+                  f' across {len(band)} commands', flush=True)
         assert events and all(a.get('route_id') == '49' for a in events), events[:3]
         dx = [float(a['dx']) for a in events]
         return sum(dx), sum(map(abs, dx))
@@ -108,6 +133,10 @@ def motion(f):
             print(f'Pan {actual:.1f} counts, expected {expected:.1f}', flush=True)
         # Total travel, not net drift. Use both polarities to reduce timing bias.
         travel = sum(measure(speed, 24, 1 / 16)[1] for speed in [.18, -.18])
+        for pan in [.5, -.5]:
+            actual, _ = measure(.15, 48, 1 / 16, pan)
+            expected = -pan * 3 * 1800
+            assert abs(actual / expected - 1) < .15, (actual, expected)
         f.camera = f.visible = False
         f.frame_route = None
         f.image = HOME

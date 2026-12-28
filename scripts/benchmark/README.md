@@ -395,19 +395,43 @@ Use `/usr/bin/python3 -m unittest discover -s scripts/benchmark -p 'test_camera_
 
 ## Gyro filter response
 
-[GyroResponse.java](GyroResponse.java) runs known motion through the Android camera filter. It measures the filter in isolation. It needs a JDK with Java 11 support and runs without phones, a game or Android tooling. Run from the repository root.
+[GyroResponse.java](GyroResponse.java) feeds known motion through the Android camera filter in isolation. Run from the repository root with a JDK that supports Java 11. The build 28 and 29 inputs come from their respective Git revisions. Use a build 30 checkout for the final run.
 
 ```sh
 lab=$(mktemp -d)
 source_file=android/src/com/gta6/ifruit/Handset.java
 git show "7386ba1:$source_file" > "$lab/Handset28.java"
-for build in 28 29
+git show "5d9d3f9:$source_file" > "$lab/Handset29.java"
+cp "$source_file" "$lab/Handset30.java"
+for build in 28 29 30
 do
-    src="$source_file"
-    if [ "$build" = 28 ]; then src="$lab/Handset28.java"; fi
-    javac --release 11 -d "$lab/$build" "$src" scripts/benchmark/GyroResponse.java
+    javac --release 11 -d "$lab/$build" "$lab/Handset$build.java" scripts/benchmark/GyroResponse.java scripts/benchmark/GyroTrace.java
     java -cp "$lab/$build" com.gta6.ifruit.GyroResponse > "$lab/$build.csv"
 done
 ```
 
-For an exact reproduction, use the build 29 source revision for the second run. Each output file contains 145 trials. The [measurement notes](../../docs/camera-gyro.md) describe the CSV columns and handset checks.
+Each file contains 145 trials. The [build 29 notes](../../docs/camera-gyro.md) describe the CSV columns. See the [build 30 comparison](../../docs/camera-gyro-30.md) for sensor replay and app measurements.
+
+### Replay an input trace
+
+[GyroTrace.java](GyroTrace.java) reads one continuous trace from standard input. Each line must contain two whitespace-separated numbers, elapsed seconds since the previous sample and relative yaw in radians after tilt weighting. Discard the first absolute orientation. Start a separate trace after a reset or missed interval. Keep sensor data private. Supply at least seven seconds. An incomplete final window is discarded.
+
+With the classes above, run the following to compare the same trace on the host. A synthetic 50 Hz trace with zero background motion is sufficient to check the workflow.
+
+```sh
+awk 'BEGIN { for(i=0;i<1000;i++) print "0.02 0" }' > "$lab/example.txt"
+for build in 29 30
+do
+    java -cp "$lab/$build" com.gta6.ifruit.GyroTrace < "$lab/example.txt" > "$lab/replay-$build.csv"
+done
+```
+
+To test a packaged build on a developer device, compile the benchmark classes into their own DEX with Android SDK d8. Include the app classes only on the compiler classpath. Running the test DEX with the signed APK second on the Android Runtime classpath loads the real filter from the package. Use a new temporary folder, verify the transferred files, set the files read-only and remove just those files when done. Redirect the two-column input to the test over standard input. No app install, camera permissions or forwarding are required.
+
+For an independent check through the Android sensor stack, run the signed handset suite in a disposable Android 16 emulator after syncing the matching relay.
+
+```sh
+IFRUIT_TEST_BUNDLED_APK=1 /usr/bin/python3 android/tests/handset_emulator.py
+```
+
+The first two mixed-pan lines use stabilization. The last two have smoothing disabled. The reported amplitude comes from the 8 Hz component of the received motion commands over two seconds. Arrival time includes batching and host scheduling. Check the command counts and both directions before comparing builds.
