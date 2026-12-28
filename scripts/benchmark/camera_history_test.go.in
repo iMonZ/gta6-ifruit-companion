@@ -1,0 +1,69 @@
+package main
+
+import (
+	"bytes"
+	"testing"
+	"time"
+)
+
+func TestCameraHistory(t *testing.T) {
+	const a = "00000031"
+	const b = "00000032"
+	at := time.Now()
+	one := func(ms int, route string) picture {
+		return picture{timedPart(ms, route), at.Add(time.Duration(ms) * time.Millisecond)}
+	}
+	for _, tc := range []struct {
+		end  int
+		want []int
+	}{{160, nil}, {240, []int{120}}, {480, []int{160, 320}}, {720, nil}} {
+		h := new(cameraHistory)
+		p := one(0, a)
+		h.see(p, a)
+		if !bytes.Equal(h.choose(p), p.part) {
+			t.Fatal("first frame changed")
+		}
+		for i := 40; i <= tc.end; i += 40 {
+			h.see(one(i, a), a)
+		}
+		var expected []byte
+		for _, v := range tc.want {
+			expected = append(expected, one(v, a).part...)
+		}
+		newest := one(tc.end, a)
+		expected = append(expected, newest.part...)
+		if !bytes.Equal(h.choose(newest), expected) {
+			t.Fatalf("wrong recovery at %d", tc.end)
+		}
+		next := one(tc.end+40, a)
+		h.see(next, a)
+		if !bytes.Equal(h.choose(next), next.part) {
+			t.Fatal("history repeated")
+		}
+	}
+	for _, route := range []string{"", b} {
+		h := new(cameraHistory)
+		h.see(one(0, a), a)
+		h.choose(one(0, a))
+		h.see(one(100, a), a)
+		h.see(one(120, route), route)
+		h.see(one(160, a), a)
+		p := one(300, a)
+		h.see(p, a)
+		if !bytes.Equal(h.choose(p), p.part) {
+			t.Fatal("history survived a route change")
+		}
+	}
+	h := new(cameraHistory)
+	h.see(one(0, a), a)
+	h.choose(one(0, a))
+	for _, i := range []int{160, 320} {
+		p := one(i, a)
+		p.part = append(p.part, make([]byte, 42<<10)...)
+		h.see(p, a)
+	}
+	p := one(480, a)
+	if out := h.choose(p); len(out) > len(p.part)+(80<<10) || !bytes.HasSuffix(out, p.part) || bytes.Count(out, []byte("--frame")) != 2 {
+		t.Fatal("exceeded budget or lost newest picture")
+	}
+}

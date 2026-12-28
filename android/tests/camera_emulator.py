@@ -445,10 +445,25 @@ def exercise(f, port, code, local, apk, *, storage=False, interruption=False, de
     wait_for(lambda: 'camRecord' in views(), timeout=14)
     done = threading.Event()
     skip = threading.Event()
+    delay = threading.Event()
+    caught_up = threading.Event()
 
     def animate():
         i = 0
+        recovering = 0
         while not done.wait(.08):
+            if delay.is_set():
+                # The fixture keeps sending the last JPEG while the source
+                # stalls. Then real pictures spanning the delay catch up.
+                delay.clear()
+                if done.wait(1.28):
+                    break
+                recovering = 8
+            if recovering:
+                i += 2  # 240 ms of source time per 80 ms of delivery
+                recovering -= 1
+                if not recovering:
+                    caught_up.set()
             if skip.is_set():
                 # Withhold four 80 ms updates, then resume on the original timeline.
                 skip.clear()
@@ -480,6 +495,9 @@ def exercise(f, port, code, local, apk, *, storage=False, interruption=False, de
         before = saved()
         tap(buttons['camRecord'])
         time.sleep(.7)
+        delay.set()
+        assert caught_up.wait(5), 'camera burst did not finish'
+        time.sleep(.4)
         skip.set()
         time.sleep(1.3)
         capture('recording')
@@ -503,7 +521,9 @@ def exercise(f, port, code, local, apk, *, storage=False, interruption=False, de
         assert f'{len(stamps)} frames over' in text and 'Recording details' in text
         gaps = [round((b - a) * 1_000_000) for a, b in zip(stamps, stamps[1:])]
         longest = max(gaps) / 1_000_000
-        assert longest >= .39
+        # Preserve the intentional 400 ms source gap, but do not turn a
+        # 1.28 s late burst into a one-second pause in the saved recording.
+        assert .39 <= longest < 1, gaps
         assert f'Intervals over 250 ms · {sum(g > 250_000 for g in gaps)}' in text
         excess = int(re.search(r'Extra time beyond 250 ms · (\d+) ms', text)[1])
         assert abs(excess - sum(max(0, g - 250_000) for g in gaps) / 1000) <= 1

@@ -109,6 +109,8 @@ The JVM tests cover the reserve threshold, too-short and invalid output, stale s
 
 ## Recording cadence in the 1.0.0 preview
 
+[Build 28](camera-clock.md) keeps the publication timeline through delivery delays up to 3.5 seconds. Identical arrival traces from the two phones showed less time held beyond 250 ms, with the same number of long gaps. The relay experiment increased viewfinder age and remains excluded from the package.
+
 The live picture and recorder now have separate queues. The preview can still replace frames while Android is busy drawing. Once **Record** starts on a verified picture, the recorder copies incoming compressed JPEGs before preview coalescing. Its worker decodes and crops them off the UI thread. The queue holds up to 12 pictures plus the one being processed. It drops the oldest waiting picture if full. The camera session ends on a missing or different screen ID, an unexpected image size, a compressed picture over 384 KiB, or loss of the stream. An interruption does not start a new recording.
 
 Both desktop plugins can include a second JPEG APP15 segment after the screen identifier. `IFTS1:` and twelve uppercase hexadecimal digits encode monotonic publication time in microseconds. This measures pacing at the desktop plugin. It cannot measure GPU capture time, the age of a displayed frame or touch latency. The recorder maps the intervals onto its own timeline, rate limits near 30 Hz and falls back to arrival time for older tagged hosts. It does not generate replacement frames. A capture stall can still appear as a pause in the movie.

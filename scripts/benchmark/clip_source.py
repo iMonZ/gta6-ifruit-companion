@@ -59,13 +59,14 @@ class Fixture(BaseHTTPRequestHandler):
             self.end_headers()
             self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             start = time.monotonic()
+            origin = int(start * 1_000_000) if self.server.host_clock else 0
             index = 0
             try:
                 while True:
                     batch = 6 if self.server.burst.exists() else 1
                     deadline = start + (index + batch - 1) / self.server.fps
                     time.sleep(max(0, deadline - time.monotonic()))
-                    self.wfile.write(b"".join(part(self.server.images[i % 300], i * 1_000_000 // self.server.fps)
+                    self.wfile.write(b"".join(part(self.server.images[i % 300], origin + i * 1_000_000 // self.server.fps)
                                               for i in range(index, index + batch)))
                     index += batch
             except (BrokenPipeError, ConnectionResetError):
@@ -90,6 +91,8 @@ if __name__ == "__main__":
     parser.add_argument("config", type=Path)
     parser.add_argument("--burst", type=Path, default=Path("burst"))
     parser.add_argument("--port", type=int, default=28768)
+    parser.add_argument("--host-clock", action="store_true",
+                        help="stamp replay deadlines in desktop monotonic microseconds")
     parser.add_argument("--fps", type=int, default=25, help="publication rate from 1 to 60")
     args = parser.parse_args()
     if not 1 <= args.fps <= 60:
@@ -97,6 +100,7 @@ if __name__ == "__main__":
     creds = json.loads(args.config.read_text())
     with ThreadingHTTPServer(("127.0.0.1", args.port), Fixture) as game:
         game.fps = args.fps
+        game.host_clock = args.host_clock
         game.auth = "Bearer " + creds["token"] + ":" + creds["pin"]
         game.images = list(pictures(args.clip))
         game.burst = args.burst

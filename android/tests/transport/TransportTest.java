@@ -453,7 +453,7 @@ public final class TransportTest {
         }
     }
 
-    private static MjpegStream.Jpeg cameraFrame(long time) {
+    static MjpegStream.Jpeg cameraFrame(long time) {
         MjpegStream.Jpeg f = new MjpegStream.Jpeg();
         byte ff = (byte) 0xff;
         java.io.ByteArrayOutputStream jpg = new java.io.ByteArrayOutputStream();
@@ -467,6 +467,40 @@ public final class TransportTest {
         f.bytes = jpg.toByteArray();
         f.length = f.bytes.length;
         return f;
+    }
+
+    private static void delayedCameraPictures() throws Exception {
+        // Six real pictures survive a long read. One crosses the old one-second
+        // threshold and the following ones quickly catch up to the live view.
+        ClipQueue q = new ClipQueue(49);
+        long[] published = {40_000, 160_000, 380_000, 600_000, 820_000, 1_040_000, 1_260_000};
+        for (long us : published) {
+            q.offer(cameraFrame(17_000_000 + us), us == 40_000 ? us : 1_280_000);
+            if (us == 160_000) q.offer(cameraFrame(17_000_000 + us), 1_280_000);
+        }
+        q.close();
+        ClipQueue.Sample sample = new ClipQueue.Sample();
+        for (long expected : published) {
+            sample = q.take(sample);
+            assert sample != null && sample.ptsUs == expected : "delayed span jumped at " + expected;
+        }
+        assert q.take(sample) == null && q.timed == published.length + 1;
+
+        // A long source pause is real elapsed time. A discontinuity in the
+        // sender clock must not push the recording several seconds ahead.
+        q = new ClipQueue(49);
+        q.offer(cameraFrame(40_000), 40_000);
+        q.offer(cameraFrame(1_740_000), 1_780_000);
+        q.offer(cameraFrame(8_000_000), 1_820_000);
+        q.offer(cameraFrame(8_040_000), 1_860_000);
+        q.offer(cameraFrame(8_080_000), 5_500_000);
+        q.close();
+        sample = new ClipQueue.Sample();
+        for (long expected : new long[]{40_000, 1_740_000, 1_820_000, 1_860_000, 5_500_000}) {
+            sample = q.take(sample);
+            assert sample != null && sample.ptsUs == expected;
+        }
+        assert q.timed == 3;
     }
 
     private static void clipBurst() throws Exception {
@@ -1236,6 +1270,7 @@ public final class TransportTest {
         latestDuringSlowDecode();
         jpegDimensions();
         jpegRoutes();
+        delayedCameraPictures();
         clipBurst();
         assert body(CHUNKED + "2;ext=1\r\n{}\r\n0\r\nTrailer: ok\r\n\r\n").equals("{}");
         reject(() -> body("HTTP/1.1 200 OK\r\nContent-Length: 100000\r\n\r\n" + "a".repeat(100000)));

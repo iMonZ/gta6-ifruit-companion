@@ -1,0 +1,92 @@
+// Test relay only. Bound history separately for every timed stream. This
+// deliberately trades extra work on recovery for fewer gaps in the movie.
+package main
+
+import (
+	"bytes"
+	"log"
+	"os"
+	"sync"
+	"time"
+)
+
+type cameraHistory struct {
+	mu        sync.Mutex
+	recent    [16]picture
+	n         int
+	route     string
+	last      time.Time
+	lastRoute string
+}
+
+// Observe before pacing so a congested viewer still has candidates.
+// No decoding, network calls, or timers on the source goroutine.
+func (h *cameraHistory) see(p picture, route string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if route != h.route || route == "" {
+		h.recent = [16]picture{}
+		h.n = 0
+		h.route = route
+		h.lastRoute = ""
+	}
+	if route == "" {
+		return
+	}
+	if h.n > 0 && p.at.Sub(h.recent[h.n-1].at) < 36*time.Millisecond {
+		return
+	}
+	if h.n == len(h.recent) {
+		copy(h.recent[:], h.recent[1:])
+		h.n--
+	}
+	h.recent[h.n] = p
+	h.n++
+}
+
+func (h *cameraHistory) choose(p picture) []byte {
+	route := cameraRoute(p.part)
+	h.mu.Lock()
+	prior, previous, recent, n, active := h.last, h.lastRoute, h.recent, h.n, h.route
+	h.last, h.lastRoute = p.at, route
+	h.mu.Unlock()
+	gap := p.at.Sub(prior)
+	if route == "" || route != previous || route != active || gap < 200*time.Millisecond || gap > 650*time.Millisecond {
+		return p.part
+	}
+	count := 1
+	if gap > 370*time.Millisecond {
+		count = 2
+	}
+	chunks := make([][]byte, 0, count+1)
+	left := prior
+	budget := 80 << 10
+	for j := 1; j <= count; j++ {
+		target := prior.Add(gap * time.Duration(j) / time.Duration(count+1))
+		best := 65 * time.Millisecond
+		pick := -1
+		for i, v := range recent[:n] {
+			if v.at.Sub(left) < 75*time.Millisecond || p.at.Sub(v.at) < 75*time.Millisecond || len(v.part) > budget {
+				continue
+			}
+			if d := v.at.Sub(target).Abs(); d < best {
+				pick = i
+				best = d
+			}
+		}
+		if pick < 0 {
+			continue
+		}
+		v := recent[pick]
+		left = v.at
+		chunks = append(chunks, v.part)
+		budget -= len(v.part)
+	}
+	if len(chunks) == 0 {
+		return p.part
+	}
+	if os.Getenv("IFRUIT_CAMERA_TRACE") == "1" {
+		log.Printf("history parts=%d bytes=%d gap_ms=%d", len(chunks), (80<<10)-budget, gap.Milliseconds())
+	}
+	return bytes.Join(append(chunks, p.part), nil)
+}

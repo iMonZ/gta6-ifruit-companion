@@ -6,6 +6,11 @@ final class ClipQueue {
     private static final int MAX_BYTES = 384 * 1024;
     private static final long PERIOD_US = 33_333;
 
+    // A single blocked read can approach the socket timeout. A late picture
+    // is useful in a movie even when a newer one is ready for the live view.
+    private static final long MAX_LATE_US = 3_500_000;
+    private static final long MAX_EARLY_US = 1_000_000;
+
     static final class Sample {
         byte[] bytes = new byte[0];
         int length;
@@ -64,8 +69,11 @@ final class ClipQueue {
                 startUs = elapsedUs;
             }
             long mapped = startUs + (source - baseUs);
-            // Source clocks need no synchronization. Limit drift and damaged timelines.
-            if (Math.abs(mapped - elapsedUs) <= 1_000_000) {
+            // Resetting the clock at a delayed packet stretches the previous
+            // frame and shifts the following burst into the future. Extend
+            // tolerance only for late pictures. Sampling below rejects duplicates.
+            long lag = elapsedUs - mapped;
+            if (lag >= -MAX_EARLY_US && lag <= MAX_LATE_US) {
                 pts = mapped;
                 timed++;
             } else {

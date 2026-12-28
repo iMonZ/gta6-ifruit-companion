@@ -308,3 +308,26 @@ python3 scripts/benchmark/drive_trace.py docs/drive-26-pg.csv.gz --intervals
 Supply one session per CSV, optionally gzip compressed. Poll the authenticated status endpoint roughly every 100 ms. Use the midpoint of the request on the desktop monotonic clock relative to the start of the session as `t_ms` and the elapsed time as `rtt_ms`. Record `vehicle` as 1 or 0. Copy `remaining_ms`, `vehicle_mps` and `ground_mps` from the drive object and leave missing fields blank. Retain rows with no vehicle. Exclude credentials, device addresses and other status fields such as messages. The example files retain the phone visibility flag and anonymized in-game route measurements for spot checks. Their time origins precede the included windows.
 
 For the current host’s 3,000 ms lifetime, estimate sample time as `t_ms + remaining_ms - 3000`. This has millisecond rounding and network uncertainty. The tool selects the shortest round trip among polls within 30 ms of the same sample. Expired or missing vehicle data and polls over 30 ms break a sequence. Intervals must span 250–1,200 ms with valid native speeds at both ends and a valid displacement estimate at the end. The report keeps intervals with mean endpoint speed at least 3 m/s and uses nearest rank for p95. This comparison cannot establish absolute accuracy or screen latency.
+
+## Camera Pro recording clock and viewfinder freshness
+
+Use the [build 28 experiment](../../docs/camera-clock.md) to separate missing source pictures from pauses introduced by the recorder. For a deterministic comparison, the published input traces contain relative microseconds only. Each row is one received JPEG. To compare two implementations for the same Fold7 window, run from the repository root with the Android SDK and Java 17 available.
+
+```bash
+lab=$(mktemp -d)
+git show 5a7a67a:android/src/com/gta6/ifruit/ClipQueue.java >"$lab/ClipQueue.java"
+gzip -dc docs/camera-clock-input.csv.gz | awk -F, '$1=="base3" && $2=="Fold7" {print $3, $4}' >"$lab/input"
+bash scripts/benchmark/replay_clip_clock.sh "$lab/ClipQueue.java" <"$lab/input" >"$lab/before"
+bash scripts/benchmark/replay_clip_clock.sh <"$lab/input" >"$lab/after"
+for trace in "$lab/before" "$lab/after"; do
+  awk 'NR>1 {gap=$1-last; if(gap>max) max=gap; if(gap>250000) extra+=gap-250000} {last=$1} END {print NR, max, extra+0}' "$trace"
+done
+```
+
+The three numbers are frames, longest interval and total microseconds beyond 250 ms. The test supplies a valid camera header on one route, drains every admitted sample immediately and includes the initial still at zero. Use it only for traces without recording queue overflow. It models admission and timing, not media codec scheduling or frame loss before the reader.
+
+For new tests, run the [replay fixture](clip_source.py) with `--host-clock --fps 44` and a separate private pairing config. The marker then carries the scheduled desktop monotonic time in microseconds. The original zero-based mode remains available. Use the packaged relay as the control. For a disposable comparison binary, run `python3 scripts/benchmark/build_camera_history.py "$lab/relay"`. This applies a temporary Go overlay and runs its race tests before building. Keep pacing enabled and set `IFRUIT_CAMERA_TRACE=1` to count additional pictures. History applies only to timed camera streams. The release relay contains no history code.
+
+Use a separate preview application. In `ClipQueue.offer` log the source timestamp and elapsed microseconds just before the sampling threshold. Subtract the first source timestamp from each source value when exporting the clip. In `MjpegStream`, immediately after `listener.onFrame`, record the source timestamp and Android elapsed realtime in microseconds. Buffer these records locally. Reject missing prefixes, reconnects, incomplete logs and nonmonotonic handoffs. Verify the number of clip observations against the recorder’s received count.
+
+Call [camera_age.measure](camera_age.py) with ordered pairs of (scheduled time, handset handoff), eight clock triples (desktop start, desktop end, handset uptime), and the desktop start and stop marks. Use integer microseconds throughout. Take four ADB uptime reads before and four after the window. The routine samples the most recent handoff every 10 ms, so stalls continue contributing age. Do not pass relative timestamps or compare this metric directly with optical display latency.

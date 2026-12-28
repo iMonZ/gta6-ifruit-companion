@@ -20,7 +20,7 @@ The [build 25 TCP comparison](camera-tcp.md) added 12 live clips on PengVIn and 
 
 The [build 22 dashboard checks](driving.md#foldable-layout-checks--december-28-2026) used a signed APK in emulation and separate previews on the two phones with simulated telemetry. A test with a previous companion build does not qualify the 1.0.0 release. The studies linked above distinguish preview APKs from signed packages. Physical folding, recording cadence, long sessions, additional hosts and cross-runner parity remain release checks. See the [milestone criteria](roadmap.md).
 
-The [build 27 save tests](camera-pro.md#blocked-saves-and-finalization--build-27) used the signed APK in Android 16 emulators. An in-place upgrade from build 26 retained pairing, playback, recording details and the original MP4. No physical device upgrade was performed.
+The [build 27 save tests](camera-pro.md#blocked-saves-and-finalization--build-27) used the signed APK in Android 16 emulators. An in-place upgrade from build 26 retained pairing, playback, recording details and the original MP4. The [build 28 recording tests](camera-clock.md) also verified a signed 27 to 28 upgrade in emulation and measured both handset previews against replayed footage. No physical device upgrade was performed.
 
 ## Installation evidence · December 28, 2026
 
