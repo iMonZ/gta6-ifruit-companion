@@ -210,7 +210,14 @@ func (s *relay) admin(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]any{"ok": true})
 	case r.Method == "GET" && r.URL.Path == "/":
-		page(w, bytes.ReplaceAll(desktop, []byte("PUBLIC_ADDRESS"), []byte(s.effHost())))
+		setup := bytes.ReplaceAll(desktop, []byte("PUBLIC_ADDRESS"), []byte(s.effHost()))
+		address := "Unavailable. Check IFRUIT_ANDROID_PORT and restart the relay."
+		if s.android != nil {
+			address = s.android.public
+		} else {
+			setup = bytes.ReplaceAll(setup, []byte(`id="secure"`), []byte(`id="secure" disabled`))
+		}
+		page(w, bytes.ReplaceAll(setup, []byte("ANDROID_ADDRESS"), []byte(address)))
 	case r.Method == "POST" && r.URL.Path == "/secure-qr" && s.android != nil:
 		link, err := s.android.issue("0")
 		if err != nil {

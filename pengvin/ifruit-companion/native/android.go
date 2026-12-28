@@ -283,11 +283,24 @@ func (a *androidRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(resp.StatusCode)
 }
 
-func (s *relay) startAndroid(ctx context.Context, ip, dir string, port int) (net.Listener, error) {
-	if port > 64535 {
-		return nil, errors.New("Android port outside range")
+// Keep the web and desktop listeners independent of the Android HTTPS and
+// video port. An invalid override must not silently open a different port.
+func androidPort(base int, override string) (int, error) {
+	if override == "" {
+		if base < 1 || base > 64535 {
+			return 0, errors.New("Android port outside range")
+		}
+		return base + 1000, nil
 	}
-	listener, err := net.Listen("tcp4", endpoint(ip, port+1000))
+	port, err := strconv.ParseUint(override, 10, 16)
+	if err != nil || port < 1024 || int(port) == base {
+		return 0, errors.New("IFRUIT_ANDROID_PORT must be 1024–65535 and different from the web port")
+	}
+	return int(port), nil
+}
+
+func (s *relay) startAndroid(ctx context.Context, ip, dir string, mobile int) (net.Listener, error) {
+	listener, err := net.Listen("tcp4", endpoint(ip, mobile))
 	if err != nil {
 		return nil, err
 	}

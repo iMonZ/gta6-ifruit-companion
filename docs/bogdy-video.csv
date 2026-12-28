@@ -1,0 +1,5 @@
+pass,phone,window_s,samples,plausible,distinct,backwards,clock_min_rtt_ms,capture_p50_ms,age_p50_ms,age_p95_ms,age_max_ms,session_s,mbps,jpeg,udp_avc,refresh,encoder_median_ms,encoder_p95_ms,feedback_median_ms,feedback_p95_ms
+1,REDMAGIC,32,885,836,669,0,35.6,33.5,105.7,135.2,153.8,69.0,1.71,5,1713,2,17.4,20.9,34.9,65.7
+1,Fold7,55,1597,1570,1273,0,25.2,31.9,73.1,96.9,119.1,61.4,1.74,5,1529,2,8.3,12.1,31.6,38.0
+2,Fold7,45,1341,1284,1024,0,27.6,31.4,81.0,106.4,265.4,48.8,1.63,5,1215,6,10.7,12.0,30.9,35.2
+2,REDMAGIC,45,1304,1223,940,0,33.5,32.6,105.3,135.0,154.7,48.7,1.72,5,1206,2,17.4,21.0,33.0,65.8

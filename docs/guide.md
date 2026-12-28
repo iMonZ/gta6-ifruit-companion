@@ -113,13 +113,16 @@ The browser stores credentials locally and may include them in image and WebSock
 | Endpoint | Use |
 | --- | --- |
 | `127.0.0.1:18767` | Desktop setup on the PC only |
-| PC private IPv4 address, TCP `8768` | Phone connection. Restrict firewall access to trusted devices. |
+| PC private IPv4 address, TCP `8768` | Web pairing and APK download. Restrict firewall access to trusted devices. |
+| PC private IPv4 address, TCP and UDP `9768` | Android pairing and streaming. TCP carries the secure connection and fallback video. UDP is optional. |
 | `$XDG_RUNTIME_DIR/ifruit-companion/pengvin.sock` | Private PengVIn socket |
 | `127.0.0.1:8769` | Vodka's local game API. Override with `LARP_PHONE_PORT`. |
 
 The desktop page puts a random 128-bit code in the mobile URL fragment. The phone exchanges it for the token and PIN when you confirm pairing. Set `IFRUIT_NO_BROWSER=1` to suppress automatic browser launch.
 
 The relay looks for an existing compatible service or the default LAN route. Changing the network adapter in desktop setup restarts the helper and invalidates pending codes. Set `IFRUIT_ADDRESS` before launch to pin a private IPv4 address. The helper rejects wildcard and public addresses.
+
+If Android pairing times out while web setup works, compare the **Android app** address in desktop setup with the address on your phone. The native relay defaults to the web port plus 1000. To use another reachable port, set `IFRUIT_ANDROID_PORT` before starting the game or standalone relay. Choose a free port between 1024 and 65535, different from the web port. Restart and scan a fresh secure QR. This setting does not change your firewall. Keep access limited to the trusted LAN.
 
 If a compatible relay already owns port 8768, the game leaves it running. QR setup uses another available port and Android saves the normal relay port. If the firewall blocks the temporary port, pair manually or stop the old service before launching. The game leaves unrelated services alone.
 

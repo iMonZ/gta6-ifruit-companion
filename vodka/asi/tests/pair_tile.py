@@ -11,7 +11,8 @@ import urllib.parse
 
 
 def main():
-    port = int(os.environ.get("IFRUIT_TEST_PHONE_PORT", "8768")) + 1000
+    default = int(os.environ.get("IFRUIT_TEST_PHONE_PORT", "8768")) + 1000
+    port = int(os.environ.get("IFRUIT_ANDROID_PORT") or default)
     host = "127.0.0.1"
     decoded = subprocess.check_output(["zbarimg", "--quiet", "--raw", "-"], timeout=10)
     link = urllib.parse.urlsplit(decoded.decode().strip())

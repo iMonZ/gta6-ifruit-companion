@@ -126,3 +126,21 @@ func TestAndroidPairAndRoute(t *testing.T) {
 		t.Fatal("cleartext frame accepted")
 	}
 }
+
+func TestAndroidPortSelection(t *testing.T) {
+	for _, tc := range []struct {
+		base     int
+		override string
+		want     int
+	}{
+		{8768, "", 9768}, {64535, "", 65535}, {64536, "", 0},
+		{8768, "53317", 53317}, {65535, "1024", 1024}, {8768, "65535", 65535},
+		{8768, "1023", 0}, {8768, "8768", 0}, {8768, "65536", 0}, {8768, "0", 0},
+		{8768, "-1", 0}, {8768, "12x34", 0}, {8768, " 9768", 0},
+	} {
+		got, err := androidPort(tc.base, tc.override)
+		if got != tc.want || (err != nil) != (tc.want == 0) {
+			t.Errorf("androidPort(%d, %q) = %d, %v, want %d", tc.base, tc.override, got, err, tc.want)
+		}
+	}
+}

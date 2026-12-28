@@ -8,7 +8,7 @@
 | --- | --- | --- | --- | --- |
 | PengVIn, Linux | Prior physical handset tests | [Router Wi-Fi trials](flight-video.md) on Fold7 and REDMAGIC | [Moving dashboard](driving.md#live-driving-checks--build-26) on both phones in preview 26. 46 live Camera Pro clips in builds 20, 21, 22 and 25. | 1.0.0 archive verified. Use the [PengVIn guide](guide.md#pengvin). |
 | Stock Vodka 0.9.0-rc.2, VISE 0.9.8 | Prior physical handset tests | Same Wi-Fi study | [Moving dashboard](driving.md#live-driving-checks--build-26) on both phones in preview 26. 50 live Camera Pro clips in builds 20, 21, 22 and 25. | 1.0.0 checked installer exercised on a copy. |
-| Bogdy VIctory AMD fac3da1a, VISE 0.9.8 | 1.0.0 phone, touch, on-foot camera, saved photo, Gallery, reconnect and Back | In-game setup QR displayed and decoded. No handset stream tested. | Untested | Checked installer and standalone relay passed in a copied profile. Experimental. |
+| Bogdy VIctory AMD fac3da1a, VISE 0.9.8 | 1.0.0 phone, touch, on-foot camera, saved photo, Gallery, reconnect and Back | [Both preview apps paired in game and streamed over Wi-Fi](bogdy-wifi.md). | Live guidance on both phones. Four recordings with long frame gaps. | Checked installer, standalone and embedded relay in a copied profile. Experimental. |
 | VIvidia, VISE 0.9.8 | Failed during loading | Untested | Untested | **Unsupported.** Installer rejects `victory.exe`. |
 | Legacy Vodka source kit | Separate forward-view integration | No VISE GameUI Android tile | No new qualification | [Source kit instructions](../vodka/README.md) |
 
@@ -32,7 +32,7 @@ The [installer tests](../vodka/asi/tests/installer.py) cover interrupted swaps, 
 
 ## Additional runner results
 
-The private sessions used retail Series X 1.0.2.1, Proton Experimental, a Radeon RX 7900 XTX and copied saves. The installed runners, VISE files and saves were left in place. We used the package's Linux relay on loopback because another service owned the default port. This run did not exercise the embedded relay, a remote handset or Wi-Fi throughput.
+The initial private sessions used retail Series X 1.0.2.1, Proton Experimental, a Radeon RX 7900 XTX and copied saves. The installed runners, VISE files and saves were left in place. The initial tests used the package’s Linux relay on loopback because another service owned the default port. The later [physical handset runs](bogdy-wifi.md) used Bogdy’s embedded relay on a private Wi-Fi address.
 
 ### Bogdy
 
@@ -42,7 +42,7 @@ The first camera tap from the parked truck timed out. On foot, a short tap selec
 
 The completed run checked browser QR redemption and replay rejection, authenticated WebSocket changes, signed APK bytes, wake, live frames, Camera by touch, controls, a thumbnail, multi-level stow, reconnect and queued buttons. It counted 181 JPEGs before reconnect. Two on-foot camera runs created two new pairs of photo records in the copied save. The Gallery had too few photos to scroll, so we used `IFRUIT_TEST_SMALL_GALLERY=1`. The normal scroll assertion remains enabled by default.
 
-We opened the Android tile by touch, verified active status, decoded its in-game pairing QR and closed it with Back. Separately, the [QR test](../vodka/asi/tests/pair_tile.py) verified pinned TLS, one-time redemption, replay rejection and authenticated status against the packaged Linux relay with a simulated game endpoint. Real game-to-handset redemption on this runner remains open.
+We opened the Android tile by touch, verified active status, decoded its in-game pairing QR and closed it with Back. Separately, the [QR test](../vodka/asi/tests/pair_tile.py) verified pinned TLS, one-time redemption, replay rejection and authenticated status against the packaged Linux relay with a simulated game endpoint. The [build 27 follow-up](bogdy-wifi.md) verified game-to-handset redemption, replay rejection, direct D3D12 presentation and both directions of video on the Fold7 and REDMAGIC. It used a warm shader cache, a custom Android port and a separate preview on each handset. Cold startup, early input reliability and recording cadence remain open.
 
 ### VIvidia
 

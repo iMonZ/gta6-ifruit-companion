@@ -468,7 +468,16 @@ func runRelayWithTLS(ctx context.Context, path, socket string, vodka int, addres
 		triggerRestart()
 		return nil
 	}
-	fingerprint := sha256.Sum256([]byte(fmt.Sprintf("%s/%s/%s", s.origin(), s.creds.Token, s.creds.PIN)))
+	// Keep existing pairing markers valid for the default endpoint. A change
+	// to just the Android port still requires a fresh QR on the handset.
+	identity := fmt.Sprintf("%s/%s/%s", s.origin(), s.creds.Token, s.creds.PIN)
+	mobilePort, mobileErr := androidPort(s.port, os.Getenv("IFRUIT_ANDROID_PORT"))
+	if mobileErr != nil {
+		identity += "/android-unavailable"
+	} else if mobilePort != s.port+1000 {
+		identity += "/android-" + strconv.Itoa(mobilePort)
+	}
+	fingerprint := sha256.Sum256([]byte(identity))
 	last, _ := os.ReadFile(marker)
 	var once sync.Once
 	s.paired = func() {
@@ -483,8 +492,12 @@ func runRelayWithTLS(ctx context.Context, path, socket string, vodka int, addres
 	log.Printf("Desktop setup http://%s • phone %s", s.local, s.origin())
 	androidCtx, stopAndroid := context.WithCancel(ctx)
 	defer stopAndroid()
-	if mobile, err := s.startAndroid(androidCtx, ip, certDir, s.port); err != nil {
-		log.Printf("Android HTTPS unavailable: %v", err)
+	var mobile net.Listener
+	if mobileErr == nil {
+		mobile, mobileErr = s.startAndroid(androidCtx, ip, certDir, mobilePort)
+	}
+	if mobileErr != nil {
+		log.Printf("Android HTTPS unavailable: %v", mobileErr)
 	} else {
 		defer mobile.Close()
 		log.Printf("Android HTTPS listening on %s", mobile.Addr())
