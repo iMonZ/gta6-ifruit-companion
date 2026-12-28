@@ -2295,11 +2295,11 @@ def test_app(f, port, code, local, apk):
         shell("setprop log.tag.iFruitAudio ''")
 
 
-def main(exercise=test_app, *, profile='pixel_6'):
+def main(exercise=test_app, *, profile='pixel_6', handler=Fixture):
     # Never install or send input to an existing emulator or physical phone.
     if SERIAL in subprocess.check_output([ADB, 'devices']).decode():
         raise SystemExit('Test port in use. Set IFRUIT_EMULATOR_PORT to another free even port.')
-    with tempfile.TemporaryDirectory() as avds, ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as f:
+    with tempfile.TemporaryDirectory() as avds, ThreadingHTTPServer(('127.0.0.1', 0), handler) as f:
         f.events, f.polls, f.image = [], [], HOME
         f.delay = f.delay_press = 0
         f.reject_press = False

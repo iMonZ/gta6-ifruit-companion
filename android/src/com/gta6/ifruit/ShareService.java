@@ -29,6 +29,7 @@ public final class ShareService extends Service {
 
     private static ShareStats report;
     private ShareStats measurements;
+    private final SharePowerMonitor battery = new SharePowerMonitor();
 
     static boolean sharing() { return requested; }
 
@@ -111,6 +112,7 @@ public final class ShareService extends Service {
                     .getMediaProjection(Activity.RESULT_OK, grant);
             if (projection == null) throw new IllegalStateException("Sharing cancelled");
             measurements = report;
+            battery.start(this);
             thread.start();
             worker = new Handler(thread.getLooper());
             projection.registerCallback(callback, main);
@@ -165,7 +167,10 @@ public final class ShareService extends Service {
             else if (now - started >= MAX_DURATION) finishShare("Screen sharing ended after 30 minutes.");
             else if (now - lastSend > 4000 || (!haveFrame && now - waitingSince > 8000))
                 finishShare("Screen sharing timed out.");
-            else main.postDelayed(this, 500);
+            else {
+                battery.tick(ShareService.this, now);
+                main.postDelayed(this, 500);
+            }
         }
     };
 
@@ -178,7 +183,7 @@ public final class ShareService extends Service {
 
     @Override public void onDestroy() {
         stopping = true;
-        if (measurements != null) measurements.stop(System.nanoTime());
+        if (measurements != null) measurements.stop(System.nanoTime(), battery.finish(this));
         requested = false;
         main.removeCallbacks(check);
         if (registered) unregisterReceiver(lock);

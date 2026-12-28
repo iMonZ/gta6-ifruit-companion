@@ -35,3 +35,32 @@ The checks did not cover opening the report during whole-screen capture, physica
 ## Upgrade check
 
 A disposable Android 16 emulator paired the signed v0.8.0 app through the native relay, required explicit confirmation and kept the pairing after an in-place upgrade to the signed v0.9.0 build. The relay served the same APK as the package. The emulator used a local test connection. This check is separate from the physical Wi-Fi sessions.
+
+## Battery report in build 39
+
+Open **Share to game → Last stream** after stopping. **Whole phone battery** reports the change in a hardware gauge over the projection session. Use the same phone, brightness, screen, source motion, duration and network for comparisons. An equal-length run playing the same source without sharing is needed to estimate the extra cost of mirroring.
+
+The app checks for external power and discharging status throughout the session. It reads the [Android battery counters](https://developer.android.com/reference/android/os/BatteryManager) at capture setup, about every ten seconds and at shutdown. No additional app permission is required. The video encoder and network threads do no battery sampling. Only the formatted result remains with the in-memory report after the service ends.
+
+- A reading requires at least 60 seconds, at least two decreases and no increase or missing value in the chosen counter. The report prefers remaining energy in nWh divided by 1,000,000 for mWh. If that counter cannot be used, the report can show charge in µAh divided by 1,000 for mAh. Both use the starting value minus the ending value.
+- A connected charger at any point, unknown power state or inadequate samples produce an explanation. A phone at its charging limit can still draw external power. An unchanged counter does not establish zero consumption.
+- The duration includes capture setup. The upload duration begins with the first picture. Gauge resolution, delayed updates and other activity on the phone limit accuracy. This is a whole-device reading. Avoid comparing mAh between models.
+
+### Physical handsets · December 28, 2026
+
+Separate build 39 previews selected only the moving Parkrun replay in the Android app chooser. The desktop used the packaged Linux relay from build 38 and a local HTTP test receiver in place of the game plugin. We verified the WLAN routes and active connections. No ADB forwarding or reverse mappings were present on either phone. REDMAGIC used USB instrumentation and Fold7 used wireless ADB. The phones ran separately with hardware AVC enabled and transport set to Auto. These are powered functional tests with one run per phone.
+
+| Device | Power | Sent video / received by fixture | Upload duration | Average payload | Video feedback median / p95 | Refresh replies | Longest receiver gap |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| REDMAGIC | USB, charging | 1,699 / 1,679 | 68.3 s | 0.96 Mbit/s | 36.3 / 410.0 ms | 17 | 314 ms |
+| Fold7 | AC, charge limit | 1,704 / 1,704 | 68.3 s | 1.78 Mbit/s | 30.9 / 33.2 ms | 0 | 58 ms |
+
+Both phones also sent five JPEG pictures. The video path was encrypted UDP. Feedback uses the last 256 acceptances. [Receiver timestamps and payload sizes](stream-39-arrivals.csv.gz) use milliseconds since the fixture accepted the start request. Receiver gaps cover successive AVC requests at the fixture across the entire stream, using host monotonic timestamps rounded to milliseconds. Sender and receiver counts differ if pictures are skipped, lost or rejected before forwarding. The REDMAGIC discrepancy alone cannot distinguish these causes. Seven REDMAGIC intervals exceeded 100 ms and 41 were 3 ms or less. Neither occurred on Fold7. The local package build overlapped part of the REDMAGIC test. No measurements here establish in-game display timing.
+
+Both reports correctly identified external power and suppressed numeric consumption. The REDMAGIC charge counter fell from 5,384,000 to 5,380,000 µAh while USB charging. The Fold7 remained at 3,520,000 µAh. Neither change measures the energy used by the phone. A real unplugged comparison on both games and both phones remains open. Both preview applications and test grids were removed and the previous application lists verified.
+
+### Regression coverage
+
+[Counter tests](../android/tests/ShareBatteryTest.java) exercise both units with known numerical inputs. They cover missing and stationary gauges, upward jumps, short sessions, charger connection and unknown status. [Report tests](../android/tests/ShareStatsTest.java) check that completion freezes the result. Run `bash android/tests/run.sh` from the repository root.
+
+The [Android 16 emulator test](../android/tests/share_emulator.py) used the signed build 39 APK bundled in the native relay. We verified a fresh install and a separate in-place upgrade after secure pairing on signed build 38. Both used the generated test grid, single-app projection, JPEG over TLS and an emulator-only reverse mapping. Briefly connecting simulated power during capture excluded the session even when both endpoints were unplugged. The next short session showed the one-minute minimum. The upgrade preserved pairing. This checks the app and its report lifecycle. Physical fuel gauge accuracy and numerical discharge during gameplay still need measurement.

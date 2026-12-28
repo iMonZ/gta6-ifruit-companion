@@ -16,13 +16,14 @@ public final class ShareStatsTest {
             stats.reply(TCP, i * 1000000L, false);
             stats.encoded(i * 1000000L);
         }
-        stats.stop(2000000000L);
-        stats.stop(3000000000L);
+        stats.stop(2000000000L, "About 8.1 mAh over 75 s");
+        stats.stop(3000000000L, "stale");
         stats.sent(UDP, 1000, 5000);
         stats.encoded(0);
         stats.reply(TCP, 100, false);
         ShareStats.Snapshot data = stats.snapshot(6000000000L);
-        if (still.latest != JPEG || still.bytes != 50000 || still.sent[TCP.ordinal()] != 0
+        if (still.report().contains("Whole phone battery") || !data.report().contains("8.1 mAh over 75 s")
+                || still.latest != JPEG || still.bytes != 50000 || still.sent[TCP.ordinal()] != 0
                 || data.latest != TCP || data.refreshes != 1 || data.feedback[UDP.ordinal()].length != 0
                 || data.feedback[TCP.ordinal()].length != 20 || data.encode.length != 20
                 || !data.report().contains("1.00 Mbit/s") || !data.report().contains("10.5 ms median · 19.0 ms p95"))

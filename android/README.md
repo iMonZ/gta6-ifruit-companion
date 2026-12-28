@@ -23,6 +23,8 @@ Tap **Stream details** on the sharing screen for a snapshot. Switching back to i
 - **H.264 encoder** measures the local encoder call, including input submission and waiting for encoded output.
 - **Relay feedback** measures the time from starting the upload until the sender reads the relay's acceptance. The sender can check replies on the next capture, so this includes polling and queueing. It cannot measure when the game displays a picture. Refresh replies, missing replies and heartbeats do not contribute acceptance samples.
 - **Average payload** divides the bytes of completed picture uploads by elapsed session time from the first upload, including static periods. It excludes headers, control messages and encryption overhead. The rate appears after one second.
+- **Whole phone battery** appears after sharing stops. Unplug before sharing, stay on battery and share for at least a minute. Some phones need several minutes for the counter to change enough. The reading covers the entire phone, including screen brightness, other apps and the connection. It starts at capture setup, before the first upload.
+- **mWh** measures the drop in remaining energy. **mAh** measures the drop in remaining charge when the energy gauge cannot provide a usable reading. Compare the same unit on the same phone over similar durations. Avoid converting charge to energy from a single voltage reading, particularly on multi-cell devices.
 
 The report separates JPEG, TLS video and encrypted UDP video. Counts cover the session. Median and p95 use up to the latest 256 samples per measurement. The report stores no pixels, text, server addresses or pairing secrets.
 
@@ -145,11 +147,9 @@ After building the APK, run `python3 android/tests/follow.py` from the repositor
 
 The disposable emulator test needs Go 1.23+ and `zbarimg` for QR decoding. It runs the native helper on loopback and pairs through a forwarded port.
 
-```sh
-./android/tests/run.sh
-```
+Run `python3 android/tests/share_emulator.py` from the repository root to check the signed APK bundled in the relay. The test creates a temporary Android 16 emulator, pairs using a secure QR payload and grants single-app capture of a generated test grid twice. The first run connects power briefly during the stream. The second checks that its report replaces the first. It uses a local JPEG receiver and a reverse mapping on the disposable emulator only. To exercise an upgrade, set `IFRUIT_UPGRADE_FROM` to an older APK signed with the same key. The test pairs before upgrading and checks the new app without pairing again. See the [physical tests](../docs/stream-report.md#battery-report-in-build-39) for Wi-Fi checks.
 
-Runs the JVM unit tests, including phone sound validation and the local-socket transport tests. Run `python3 android/phone_sounds.py --check` to verify the bundled effects against their generator.
+Run `./android/tests/run.sh` for JVM tests including battery calculations, phone sound validation and the local-socket transport tests. Run `python3 android/phone_sounds.py --check` to verify the bundled effects against their generator.
 
 For a display regression check, switch between a dark home screen and a light page while streaming. At 1080×2520 the picture should occupy rows 180 through 2339. Each margin should blend into the adjacent image and update with the page. Tap the center and check for normalized coordinates (0.5, 0.5). Drag from the picture into the top margin and verify one release. A new drag starting there should send no input. At 1080×2160 neither margin should appear.
 

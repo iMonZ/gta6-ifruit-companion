@@ -30,6 +30,7 @@ final class ShareStats {
     private int refreshes;
     private boolean stopped;
     private long end;
+    private String battery;
 
     synchronized void encoded(long nanos) {
         if (!stopped) encode.add(nanos);
@@ -49,10 +50,11 @@ final class ShareStats {
         else feedback[path.ordinal()].add(elapsed);
     }
 
-    synchronized void stop(long now) {
+    synchronized void stop(long now, String battery) {
         if (stopped) return;
         stopped = true;
         end = now;
+        this.battery = battery;
     }
 
     // Copy under the lock, then sort and format on the UI thread. A display
@@ -62,7 +64,7 @@ final class ShareStats {
         for (int i = 0; i < samples.length; i++) samples[i] = feedback[i].copy();
         return new Snapshot(latest, sent.clone(), bytes, refreshes,
                 latest == null ? 0 : Math.max(0, (stopped ? end : now) - first),
-                encode.copy(), samples);
+                encode.copy(), samples, battery);
     }
 
     static final class Snapshot {
@@ -72,9 +74,10 @@ final class ShareStats {
         final int refreshes;
         final long[] encode;
         final long[][] feedback;
+        final String battery;
 
         Snapshot(Path latest, int[] sent, long bytes, int refreshes, long duration,
-                long[] encode, long[][] feedback) {
+                long[] encode, long[][] feedback, String battery) {
             this.latest = latest;
             this.sent = sent;
             this.bytes = bytes;
@@ -82,6 +85,7 @@ final class ShareStats {
             this.duration = duration;
             this.encode = encode;
             this.feedback = feedback;
+            this.battery = battery;
         }
 
         private static String timing(long[] values) {
@@ -101,6 +105,7 @@ final class ShareStats {
                 text.append(String.format(Locale.US, "\n%.2f Mbit/s average payload over %.1f s",
                         bytes * 8000.0 / duration, duration / 1e9));
             }
+            if (battery != null) text.append("\n\nWhole phone battery\n").append(battery);
             if (encode.length > 0) text.append("\n\nH.264 encoder\n").append(timing(encode));
             for (Path path : Path.values()) {
                 int i = path.ordinal();
