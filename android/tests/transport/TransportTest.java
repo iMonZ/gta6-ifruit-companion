@@ -278,17 +278,18 @@ public final class TransportTest {
             ack.doFinal(new byte[]{0, (byte)204}, 0, 2, reply, 12);
             peer.send(new java.net.DatagramPacket(reply, reply.length, packet.getSocketAddress()));
             try (ShareDatagram stream = connect.get(2, TimeUnit.SECONDS)) {
+                ShareTransport policy = new ShareTransport(ShareTransport.AUTO);
                 stream.send(new byte[ShareDatagram.FRAGMENT + 1], 200, 210);
                 packet.setLength(1201);
                 peer.receive(packet);
                 if (packet.getLength() != 1200) throw new AssertionError("datagram size");
                 peer.receive(packet);
                 if (packet.getLength() != 41) throw new AssertionError("tail fragment");
-                if (stream.poll(250) != 204) throw new AssertionError("false negative feedback");
+                if (stream.poll(250, policy) != 204) throw new AssertionError("false negative feedback");
                 try {
-                    if (stream.poll(561) != 205 || stream.poll(650) != 204)
+                    if (stream.poll(561, policy) != 205 || stream.poll(650, policy) != 204)
                         throw new AssertionError("missing or repeated proactive refresh");
-                    stream.poll(1060);
+                    stream.poll(1060, policy);
                     throw new AssertionError("lost feedback did not time out");
                 } catch (IOException expected) { /* reset with JPEG and resume AVC on TCP */ }
             }
@@ -978,6 +979,36 @@ public final class TransportTest {
         }
     }
 
+    private static void adaptiveTransport() {
+        ShareTransport auto = new ShareTransport(ShareTransport.AUTO);
+        assert auto.probe(0);
+        // Four sequence jumps and one refresh per window are below threshold.
+        for (int i = 0; i < 96; ++i)
+            assert !auto.congested(i % 48 < 4 ? 1 : 0, i % 48 == 0 ? 205 : 204);
+        for (int i = 0; i < 96; ++i)
+            assert auto.congested(0, i % 24 == 0 ? 205 : 204) == (i == 95);
+        auto.fallback(1_000, true);
+        assert !auto.probe(30_999) && auto.probe(31_000);
+        for (int i = 0; i < 144; ++i)
+            assert !auto.congested(i >= 48 && i < 96 ? 0 : 1, 204);
+        for (int i = 0; i < 48; ++i)
+            assert auto.congested(1, 204) == (i == 47);
+        auto.fallback(40_000, true);
+        assert !auto.probe(99_999) && auto.probe(100_000);
+        for (long t : new long[]{110_000, 240_000}) {
+            auto.fallback(t, true);
+            assert !auto.probe(t + 119_999) && auto.probe(t + 120_000);
+        }
+        auto.fallback(370_000, false);
+        assert !auto.probe(1_000_000);
+        assert !new ShareTransport(ShareTransport.TCP).probe(0);
+        ShareTransport manual = new ShareTransport(ShareTransport.UDP);
+        assert manual.probe(0);
+        for (int i = 0; i < 150; ++i) assert !manual.congested(1, 205);
+        manual.fallback(1, true);
+        assert !manual.probe(1_000_000);
+    }
+
     public static void main(String[] args) throws Exception {
         noReplay("");
         noReplay("HTTP/1.1 401 Unauthorized\r\nContent-Length: 10\r\n\r\ntoken-body");
@@ -999,6 +1030,7 @@ public final class TransportTest {
         shareNegotiation();
         boundedVideo();
         datagrams();
+        adaptiveTransport();
         ShareDatagram.Recovery recovery = new ShareDatagram.Recovery();
         if (recovery.update(0, 0, 205) != 205) throw new AssertionError("first refresh");
         for (int i = 1; i < 14; i++)

@@ -1,0 +1,7 @@
+trial,submits,newer_at_submit,changed_since_last_submit,record_to_prepare_p50_us,record_to_prepare_p95_us,prepare_p50_us,prepare_p95_us,changed_prepare_p50_us,changed_prepare_p95_us
+vod-usb-1-f-udp,3772,607,2864,3454.5,26182.4,670.0,1195.45,779.0,1252.55
+vod-usb-4-f-udp,3918,646,2822,3523.5,25564.2,640.0,1178.0,781.0,1223.95
+vod-rp-2-r-udp,4180,966,2824,5513.5,21749.15,436.5,953.05,524.0,1003.0
+vod-rp-3-r-udp,4212,1257,2863,11292.0,22283.25,393.0,927.0,466.0,971.9
+vod-auto-f-auto,3773,513,2832,3529.0,24127.6,704.0,1191.4,822.0,1222.9
+vod-auto-r-auto,3829,391,2790,3368.0,21983.2,706.0,1160.6,822.0,1203.55

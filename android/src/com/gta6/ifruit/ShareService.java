@@ -297,9 +297,9 @@ public final class ShareService extends Service {
                     } else if (transport.takeSync()) video.requestSync();
                     byte[] encoded = video.encode(output);
                     if (transport.sendAvc(encoded, now)) return true;
-                } catch (ShareLink.SwitchToTcp unavailable) {
+                } catch (ShareLink.SwitchTransport transition) {
                     // A reliable still commits the switchover. Recreate the
-                    // encoder on the next change so TCP starts at an IDR.
+                    // encoder on the next change so either transport starts at an IDR.
                     releaseVideo();
                     return sendJpeg(transport);
                 } catch (IOException error) {

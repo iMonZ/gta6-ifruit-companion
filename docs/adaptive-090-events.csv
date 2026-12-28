@@ -1,0 +1,8 @@
+trial,kind,start_ms,gap_ms,outputs,writes,interior_writes,adjacent_write_ms,burst_pictures_10ms,capture_gap_ms,submit_gap_ms,phone_peak,router_peak,uplink_peak
+auto-r-auto,arrival,25036.034,110.301,2,2,1,73.155,2,37.7,,,2.82,
+auto-r-auto,arrival,78593.785,109.4,2,2,1,64.785,2,49.5,,,,
+auto-r-auto,arrival,79467.666,104.234,2,2,1,73.537,2,34.59,,,2.01,6.88
+vod-auto-f-auto,arrival,33909.53,111.89,3,3,2,33.126,3,36.6,33.0,,,
+vod-auto-r-auto,arrival,4688.38,111.085,1,1,0,111.089,1,39.43,32.0,5.72,2.0,
+vod-auto-r-auto,arrival,44005.299,106.83,3,3,2,40.364,3,35.06,34.0,14.0,1.68,
+vod-auto-r-auto,arrival,92897.307,100.193,3,3,1,0.0,4,34.81,31.0,,1.64,

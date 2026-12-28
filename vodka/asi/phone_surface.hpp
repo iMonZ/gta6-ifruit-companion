@@ -27,8 +27,16 @@ inline bool matches(const uint8_t *row) {
     return true;
 }
 inline void fill(uint8_t *dst, const uint8_t *src) {
-    for (unsigned y = 0; y < height; ++y)
-        std::memcpy(dst + y * pitch, src + ((2 * y + 1) * 512 / height) * pitch, pitch);
+    // Nearest-center 1024 -> 1056 repeats source row 16 of every
+    // 32-row block. Copy long runs into write-combined upload memory
+    // without ever reading it back or issuing 1056 small copies.
+    static_assert(height == 32 * 33);
+    for (unsigned block = 0; block < 32; ++block) {
+        std::memcpy(dst, src, 17 * pitch);
+        std::memcpy(dst + 17 * pitch, src + 16 * pitch, 16 * pitch);
+        src += 32 * pitch;
+        dst += 33 * pitch;
+    }
 }
 
 // The command list references upload storage, not its CPU contents. Select

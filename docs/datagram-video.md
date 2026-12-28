@@ -2,7 +2,7 @@
 
 The 30-second results below cover the first datagram build, `4551e7b`. See the [extended Wi-Fi tests](extended-wifi.md) for the revised receiver, keyframe policy and Vodka presentation.
 
-Encrypted UDP remains opt-in. The benchmark showed no consistent reduction in time from encoder output to first visible picture. Both PengVIn sessions with UDP enabled stayed on UDP. Both initial Vodka sessions with UDP enabled switched to TCP. Keep the existing TCP setting for normal play.
+This report describes the original opt-in implementation. See [adaptive transport](adaptive-video.md) for current defaults. These early tests showed no consistent reduction in time from encoder output to first visible picture. Both PengVIn sessions with UDP enabled stayed on UDP. Both initial Vodka sessions with UDP enabled switched to TCP.
 
 ## First attempts with moving camera footage over Wi-Fi
 
@@ -49,7 +49,7 @@ On REDMAGIC the median time to upload a matched picture fell by 3.6 ms on PengVI
 
 ## Using it
 
-On the paired Android app choose **Share to game**, keep **Use hardware H.264 for motion** on and select **Use encrypted UDP for H.264 (experimental)**. The UDP switch is off by default. Pairing, Android consent, the three-second tile lease, JPEG stills and stop behavior remain in place. If a trusted LAN firewall allows only TCP, sharing can continue on TCP. UDP uses the same port number as the pinned Android HTTPS listener.
+On the paired Android app choose **Share to game**, keep **Use hardware H.264 for motion** on and select **Prefer encrypted UDP** to reproduce the original opt-in behavior. Pairing, Android consent, the three-second tile lease, JPEG stills and stop behavior remain in place. If a trusted LAN firewall allows only TCP, sharing can continue on TCP. UDP uses the same port number as the pinned Android HTTPS listener.
 
 ## Protocol and failure handling at `4551e7b`
 

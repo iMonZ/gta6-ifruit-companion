@@ -34,6 +34,14 @@ struct Transfer {
                 readback ? D3D12_RESOURCE_STATE_COPY_DEST : D3D12_RESOURCE_STATE_GENERIC_READ,
                 nullptr, IID_PPV_ARGS(&buffer))) ||
             FAILED(dev->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence)))) return false;
+        if (!readback) {
+            // Upload heaps stay mapped for the resource lifetime. Only
+            // prepare() writes, after available() has checked the fence.
+            D3D12_RANGE empty{};
+            void *data = nullptr;
+            if (FAILED(buffer->Map(0, &empty, &data))) return false;
+            mapped = static_cast<uint8_t *>(data);
+        }
         device = dev;
         return true;
     }
@@ -52,6 +60,7 @@ struct Transfer {
     }
 };
 Transfer probe, uploads[4];
+unsigned preferred{};
 uint64_t probing{};
 unsigned attempts{};
 static bool upload(void *ctx, const uint8_t *rgba, size_t len) {
@@ -69,10 +78,8 @@ void prepare(UINT n, ID3D12CommandList *const *lists) {
         slot.revision = latch(slot.mapped, slot.generation, previous,
             [] { return owner.load(); },
             [&](uint64_t rev) { return android_frame(slot.generation, rev, slot.mapped, upload); });
-        D3D12_RANGE empty{};
-        slot.buffer->Unmap(0, slot.revision && slot.revision == previous ? &empty : nullptr);
-        slot.mapped = nullptr;
         if (slot.revision) {
+            preferred = static_cast<unsigned>(&slot - uploads);
             lastDraw = GetTickCount64();
             if (ready.exchange(slot.generation) != slot.generation)
                 report("Android direct D3D12 presentation active");
@@ -123,12 +130,11 @@ void present(List *list, Resource *target, const Barrier *barrier, DXGI_FORMAT f
         return;
     }
 
-    for (auto &slot : uploads) {
+    // Reuse the last revision when its fence has completed. During
+    // repeats this can skip a 2 MiB CPU write even if an older slot is free.
+    for (unsigned offset = 0; offset < std::size(uploads); ++offset) {
+        auto &slot = uploads[(preferred + offset) % std::size(uploads)];
         if (!slot.available() || !slot.allocate(target, false)) continue;
-        D3D12_RANGE empty{};
-        void *mapped = nullptr;
-        if (FAILED(slot.buffer->Map(0, &empty, &mapped))) continue;
-        slot.mapped = static_cast<uint8_t *>(mapped);
         if (slot.generation != id) slot.revision = 0;
         slot.generation = id;
         buffer.pResource = slot.buffer.Get();

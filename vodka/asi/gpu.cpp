@@ -217,7 +217,13 @@ void STDMETHODCALLTYPE onLegacy(List *l, UINT n, const Legacy *barriers) {
     legacy(l, n, barriers);
 }
 void STDMETHODCALLTYPE onExecute(Queue *q, UINT n, ID3D12CommandList *const *lists) {
-    if (active && n && q->GetDesc().Type == D3D12_COMMAND_LIST_TYPE_DIRECT) {
+    // Only direct lists can record our texture transfers. Compute and
+    // copy queue submissions must not contend with the phone upload.
+    if (!n || q->GetDesc().Type != D3D12_COMMAND_LIST_TYPE_DIRECT) {
+        execute(q, n, lists);
+        return;
+    }
+    if (active) {
         lastSubmit = GetTickCount64();
         frameCount++;
     }

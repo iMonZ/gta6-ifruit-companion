@@ -79,3 +79,14 @@ cmp spacing.csv docs/fold7-usb-bunching.csv
 ```
 
 The two spacing thresholds are descriptive. The script counts consecutive sequence numbers with both timestamps, ignores gaps in sequence numbers and reports reordering separately. Missing or repeated sender sessions require separate trial directories.
+
+## Adaptive video
+
+The [adaptive trial archive](../../docs/adaptive-video.md) contains four current runs and the numeric submission timings from four earlier Vodka UDP windows. Run the standard analysis above on `evidence`. For the extra timing table, run the following from the extracted root.
+
+```bash
+python3 scripts/benchmark/presentation.py previous/fold previous/ram evidence > latches.csv
+cmp latches.csv docs/adaptive-090-latches.csv
+```
+
+The five fields in each latch trace are host time in milliseconds, the revision at command recording, the revision submitted, microseconds from recording to preparation and microseconds in preparation. A revision can change between submissions even when the revision selected at recording is still current at submission. The first sample has no preceding submission to compare against.

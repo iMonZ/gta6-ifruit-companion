@@ -843,15 +843,24 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         android.widget.CheckBox motion = new android.widget.CheckBox(this);
         motion.setText("Use hardware H.264 for motion");
         motion.setChecked(prefs.getBoolean("share_avc", true));
-        android.widget.CheckBox udp = new android.widget.CheckBox(this);
-        udp.setText("Use encrypted UDP for H.264 (experimental)");
-        udp.setChecked(prefs.getBoolean("share_udp", false));
-        udp.setEnabled(motion.isChecked());
-        motion.setOnCheckedChangeListener((button, checked) -> udp.setEnabled(checked));
+        android.widget.RadioGroup modes = new android.widget.RadioGroup(this);
+        String[] labels = {"Auto (encrypted UDP with TCP fallback)", "TCP only", "Prefer encrypted UDP"};
+        int selected = ShareLink.mode(prefs);
+        for (int i = 0; i < labels.length; ++i) {
+            android.widget.RadioButton option = new android.widget.RadioButton(this);
+            option.setId(android.view.View.generateViewId());
+            option.setText(labels[i]);
+            option.setEnabled(motion.isChecked());
+            modes.addView(option);
+            if (i == selected) modes.check(option.getId());
+        }
+        motion.setOnCheckedChangeListener((button, checked) -> {
+            for (int i = 0; i < modes.getChildCount(); ++i) modes.getChildAt(i).setEnabled(checked);
+        });
         android.widget.LinearLayout options = new android.widget.LinearLayout(this);
         options.setOrientation(android.widget.LinearLayout.VERTICAL);
         options.addView(motion);
-        options.addView(udp);
+        options.addView(modes);
         new AlertDialog.Builder(this)
                 .setTitle("Share to game")
                 .setView(options)
@@ -860,7 +869,8 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
                         + "You keep control on this device. Sharing ends after 30 minutes or when you close the tile.")
                 .setPositiveButton("Choose screen", (dialog, which) -> {
                     prefs.edit().putBoolean("share_avc", motion.isChecked())
-                            .putBoolean("share_udp", udp.isChecked()).apply();
+                            .putInt("share_transport", modes.indexOfChild(
+                                    modes.findViewById(modes.getCheckedRadioButtonId()))).apply();
                     requestShare();
                 })
                 .setNegativeButton("Cancel", null).show();

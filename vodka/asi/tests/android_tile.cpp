@@ -178,6 +178,12 @@ int main() {
     {
         using namespace phone_surface;
         static uint8_t source[512 * 1024 * 4]{}, target[pitch * height]{};
+        // Verify every duplicate and boundary against the original
+        // per-row nearest-center sampler, including the final row.
+        for (unsigned i = 0; i < sizeof source; ++i) source[i] = i % 251;
+        fill(target, source);
+        for (unsigned y = 0; y < height; ++y)
+            assert(!std::memcmp(target + y * pitch, source + ((2 * y + 1) * 512 / height) * pitch, pitch));
         auto image = std::fopen("tests/setup.rgba", "rb");
         assert(image && std::fread(source, 1, sizeof source, image) == sizeof source);
         std::fclose(image);

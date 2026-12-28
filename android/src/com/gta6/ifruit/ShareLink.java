@@ -21,9 +21,18 @@ final class ShareLink {
     private final AtomicBoolean stopped = new AtomicBoolean();
     private final ShareWire wire;
     private volatile ShareDatagram udp;
-    private boolean tryUdp, decoderRejected;
+    private final ShareTransport transport;
+    private boolean decoderRejected;
     private long keepAlive;
-    static final class SwitchToTcp extends IOException {}
+    static final class SwitchTransport extends IOException {}
+
+    static int mode(android.content.SharedPreferences prefs) {
+        // Respect choices stored by earlier previews, including explicit TCP.
+        int legacy = !prefs.contains("share_udp") ? ShareTransport.AUTO
+                : prefs.getBoolean("share_udp", false) ? ShareTransport.UDP : ShareTransport.TCP;
+        int choice = prefs.getInt("share_transport", legacy);
+        return choice >= ShareTransport.AUTO && choice <= ShareTransport.UDP ? choice : ShareTransport.TCP;
+    }
 
     static boolean ready(Context c) {
         String host = Config.host(c);
@@ -42,7 +51,7 @@ final class ShareLink {
             // Coalesce request headers and typical access units in one TLS write.
             wire = new ShareWire(headers, new BufferedInputStream(connected.getInputStream()),
                     new BufferedOutputStream(connected.getOutputStream(), 64 * 1024));
-            tryUdp = c.getSharedPreferences("ifruit", Context.MODE_PRIVATE).getBoolean("share_udp", false);
+            transport = new ShareTransport(mode(c.getSharedPreferences("ifruit", Context.MODE_PRIVATE)));
             avc = wire.post("start", null, android.os.SystemClock.elapsedRealtime()).avc
                     && c.getSharedPreferences("ifruit", Context.MODE_PRIVATE).getBoolean("share_avc", true);
         } catch (IOException | RuntimeException e) {
@@ -54,7 +63,7 @@ final class ShareLink {
     // Open lazily after motion detection. Old relays answer a heartbeat
     // without an offer, so the normal pinned connection remains usable.
     void beginMotion() throws IOException {
-        if (!tryUdp) return;
+        if (!transport.probe(SystemClock.elapsedRealtime())) return;
         String keys = wire.offer();
         try {
             ShareDatagram candidate = ShareDatagram.connect(
@@ -64,7 +73,7 @@ final class ShareLink {
             keepAlive = SystemClock.elapsedRealtime();
             android.util.Log.i("iFruitShare", "Encrypted UDP active");
         } catch (IOException | GeneralSecurityException | RuntimeException unavailable) {
-            disableUdp();
+            disableUdp(keys != null && !keys.isEmpty());
         }
     }
 
@@ -74,9 +83,9 @@ final class ShareLink {
         if (active != null) active.close();
     }
 
-    private void disableUdp() {
+    private void disableUdp(boolean supported) {
         closeUdp();
-        tryUdp = false;
+        transport.fallback(SystemClock.elapsedRealtime(), supported);
         android.util.Log.i("iFruitShare", "UDP unavailable, using TLS video");
     }
 
@@ -84,14 +93,23 @@ final class ShareLink {
         ShareDatagram active = udp;
         if (active != null) {
             int status;
-            try { status = active.poll(SystemClock.elapsedRealtime()); }
+            try { status = active.poll(SystemClock.elapsedRealtime(), transport); }
             catch (IOException | RuntimeException failure) {
-                disableUdp();
-                throw new SwitchToTcp();
+                disableUdp(true);
+                throw new SwitchTransport();
+            }
+            if (status == ShareDatagram.CONGESTED) {
+                android.util.Log.i("iFruitShare", "Adaptive video: sustained UDP delivery gaps");
+                disableUdp(true);
+                throw new SwitchTransport();
             }
             if (status == 205) return true;
             if (status == 422) decoderRejected = true;
             else if (status != 204) throw new IOException("Android tile unavailable");
+        } else if (transport.probe(SystemClock.elapsedRealtime())) {
+            // The caller sends a reliable still (draining pending TCP)
+            // and creates a fresh encoder before negotiating new keys.
+            throw new SwitchTransport();
         }
         return wire.takeSync();
     }
@@ -110,8 +128,8 @@ final class ShareLink {
             active.send(frame, capturedMs, now);
             return true;
         } catch (IOException | GeneralSecurityException | RuntimeException failure) {
-            disableUdp();
-            throw new SwitchToTcp();
+            disableUdp(true);
+            throw new SwitchTransport();
         }
     }
 

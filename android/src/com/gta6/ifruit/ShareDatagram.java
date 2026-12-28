@@ -101,7 +101,9 @@ final class ShareDatagram implements AutoCloseable {
         return ((status[0] & 255) << 8) | (status[1] & 255);
     }
 
-    int poll(long now) throws IOException {
+    static final int CONGESTED = -2;
+
+    int poll(long now, ShareTransport transport) throws IOException {
         int code = 0;
         for (int i = 0; i < 32; i++) {
             reply.clear();
@@ -114,9 +116,11 @@ final class ShareDatagram implements AutoCloseable {
             try { result = feedback(n); }
             catch (GeneralSecurityException invalid) { continue; }
             if (result < 0) continue;
+            long skipped = n - acknowledged - 1;
             acknowledged = n;
             lastReply = now;
             if (result != 204 && result != 205) return result;
+            if (transport.congested(skipped, result)) return CONGESTED;
             code = result;
         }
         return recovery.update(now, sent > acknowledged ? now - lastReply : 0, code);
