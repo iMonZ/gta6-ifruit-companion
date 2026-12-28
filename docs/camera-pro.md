@@ -291,3 +291,7 @@ After checking the three-minute clips, we recorded again and force-stopped both 
 The [recording measurements](camera-recovery.csv) leave unavailable fields blank for interrupted clips. Both full recordings included the initial picture plus every sample admitted by the recording queue. Neither queue overflowed. The longest network reads exceeded 900 ms on both phones. Each full recording had fewer pauses over 250 ms than in the build 24 replay, but the total time beyond that threshold rose on both. One run under varying load cannot establish a change in performance. These trials do not measure live gameplay or identify where each pause originated.
 
 Power loss, interruption during the final MediaStore update, revoked media access, physical folding during recording and low space on real handsets remain unverified.
+
+## Live build 25 on both runners
+
+After the replay tests, both handsets recorded live gameplay using the final build 25 source and a separate test relay. See the [TCP comparison](camera-tcp.md) for the 28 recordings, the repeated Vodka windows, and the limits of attributing a delay to the network. We removed the verified temporary clips and preview packages and confirmed both original applications remained installed.

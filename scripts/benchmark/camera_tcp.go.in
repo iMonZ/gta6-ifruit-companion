@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Test overlay only. Never included by the release build.
+package main
+
+import (
+	"log"
+	"net"
+	"os"
+	"strings"
+	"syscall"
+	"time"
+)
+
+func watchCameraTCP(c *client, flow *cameraFlow) {
+	tcp, ok := c.Conn.(*net.TCPConn)
+	if !ok || flow == nil {
+		return
+	}
+	raw, err := tcp.SyscallConn()
+	if err != nil {
+		return
+	}
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	last := ""
+	for ; c.flow.Load() == flow; <-tick.C {
+		data, err := os.ReadFile(SELECTOR_PATH)
+		if err != nil {
+			continue
+		}
+		mode := strings.TrimSpace(string(data))
+		if mode == last || (mode != "bbr" && mode != "cubic") {
+			continue
+		}
+		var changed error
+		err = raw.Control(func(fd uintptr) {
+			changed = syscall.SetsockoptString(int(fd), syscall.IPPROTO_TCP, syscall.TCP_CONGESTION, mode)
+		})
+		if err != nil || changed != nil {
+			log.Print("test TCP selection failed")
+			return
+		}
+		last = mode
+		log.Print("test mode ", mode)
+	}
+}

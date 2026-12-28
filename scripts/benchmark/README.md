@@ -251,3 +251,46 @@ To repeat the stress replay, follow the camera replay procedure above with `--fp
 In a relay summary, `input` counts complete pictures parsed on the game side. `replaced` counts pending pictures displaced by newer ones. `stale` counts pictures the downstream reader skipped because a fresher one was available after 32 ms. `paced` counts intentional omissions during backoff. `selected` counts pictures picked for transmission, including a possible partial last write. A few pictures may still be pending at shutdown. `socketBytes` counts bytes written to TCP including TLS overhead. `writes80ms` and `maxWriteUs` measure socket calls. They do not measure acknowledgements or individual frame latency.
 
 On Android, filter the app's own log for `Camera clip`. Read time includes waiting for data, TLS, parsing a complete multipart picture and thread scheduling. The first read is clipped to the recording start. Handoff time spans from completion of one read until the next begins, including queuing work. The two counters use a strict 100 ms threshold. Compare these values against the desktop observer and decoded MP4s. Deliberate pacing can also create slow reads.
+
+### Live TCP congestion control comparison on Linux
+
+Use a private test profile and the Android HTTPS Camera Pro stream. The relay test below changes only the sending socket for each secure viewer requesting camera timing. It does not change the host default. Check that both algorithms are available to unprivileged processes with `cat /proc/sys/net/ipv4/tcp_allowed_congestion_control`. Skip the comparison if either is missing.
+
+From the repository root, build into a new directory. The Go overlay leaves the release relay and its sources unchanged. The test executable reads the selector in that directory by absolute path. Keep the directory private and in place.
+
+```sh
+python3 scripts/benchmark/build_camera_tcp.py ./tcp-lab
+```
+
+Launch `./tcp-lab/relay` in place of the packaged relay with the same arguments. Start with BBR on PengVIn and CUBIC on Vodka. Use a separate desktop observer as above. On the desktop substitute your phone addresses and the **HTTPS** port, then start the trace.
+
+```sh
+python3 scripts/benchmark/camera_tcp.py --port 53317 \
+  --peer "fold=$FOLD_IP" --peer "red=$RED_IP" > tcp.csv
+```
+
+Change the selector between windows. Replace `cubic` with `bbr` for the other policy.
+
+```sh
+printf '%s\n' cubic > tcp-lab/next
+mv tcp-lab/next tcp-lab/mode
+```
+
+Wait at least five seconds after each switch. Check both sockets and the relay log. Use six alternating paired windows, the same camera motion, quality and duration throughout. Keep the connections open within each game. Record start and stop in desktop monotonic microseconds. After collection, check every window for each phone against its intended policy.
+
+```sh
+python3 scripts/benchmark/camera_tcp.py --window tcp.csv fold "$start_us" "$end_us" cubic
+```
+
+The observer samples established sockets with `ss` about every 150 ms, excluding connections below 500,000 bytes sent. Peer aliases replace network addresses. The validator rejects multiple connections for an alias within a window, policy mismatches, counter resets and observation gaps over 500 ms. Byte deltas cover the first to last observed sample. Smoothed round-trip times come from the sender's TCP state.
+
+An ACK hold requires at least three consecutive samples spanning more than 250 ms with unchanged acknowledged bytes and outstanding segments at each sample. A gap over 250 ms breaks a hold. The recorded duration spans only the observations. It omits the unseen edges and cannot establish whether forward delivery or return acknowledgements were delayed. Compare with the camera publication trace and the actual video files. A socket observation cannot identify a specific frozen video frame.
+
+To compare a hold on one phone with the other phone and desktop, add the other alias and the timing-only trace from `camera_trace.py`. Use the same desktop monotonic clock throughout.
+
+```sh
+python3 scripts/benchmark/camera_tcp.py --window tcp.csv fold "$start_us" "$end_us" cubic \
+  --holds red host.csv
+```
+
+Each row gives the start offset from the recording window, observed hold duration, desktop pictures received during the interval and the change in acknowledged bytes on the other phone. The collector samples both phones from one socket dump. Only endpoints matched within 2 ms are accepted. Check the desktop trace independently for observer stalls. If a window fails validation, retain its clip results, flag missing observations and repeat both policies.
