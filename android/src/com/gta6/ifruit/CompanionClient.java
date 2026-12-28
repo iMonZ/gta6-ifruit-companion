@@ -183,6 +183,9 @@ public final class CompanionClient {
         public boolean frameRoutes;
         public long routeId;
         public boolean camera;
+        // Preserve the reported page for a pending copy. Only the normalized
+        // camera flag below can authorize gestures or a new recording.
+        boolean reportedCamera;
         public boolean unpair;
         public boolean quickMessages;
         public boolean thirdPersonPhone;
@@ -230,6 +233,7 @@ public final class CompanionClient {
         }
 
         void normalizeControls() {
+            reportedCamera = camera;
             if (textInput || textClear || promptPresent || keyCapture || tapSelect || swipePages
                     || !gameHooked || landscape || appControls != 0) catalogSearch = null;
             // Only a protected native phone may yield video to a standby call.

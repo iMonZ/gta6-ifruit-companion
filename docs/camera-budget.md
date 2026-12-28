@@ -1,6 +1,6 @@
 # Camera Pro PC copies in build 35
 
-[How to record](camera-pro.md#save-a-second-video-from-the-pc) · [Per-file measurements](camera-budget.csv) · [Earlier in-game tests](camera-source.md)
+[How to record](camera-pro.md#save-a-second-video-from-the-pc) · [Per-file measurements](camera-budget.csv) · [Earlier in-game tests](camera-source.md) · [Build 36 live follow-up](camera-transfers.md)
 
 Build 34 could lose the entire second video before its 30-second limit. Both phones reproduced this with about 29 seconds of detailed PengVIn pictures. Updating just the PC relay recovered both copies. The original phone recording saved in every trial.
 

@@ -21,12 +21,37 @@ public final class ClipPolicyTest {
             check(false, ClipPolicy.matches(client, s.routeId, 1, 512, 1024, 126));
             check(false, ClipPolicy.matches(client, s.routeId, s.routeId, 512, 512, 126));
             check(false, ClipPolicy.matches(client, s.routeId, s.routeId, 512, 1024, 3000));
+            // A finished capture can still download when a fresh gesture cannot be sent.
+            check(true, ClipPolicy.sameCamera(s, s.routeId));
+            s.viewOnly = true;
+            check(false, ClipPolicy.matches(client, s.routeId, s.routeId, 512, 1024, 126));
+            check(true, ClipPolicy.sameCamera(s, s.routeId));
+            CompanionClient.Status readOnly = new CompanionClient.Status();
+            readOnly.routeId = s.routeId;
+            readOnly.camera = readOnly.phoneVisible = readOnly.viewOnly = true;
+            readOnly.frameRoutes = readOnly.scopedInput = scoped;
+            readOnly.normalizeControls();
+            check(false, readOnly.camera);
+            check(true, ClipPolicy.sameCamera(readOnly, s.routeId));
+            check(false, ClipPolicy.sameCamera(readOnly, 1));
+            s.viewOnly = false;
+            s.stowing = true;
+            check(false, ClipPolicy.sameCamera(s, s.routeId));
+            s.stowing = false;
+            s.phoneVisible = false;
+            check(false, ClipPolicy.sameCamera(s, s.routeId));
+            s.phoneVisible = true;
+            check(false, ClipPolicy.sameCamera(s, 1));
+            check(false, ClipPolicy.sameCamera(null, s.routeId));
             s.camera = false;
+            check(false, ClipPolicy.sameCamera(s, s.routeId));
             check(false, ClipPolicy.matches(client, s.routeId, s.routeId, 512, 1024, 127));
             s.camera = true;
             s.routeId = 1;
+            check(false, ClipPolicy.sameCamera(s, 0xffff_ffffL));
             check(false, ClipPolicy.matches(client, 0xffff_ffffL, 0xffff_ffffL, 512, 1024, 127));
             s.routeId = 0;
+            check(false, ClipPolicy.sameCamera(s, 0));
             check(false, ClipPolicy.matches(client, 0, 0, 512, 1024, 127));
         }
         check(false, ClipPolicy.playable(100, 500_000, false));

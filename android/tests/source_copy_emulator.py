@@ -61,7 +61,7 @@ def exercise(f, port, code, local, apk, *, slow=False, extended=False):
         while not done.wait(.08):
             frame = frames[i % len(frames)]
             stamp = b'\xff\xef\x00\x14IFTS1:%012X' % (i * 80_000)
-            f.image = frame[:20] + stamp + frame[20:]
+            f.image = frame[:12] + b'%08X' % f.frame_route + stamp + frame[20:]
             i += 1
 
     worker = threading.Thread(target=animate, daemon=True)
@@ -72,9 +72,23 @@ def exercise(f, port, code, local, apk, *, slow=False, extended=False):
         button = views()['camRecord']
         before = saved()
         tap(button)
-        time.sleep(32 if extended else 2.5)
+        time.sleep(32 if extended else (4 if slow else 2.5))
         assert recording(button)
         tap(button)
+        if slow:
+            # The original has been sealed. Dropping control permission on this
+            # same camera route must not discard the already-recorded pictures.
+            wait_for(lambda: len(saved() - before) == 1)
+            assert views()['camRecord'].get('text') == 'Skip copy'
+            f.view_only = True
+            try:
+                wait_for(lambda: 'camRecord' not in views(), timeout=5)
+                time.sleep(.5)
+            finally:
+                f.view_only = False
+            wait_for(lambda: 'camRecord' in views())
+            assert views()['camRecord'].get('text') == 'Skip copy' or len(saved() - before) == 2, \
+                'Lost the PC copy when live controls were briefly unavailable'
         wait_for(lambda: len(saved() - before) == 2, timeout=60 if extended else 20)
         original, copy = sorted(saved() - before)
         stamps = decode(original, 'original')
@@ -99,11 +113,26 @@ def exercise(f, port, code, local, apk, *, slow=False, extended=False):
             assert saved() - before == {original}
             assert shell('sha256sum', original) == digest
             decode(original, 'skipped-copy-original')
+            # A real camera change during download invalidates the copy, even
+            # if the new page is also a camera with live controls.
+            before = saved()
+            tap(views()['camRecord'])
+            time.sleep(4)
+            tap(button)
+            wait_for(lambda: len(saved() - before) == 1)
+            original, = saved() - before
+            digest = shell('sha256sum', original)
+            assert views()['camRecord'].get('text') == 'Skip copy'
+            f.frame_route = 50
+            wait_for(lambda: views().get('camRecord', {}).get('content-desc') == 'Record silent game video')
+            assert saved() - before == {original}
+            assert shell('sha256sum', original) == digest
+            decode(original, 'changed-camera-original')
         # Automatic camera exit closes the recording without a second save.
         before = saved()
         tap(views()['camRecord'])
         time.sleep(1.6)
-        f.camera, f.frame_route = False, 50
+        f.camera, f.frame_route = False, 51
         wait_for(lambda: len(saved() - before) == 1)
         wait_for(lambda: 'camRecord' not in views())
         path, = saved() - before

@@ -55,4 +55,4 @@ All 18 live movies passed transfer SHA-256, single-track, opening keyframe, incr
 - In a separate signed emulator upgrade from build 33 to 34, the original 23-frame clip kept its SHA-256 digest. Saved pairing, Last clip, recording details, playback pixels, volume-down start and stop, route changes and background saving passed. The emulator reported H.264 decoder warnings during playback. The player reached replay, and FFmpeg separately decoded each transferred file.
 - With `--slow`, the test applies a temporary Go build overlay that delays every downloaded picture by 180 ms. The signed app completed a two-video save, then **Skip copy** left exactly one 38-frame movie with the original SHA-256 digest. A subsequent camera exit still saved only the original.
 
-Native Windows, maximum-duration clips on congested networks, physical handset cancellation during transfer and process death during the second save need separate qualification.
+[Build 36](camera-transfers.md) includes cancellation on both physical phones. Native Windows, maximum-duration clips on congested networks and process death during the second save need separate qualification.

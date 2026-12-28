@@ -5,9 +5,16 @@ final class ClipPolicy {
     static final int SIDE = 512;
     static final long RESERVE = 64L * 1024 * 1024;
 
+    // After a manual Stop the transfer contains only pictures already captured.
+    // Input readiness can change while we stay on this camera.
+    static boolean sameCamera(CompanionClient.Status s, long route) {
+        return s != null && route > 0 && route <= 0xffff_ffffL && s.routeId == route
+                && (s.camera || s.reportedCamera) && s.phoneVisible && !s.stowing;
+    }
+
     static boolean matches(PhoneSession client, long route, long stamp, int width, int height, long now) {
         CompanionClient.Status s = client == null ? null : client.status;
-        return s != null && route > 0 && route <= 0xffff_ffffL && stamp == route && s.routeId == route
+        return sameCamera(s, route) && stamp == route
                 && width == SIDE && height == SIDE * 2 && client.routePresented()
                 && client.allowsCamera(s.inputRoute(), now, now, 0);
     }

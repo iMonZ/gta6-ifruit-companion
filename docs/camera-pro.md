@@ -23,7 +23,7 @@ If a moving shot freezes in the saved movie, try **Also save a copy from the PC*
 
 The PC keeps up to 24 MiB of pictures per recording in memory. Build 35 makes room by keeping fewer pictures in closely spaced sequences. Long, detailed shots may look less smooth. The PC releases an unclaimed recording five seconds after its 30 or 60 second window. The download can take up to another minute and uses the same Wi-Fi connection as the live view. Allow space on your phone for both videos. Neither the microphone nor the handset camera is used.
 
-Changing camera screens, disconnecting, leaving the app, a busy relay or running out of memory or storage can prevent the extra save. If you see **Original saved · PC copy unavailable**, the first video is still available. For long recordings, turn the option off. See the [live comparison](camera-source.md) and [longer recording tests](camera-budget.md) for examples.
+Changing camera screens, disconnecting, leaving the app, a busy relay or running out of memory or storage can prevent the extra save. If you see **Original saved · PC copy unavailable** or **Original saved · PC copy skipped**, the first video is still available. Build 36 keeps a download running when camera controls briefly disappear on the same screen. Leaving the camera or switching apps can still stop the download. See the [transfer tests](camera-transfers.md). For long recordings, turn the option off. See the [live comparison](camera-source.md) and [longer recording tests](camera-budget.md) for examples.
 
 ## Check a recording
 

@@ -28,6 +28,7 @@ final class CameraClip {
         SAVED("Saved in Movies/iFruit"),
         COPIED("Saved both videos · Last clip plays the PC copy"),
         ORIGINAL("Original saved · PC copy unavailable"),
+        SKIPPED("Original saved · PC copy skipped"),
         PARTIAL("Low storage · clip saved in Movies/iFruit"),
         NO_SPACE("Storage low · no new clip was saved"),
         TOO_SHORT("Clip too short · record for at least a second"),
@@ -174,21 +175,29 @@ final class CameraClip {
     // Only start the second draft after the original has been published and verified.
     private Outcome saveCopy(ClipStore store) {
         boolean created = false;
+        String stage = "request";
         try {
             if (!store.space()) return Outcome.ORIGINAL;
             SourceCopy.Frames frames = copy.open(queue.firstSource, queue.lastSource);
+            stage = "draft";
             store.create();
             created = true;
             try (BufferedOutputStream file = new BufferedOutputStream(new FileOutputStream(store.draft), 65536)) {
+                stage = "transfer";
                 if (encode(store, new ClipDraft.Writer(file), frames)) throw new LowStorage();
             }
             if (copy.cancelled()) throw new IOException("Cancelled");
+            stage = "publish";
             store.publish(encoded);
             return Outcome.COPIED;
         } catch (Exception unavailable) {
             if (created) {
                 try { store.discard(); } catch (IOException | RuntimeException ignored) {}
             }
+            if (copy.cancelled()) return Outcome.SKIPPED;
+            // Avoid logging endpoints, private storage paths or credentials.
+            android.util.Log.w("iFruit", "PC copy failed stage=" + stage
+                    + " reason=" + unavailable.getClass().getSimpleName());
             return Outcome.ORIGINAL;
         }
     }

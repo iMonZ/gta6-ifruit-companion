@@ -643,7 +643,6 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     }
 
     @Override protected void onPause() {
-        if (clip != null) clip.cancelCopy();
         resumed = false;
         HandsetService.foreground = false;
         main.removeCallbacks(driveTick);
@@ -1117,6 +1116,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     }
 
     private void endSession(boolean stow) {
+        if (clip != null) clip.cancelCopy();
         preview.clear();
         liveNotice.clear();
         notices.stop(sleeping && session != null);
@@ -1426,6 +1426,8 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
 
     private void applyStatus(PhoneSession current, boolean wasLive, CompanionClient.Status s) {
         boolean changed = current.updateStatus(s, now());
+        if (clip != null && saving && !ClipPolicy.sameCamera(current.status, clip.route))
+            clip.cancelCopy();
         if (preview.visible() && !current.showsPreview(preview.route(), now())) preview.clear();
         if (changed) {
             closeCatalogSearch();
@@ -1614,9 +1616,11 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         fitPage(current.status, next);
         if (displayed != null) displayed.release();
         displayed = next;
-        if (clip != null && !recordable(clip.route)) {
-            if (!saving) finishClip();
-            else clip.cancelCopy();
+        if (clip != null) {
+            // A new route can arrive ahead of status. A temporary loss of
+            // controls on the same route must not abort an existing download.
+            if (saving && displayed.route != clip.route) clip.cancelCopy();
+            else if (!saving && !recordable(clip.route)) finishClip();
         }
         if (standby.getVisibility() == View.VISIBLE) {
             standby.setVisibility(View.GONE);
