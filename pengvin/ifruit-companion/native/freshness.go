@@ -44,6 +44,8 @@ func hasIDR(data []byte) bool {
 	return false
 }
 
+const maxTransitLagMS = 100
+
 type decision int
 
 const (
@@ -71,7 +73,7 @@ func (f *freshness) accept(id, stamp string, unit []byte, now time.Time) decisio
 	if f.waiting && now.Sub(f.since) >= 1500*time.Millisecond {
 		return endStream
 	}
-	if offset-f.floor > 100 || (f.waiting && !hasIDR(unit)) {
+	if offset-f.floor > maxTransitLagMS || (f.waiting && !hasIDR(unit)) {
 		if !f.waiting {
 			f.since = now
 			f.waiting = true

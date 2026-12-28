@@ -142,29 +142,63 @@ func TestDatagramSession(t *testing.T) {
 	}
 }
 
-func TestVideoInboxReplacesBlockedPicture(t *testing.T) {
-	q := make(videoInbox, 1)
-	for n := uint64(1); n <= 8; n++ {
-		q.push(videoPicture{n, n * 40, []byte{byte(n)}})
-	}
-	p := <-q
-	if p.number != 8 || p.stamp != 320 || p.unit[0] != 8 || len(q) != 0 {
-		t.Fatal("queued stale video")
+func TestVideoInboxBoundedChain(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		numbers, stamps []uint64
+		key             uint64
+		want            []uint64
+	}{
+		{"short burst", []uint64{1, 2, 3, 4}, []uint64{10, 43, 76, 110}, 1, []uint64{1, 2, 3, 4}},
+		{"new IDR", []uint64{1, 2, 3, 4}, []uint64{10, 43, 76, 110}, 3, []uint64{3, 4}},
+		{"gap", []uint64{1, 2, 4}, []uint64{10, 43, 110}, 1, []uint64{4}},
+		{"age overflow", []uint64{1, 2, 3}, []uint64{10, 60, 111}, 1, []uint64{3}},
+		{"count overflow", []uint64{1, 2, 3, 4, 5}, []uint64{10, 20, 30, 40, 50}, 1, []uint64{5}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			q := newVideoInbox()
+			for i, n := range tc.numbers {
+				kind := byte(0x41)
+				if n == tc.key {
+					kind = 0x65
+				}
+				q.push(videoPicture{n, tc.stamps[i], []byte{0, 0, 0, 1, kind}})
+			}
+			for _, want := range tc.want {
+				select {
+				case <-q.ready:
+				case <-time.After(time.Second):
+					t.Fatal("lost wakeup")
+				}
+				if got := q.pop().number; got != want {
+					t.Fatalf("got %d, want %d", got, want)
+				}
+			}
+			select {
+			case <-q.ready:
+				t.Fatal("stale wakeup")
+			default:
+			}
+		})
 	}
 }
 
-// Model an in-flight game request while the socket reader completes two
-// dependent frames. The skipped frame must still create an IDR boundary.
-func TestVideoPublisherSkipsDependentBacklog(t *testing.T) {
+// Hold the first request while a burst of predicted pictures completes.
+// Every link must reach the decoder, then a real loss must still require IDR.
+func TestVideoPublisherPreservesDependentBurst(t *testing.T) {
 	entered := make(chan struct{})
 	resume := make(chan struct{})
-	delivered := make(chan byte, 4)
+	delivered := make(chan byte, 8)
 	game := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		delivered <- b[len(b)-1]
 		if b[len(b)-1] == 1 {
 			close(entered)
 			<-resume
+		}
+		if b[len(b)-1] == 7 {
+			w.WriteHeader(http.StatusResetContent)
+			return
 		}
 		w.WriteHeader(204)
 	}))
@@ -188,7 +222,7 @@ func TestVideoPublisherSkipsDependentBacklog(t *testing.T) {
 	}
 	v := &packetVideo{id: "test", conn: sender, peer: peer.LocalAddr().(*net.UDPAddr).AddrPort(), tx: feedback, needIDR: true}
 	a := &androidRelay{parent: s, videoContext: context.Background(), udp: v}
-	q := make(videoInbox, 1)
+	q := newVideoInbox()
 	done := make(chan struct{})
 	defer close(done)
 	go a.publishVideo(v, q, done)
@@ -219,10 +253,24 @@ func TestVideoPublisherSkipsDependentBacklog(t *testing.T) {
 		}
 	}
 	expect(1, 204)
-	expect(3, 205)
-	q.push(picture(4, 0x65))
-	expect(4, 204)
-	if len(delivered) != 2 || <-delivered != 1 || <-delivered != 4 {
+	expect(2, 204)
+	expect(3, 204)
+	q.push(picture(5, 0x41))
+	expect(5, 205)
+	q.push(picture(6, 0x65))
+	expect(6, 204)
+	if len(delivered) != 4 || <-delivered != 1 || <-delivered != 2 || <-delivered != 3 || <-delivered != 6 {
 		t.Fatal("published dependent picture or lost IDR")
+	}
+
+	// A refresh requested by the game must also suppress dependent pictures.
+	q.push(picture(7, 0x41))
+	expect(7, 205)
+	q.push(picture(8, 0x41))
+	expect(8, 205)
+	q.push(picture(9, 0x65))
+	expect(9, 204)
+	if len(delivered) != 2 || <-delivered != 7 || <-delivered != 9 {
+		t.Fatal("ignored decoder refresh request")
 	}
 }

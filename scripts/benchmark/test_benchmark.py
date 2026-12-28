@@ -22,7 +22,7 @@ from ram_capture import (
     session,
     trial,
 )
-from read_strip import decode, read_trial
+from read_strip import decode, read_trial, record_symbol
 
 
 def clock_crop(stamp):
@@ -104,6 +104,15 @@ class CaptureTests(unittest.TestCase):
         read_trial(d.name)
         rows = np.loadtxt(d / "age.csv", delimiter=",")
         self.assertEqual(list(rows[:, 2]), [150, 1150])
+        (d / "strip.rgb").unlink()
+        with (d / "symbols").open("w") as f:
+            for value in [12345, 12345, 12346]:
+                record_symbol(f, b"P6\n570 240\n255\n" + clock_crop(value).tobytes())
+        read_trial(d.name)
+        np.testing.assert_array_equal(rows, np.loadtxt(d / "age.csv", delimiter=","))
+        (d / "symbols").write_text("12345 40\n")
+        with self.assertRaises(ValueError):
+            read_trial(d.name)
         timing = stages(
             rows,
             dict(

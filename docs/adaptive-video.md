@@ -1,5 +1,7 @@
 # Adaptive H.264 transport and Vodka presentation
 
+See the [controlled follow-up](recovery-video.md) for the revised receiver and lower-memory comparison.
+
 ## Choosing a transport
 
 In **Share to game**, enable **Use hardware H.264 for motion**. New installs use **Auto**. Existing preferences are preserved. To opt in after an earlier preview saved a TCP or UDP choice, explicitly select Auto.

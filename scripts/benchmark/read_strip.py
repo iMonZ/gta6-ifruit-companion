@@ -1,11 +1,12 @@
 """Decode benchmark timestamp stripes and match exact logged encoder inputs."""
 
+import io
 import re
 import sys
 
 import numpy as np
 
-from ram_capture import BOTTOM, FRAME_BYTES, TOP, WIDTH, session
+from ram_capture import BOTTOM, FRAME_BYTES, TOP, WIDTH, record_strip, session
 
 
 def decode(color):
@@ -41,6 +42,33 @@ def decode(color):
     ), contrast[best]
 
 
+def record_symbol(stream, ppm):
+    """Decode one verified crop immediately, retaining only a stamp and margin."""
+    buf = io.BytesIO()
+    record_strip(buf, ppm)
+    strip = np.frombuffer(buf.getbuffer(), np.uint8).reshape(-1, WIDTH, 3)
+    print(*(decode(strip) or (-1, 0)), file=stream)
+
+
+def symbols(path, count):
+    compact = path / "symbols"
+    raw = path / "strip.rgb"
+    if compact.exists():
+        lines = compact.read_text().splitlines()
+        if raw.exists() or len(lines) != count:
+            raise ValueError("Ambiguous or incomplete recording")
+        for line in lines:
+            stamp, margin = line.split()
+            yield int(stamp), float(margin)
+        return
+    if raw.stat().st_size != count * FRAME_BYTES:
+        raise ValueError("Incomplete recording")
+    strips = np.memmap(
+        raw, dtype=np.uint8, mode="r", shape=(count, BOTTOM - TOP, WIDTH, 3)
+    )
+    yield from map(decode, strips)
+
+
 def read_trial(name):
     if not re.fullmatch(r"[a-zA-Z0-9_-]+", name):
         raise ValueError("Invalid trial name")
@@ -54,21 +82,11 @@ def read_trial(name):
         for t, a, b, u in (row for row in meta if row[0] == "clock")
     ]
     frames = [m for m in meta if m[0] == "frame"]
-    if (
-        len(clock) != 6
-        or (path / "strip.rgb").stat().st_size != len(frames) * FRAME_BYTES
-    ):
+    if len(clock) != 6 or not frames:
         raise ValueError("Incomplete recording")
     offset = min(clock)[1]
-    strips = np.memmap(
-        path / "strip.rgb",
-        dtype=np.uint8,
-        mode="r",
-        shape=(len(frames), BOTTOM - TOP, WIDTH, 3),
-    )
     rows = []
-    for (_, n, a, b), strip in zip(frames, strips):
-        value = decode(strip)
+    for (_, n, a, b), value in zip(frames, symbols(path, len(frames)), strict=True):
         if value is None:
             continue
         stamp, margin = value

@@ -1,0 +1,5 @@
+trial,kind,start_ms,gap_ms,outputs,writes,interior_writes,adjacent_write_ms,burst_pictures_10ms,capture_gap_ms,submit_gap_ms,phone_peak,router_peak,uplink_peak
+pg-new-r-auto,arrival,4679.625,109.196,1,1,0,108.212,1,28.76,,,,4.42
+pg-old-r-auto,arrival,4776.96,100.291,1,1,0,101.88,1,71.48,,4.03,,5.54
+pg-old-r-auto,arrival,11018.466,109.428,2,2,0,33.674,2,28.43,,31.3,,
+vod-old-r-auto,arrival,4489.083,111.746,1,1,0,114.461,1,35.37,26.0,6.94,1.99,

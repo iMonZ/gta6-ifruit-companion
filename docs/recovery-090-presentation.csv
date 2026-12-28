@@ -1,0 +1,5 @@
+trial,submits,newer_at_submit,changed_since_last_submit,record_to_prepare_p50_us,record_to_prepare_p95_us,prepare_p50_us,prepare_p95_us,changed_prepare_p50_us,changed_prepare_p95_us
+vod-new-f-auto,2529,276,1482,3784.0,15825.8,463.0,1091.0,731.5,1180.9
+vod-new-r-auto,2534,252,1462,3777.0,15069.65,468.5,1063.7,741.5,1132.9
+vod-old-f-auto,2539,250,1483,3782.0,14457.0,496.0,1080.2,748.0,1154.9
+vod-old-r-auto,2515,270,1459,3753.0,15763.0,490.0,1123.0,785.0,1185.7

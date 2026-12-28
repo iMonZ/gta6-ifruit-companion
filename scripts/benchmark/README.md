@@ -90,3 +90,18 @@ cmp latches.csv docs/adaptive-090-latches.csv
 ```
 
 The five fields in each latch trace are host time in milliseconds, the revision at command recording, the revision submitted, microseconds from recording to preparation and microseconds in preparation. A revision can change between submissions even when the revision selected at recording is still current at submission. The first sample has no preceding submission to compare against.
+
+## Bounded-memory recording and recovery checks
+
+The [recovery comparison](../../docs/recovery-video.md) decoded the stripe after each capture. To use compact mode in the capture loop above, open `folder / "symbols"` in exclusive text mode instead of opening the binary strip. Call `read_strip.record_symbol(stream, ppm)` once per sample, including unreadable frames. Retain the same capture times, six clock probes and encoder log. Each row stores the decoded timestamp and contrast margin, or `-1 0` for an unreadable sample. Keep a sample cap on the loop. The same reader accepts either format and refuses a mixed or truncated recording. This saves RAM at the cost of doing the stripe search during recording.
+
+Each separate pause trace contains three pairs of `hold host_ms seq` and `resume host_ms seq` around a 93 ms publisher sleep. The socket reader continues normally. The file also contains `complete` and `udp` rows as defined above. Run from the extracted evidence root.
+
+```bash
+python3 scripts/benchmark/recovery.py bursts > pauses.csv
+cmp pauses.csv docs/recovery-090-pauses.csv
+python3 scripts/benchmark/presentation.py evidence > presentation.csv
+cmp presentation.csv docs/recovery-090-presentation.csv
+```
+
+Counts include pictures assembled before resume with a sequence above the triggering picture. Assembly timestamps have microsecond resolution, publisher timestamps millisecond resolution. A skipped picture may have been superseded by a keyframe. The time to the first accepted AVC picture uses the relay's game reply timestamp. Blank times mean no acceptance was observed before the next pause or end of the trace.
