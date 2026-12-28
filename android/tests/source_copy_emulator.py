@@ -1,0 +1,122 @@
+"""Camera Pro PC copy through the pinned relay on a disposable Android emulator."""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import threading
+import time
+import urllib.parse
+import urllib.request
+
+import emulator
+from camera_emulator import decode, picture, recording, saved
+from emulator import adb, shell, tap, views, wait_for
+
+
+def exercise(f, port, code, local, apk, *, slow=False):
+    shell('settings put secure immersive_mode_confirmations confirmed')
+    shell('wm dismiss-keyguard')
+    adb('install', '--no-incremental', '-r', apk)
+    request = urllib.request.Request(local + '/secure-qr', method='POST',
+                                     headers={'Origin': local, 'X-iFruit-Setup': '1'})
+    with urllib.request.urlopen(request, timeout=5) as res:
+        link = subprocess.check_output(['zbarimg', '-q', '--raw', '-'], input=res.read()).decode().strip()
+    host, = urllib.parse.parse_qs(urllib.parse.urlsplit(link).query)['host']
+    assert host.startswith('https://127.0.0.1:')
+    endpoint = 'tcp:' + host.rsplit(':', 1)[1]
+    adb('reverse', endpoint, endpoint)
+    shell('am', 'start', '-W', '-a', 'android.intent.action.VIEW',
+          '-c', 'android.intent.category.BROWSABLE', '-d', "'" + link + "'")
+    wait_for(lambda: 'connectBtn' in views())
+    for _ in range(5):
+        ui = views()
+        if 'chkSourceCopy' in ui:
+            break
+        shell('input swipe 500 1770 500 950 400')
+    assert ui['chkSourceCopy'].get('checked') == 'false'
+    tap(ui['chkSourceCopy'])
+    assert views()['chkSourceCopy'].get('checked') == 'true'
+    for _ in range(5):
+        ui = views()
+        if 'connectBtn' in ui:
+            break
+        shell('input swipe 500 950 500 1770 400')
+    frames = [picture(49, i) for i in range(20)]
+    f.camera, f.frame_route, f.image = True, 49, frames[0]
+    done = threading.Event()
+
+    def animate():
+        i = 0
+        while not done.wait(.08):
+            frame = frames[i % len(frames)]
+            stamp = b'\xff\xef\x00\x14IFTS1:%012X' % (i * 80_000)
+            f.image = frame[:20] + stamp + frame[20:]
+            i += 1
+
+    worker = threading.Thread(target=animate, daemon=True)
+    worker.start()
+    try:
+        tap(ui['connectBtn'])
+        wait_for(lambda: 'camRecord' in views(), timeout=14)
+        button = views()['camRecord']
+        before = saved()
+        tap(button)
+        time.sleep(2.5)
+        assert recording(button)
+        tap(button)
+        wait_for(lambda: len(saved() - before) == 2, timeout=20)
+        original, copy = sorted(saved() - before)
+        stamps = decode(original, 'original')
+        recovered = decode(copy, 'pc-copy')
+        assert recovered[-1] >= stamps[-1] * .8
+        assert all(abs(t - round(t / .08) * .08) < .001 for t in recovered)
+        assert not f.bad_auth
+        if slow:
+            before = saved()
+            tap(views()['camRecord'])
+            time.sleep(3)
+            tap(button)
+            wait_for(lambda: len(saved() - before) >= 1)
+            original, = saved() - before
+            digest = shell('sha256sum', original)
+            skip = views()['camRecord']
+            assert skip.get('text') == 'Skip copy' and skip.get('enabled') == 'true'
+            tap(skip)
+            wait_for(lambda: views()['camRecord'].get('content-desc') == 'Record silent game video')
+            assert saved() - before == {original}
+            assert shell('sha256sum', original) == digest
+            decode(original, 'skipped-copy-original')
+        # Automatic camera exit closes the recording without a second save.
+        before = saved()
+        tap(views()['camRecord'])
+        time.sleep(1.6)
+        f.camera, f.frame_route = False, 50
+        wait_for(lambda: len(saved() - before) == 1)
+        wait_for(lambda: 'camRecord' not in views())
+        path, = saved() - before
+        decode(path, 'interrupted-original')
+    finally:
+        done.set()
+        worker.join(2)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--slow', action='store_true', help='delay the test relay to exercise Skip copy')
+    if not parser.parse_args().slow:
+        emulator.main(exercise)
+    else:
+        # Apply only to the disposable test helper. Leave the signed app unchanged.
+        source = emulator.ROOT / 'pengvin/ifruit-companion/native/camera_copy.go'
+        text = source.read_text()
+        loop = 'for _, jpg := range frames {'
+        assert text.count(loop) == 2
+        with tempfile.TemporaryDirectory() as tmp:
+            overlay, helper = Path(tmp) / 'overlay.json', Path(tmp) / source.name
+            left, right = text.rsplit(loop, 1)
+            helper.write_text(left + loop + '\n time.Sleep(180 * time.Millisecond)\n' + right)
+            overlay.write_text(json.dumps({'Replace': {str(source): str(helper)}}))
+            os.environ['GOFLAGS'] = f'-overlay={overlay}'
+            emulator.main(lambda *args: exercise(*args, slow=True))

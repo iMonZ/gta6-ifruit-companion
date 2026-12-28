@@ -28,6 +28,7 @@ import (
 // The Android listener is pinned and has its own credentials. A previously
 // paired HTTP browser can neither redeem a tile QR nor upload a screen.
 type androidRelay struct {
+	copies       cameraCopies
 	videoContext context.Context
 	videoMu      sync.Mutex
 	udp          *packetVideo
@@ -195,6 +196,19 @@ func (a *androidRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte(a.bearer())) != 1 {
 		http.Error(w, "invalid pairing", 403)
 		return
+	}
+	if r.Method == "POST" && (r.URL.Path == "/api/clip/start" || r.URL.Path == "/api/clip/finish" || r.URL.Path == "/api/clip/cancel") {
+		if !a.parent.pairingCurrent() {
+			w.WriteHeader(403)
+			return
+		}
+		a.copies.serve(w, r)
+		return
+	}
+	if r.Method == "GET" && r.URL.Path == "/stream" && r.Header.Get("X-iFruit-Camera-Timing") == "1" {
+		var detach func()
+		r, detach = a.copies.subscribe(r)
+		defer detach()
 	}
 	if companionRoute(r.Method, r.URL.Path) {
 		// Reuse normal allowlisting, stream framing, WS handling and unpair.

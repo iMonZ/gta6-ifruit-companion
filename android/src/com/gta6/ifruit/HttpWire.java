@@ -105,6 +105,8 @@ final class HttpWire {
                     + (uri.getRawQuery() == null ? "" : "?" + uri.getRawQuery());
         }
 
+        boolean pinned() { return tls && !digest.isEmpty(); }
+
         Socket connect(Socket raw) throws IOException {
             raw.setTcpNoDelay(true);
             raw.setKeepAlive(true);
@@ -112,7 +114,7 @@ final class HttpWire {
             raw.connect(new InetSocketAddress(host, port), 3000);
             if (!tls) return raw;
             SSLSocketFactory factory = digest.isEmpty() ? (SSLSocketFactory) SSLSocketFactory.getDefault()
-                    : pinned(host, digest);
+                    : HttpWire.pinned(host, digest);
             SSLSocket socket = (SSLSocket) factory.createSocket(raw, host, port, true);
             socket.setSoTimeout(3500);
             SSLParameters parameters = socket.getSSLParameters();

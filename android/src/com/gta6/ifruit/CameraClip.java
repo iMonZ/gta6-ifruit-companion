@@ -26,6 +26,8 @@ import static com.gta6.ifruit.ClipPolicy.SIDE;
 final class CameraClip {
     enum Outcome {
         SAVED("Saved in Movies/iFruit"),
+        COPIED("Saved both videos · Last clip plays the PC copy"),
+        ORIGINAL("Original saved · PC copy unavailable"),
         PARTIAL("Low storage · clip saved in Movies/iFruit"),
         NO_SPACE("Storage low · no new clip was saved"),
         TOO_SHORT("Clip too short · record for at least a second"),
@@ -56,6 +58,9 @@ final class CameraClip {
     private static final android.graphics.Rect CROP = new android.graphics.Rect(0, 0, SIDE, SIDE);
     private MjpegStream.Reader source;
     private int encoded;
+    private SourceCopy copy;
+    private volatile boolean requested;
+    private Runnable copying;
 
     CameraClip(Context context, long route, Runnable started, Result result) {
         this.route = route;
@@ -71,6 +76,20 @@ final class CameraClip {
         source = reader;
         reader.attach(queue);
         worker.execute(this::save);
+    }
+
+    void requestCopy(CompanionClient client, String viewer, Runnable copying) {
+        this.copying = copying;
+        copy = new SourceCopy(client, route, viewer);
+    }
+
+    void manualStop() {
+        requested = true;
+        stop();
+    }
+
+    void cancelCopy() {
+        if (copy != null) copy.cancel();
     }
 
     void stop() {
@@ -124,11 +143,15 @@ final class CameraClip {
             created = true;
             boolean lowSpace;
             try (BufferedOutputStream file = new BufferedOutputStream(new FileOutputStream(store.draft), 65536)) {
-                lowSpace = encode(store, new ClipDraft.Writer(file));
+                lowSpace = encode(store, new ClipDraft.Writer(file), null);
             }
             stop();
             store.publish(encoded);
             outcome = lowSpace ? Outcome.PARTIAL : Outcome.SAVED;
+            if (copy != null && requested && !lowSpace) {
+                main.post(copying);
+                outcome = saveCopy(store);
+            }
         } catch (LowStorage | TooShort stopped) {
             if (created && !store.draft.delete()) android.util.Log.w("iFruit", "Short draft retained");
             outcome = stopped instanceof LowStorage ? Outcome.NO_SPACE : Outcome.TOO_SHORT;
@@ -139,12 +162,35 @@ final class CameraClip {
                     : store.draft.isFile() ? Outcome.RETRY : Outcome.FAILED;
         } finally {
             stop();
+            if (copy != null) copy.close();
             pixels.recycle();
         }
         report(store, result, outcome);
     }
 
-    private boolean encode(ClipStore store, ClipDraft.Writer writer) throws Exception {
+    // Only start the second draft after the original has been published and verified.
+    private Outcome saveCopy(ClipStore store) {
+        boolean created = false;
+        try {
+            if (!store.space()) return Outcome.ORIGINAL;
+            SourceCopy.Frames frames = copy.open(queue.firstSource, queue.lastSource);
+            store.create();
+            created = true;
+            try (BufferedOutputStream file = new BufferedOutputStream(new FileOutputStream(store.draft), 65536)) {
+                if (encode(store, new ClipDraft.Writer(file), frames)) throw new LowStorage();
+            }
+            if (copy.cancelled()) throw new IOException("Cancelled");
+            store.publish(encoded);
+            return Outcome.COPIED;
+        } catch (Exception unavailable) {
+            if (created) {
+                try { store.discard(); } catch (IOException | RuntimeException ignored) {}
+            }
+            return Outcome.ORIGINAL;
+        }
+    }
+
+    private boolean encode(ClipStore store, ClipDraft.Writer writer, SourceCopy.Frames frames) throws Exception {
         MediaFormat format = MediaFormat.createVideoFormat("video/avc", SIDE, SIDE);
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         format.setInteger(MediaFormat.KEY_BIT_RATE, 3_000_000);
@@ -164,18 +210,23 @@ final class CameraClip {
                 opts.inMutable = true;
                 Bitmap decoded = null;
                 try {
-                    surface.submit(pixels, 0);
-                    output.drain(false);
-                    main.post(started);
+                    if (frames == null) {
+                        surface.submit(pixels, 0);
+                        output.drain(false);
+                        main.post(started);
+                    }
                     ClipQueue.Sample slot = new ClipQueue.Sample();
-                    while ((slot = queue.take(slot)) != null) {
+                    while ((slot = frames == null ? queue.take(slot) : frames.next()) != null) {
+                        if (frames != null && copy.cancelled()) throw new IOException("Cancelled");
                         if (slot.ptsUs >= checkAt) {
                             if (!store.space()) { low = true; break; }
                             checkAt = slot.ptsUs + 1_000_000;
                         }
                         decoded = MjpegStream.decode(slot.bytes, slot.length, opts, decoded);
-                        if (decoded == null || decoded.getWidth() != SIDE || decoded.getHeight() != SIDE * 2)
+                        if (decoded == null || decoded.getWidth() != SIDE || decoded.getHeight() != SIDE * 2) {
+                            if (frames != null) throw new IOException("Invalid PC picture");
                             break;
+                        }
                         canvas.drawBitmap(decoded, CROP, CROP, null);
                         surface.submit(pixels, slot.ptsUs * 1000);
                         output.drain(false);
@@ -190,7 +241,7 @@ final class CameraClip {
                     throw new TooShort();
                 }
                 encoded = output.count;
-                android.util.Log.i("iFruit", "Camera clip received=" + queue.received
+                if (frames == null) android.util.Log.i("iFruit", "Camera clip received=" + queue.received
                         + " timed=" + queue.timed + " sampled=" + queue.sampled
                         + " overflow=" + queue.overflow + " encoded=" + output.count
                         + " maxReadUs=" + queue.maxReadUs + " readsOver100ms=" + queue.slowReads

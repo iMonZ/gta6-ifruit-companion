@@ -207,7 +207,7 @@ With the [optional Garage Lens build](../pengvin/ifruit-companion/sdk/README.md#
 | Controller mode | Drag to move and hold for **X**. You can invert vertical swipes in **Setup**. |
 | Back | Tap with two fingers, swipe right from the left edge, use Android Back or tap **Back** in the sheet. |
 | Extra buttons | Use **Select**, **X**, **Y**, **LB** and **RB** when offered. Some PengVIn apps also offer **Wheel up**, **Wheel down** and **Rotate**. |
-| Camera | Drag or turn on gyro to aim. Pinch or tap **+** and **−** to zoom. Use **Photo**, **Selfie**, **Light** or **Exit**. Let the photo finish saving before going back. |
+| Camera | Drag or turn on gyro to aim. Pinch or tap **+** and **−** to zoom. Use **Photo**, **Selfie**, **Light** or **Exit**. Let the photo finish saving before going back. On Android, tap **Record** to start a [silent video](camera-pro.md). [PC copy](camera-pro.md#save-a-second-video-from-the-pc) can fill Wi-Fi gaps in short recordings. |
 | Stow | Tap **Stow** when available. If you close iFruit in the game, it stays closed until you wake it. |
 
 **Loading…** means the next page is still opening. **Loading… · Back** means Back is already available. Early taps are discarded. Lift your finger and tap again when the label disappears. If **View only** or **Use the in-game phone** appears, use the desktop controls for that page. Closing the page restores normal touch.

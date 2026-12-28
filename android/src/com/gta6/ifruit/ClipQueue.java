@@ -23,6 +23,7 @@ final class ClipQueue {
     private boolean closed;
     private long baseUs = -1, startUs, lastUs, dueUs = PERIOD_US;
     int received, timed, overflow, sampled;
+    long firstSource = -1, lastSource = -1;
     int slowReads, slowHandoffs;
     long maxReadUs, maxHandoffUs;
     private long previousReadUs = -1;
@@ -64,6 +65,8 @@ final class ClipQueue {
         long pts = elapsedUs;
         long source = frame.publishedUs();
         if (source >= 0) {
+            if (firstSource < 0) firstSource = source;
+            lastSource = source;
             if (baseUs < 0) {
                 baseUs = source;
                 startUs = elapsedUs;

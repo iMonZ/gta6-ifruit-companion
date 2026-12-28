@@ -7,7 +7,7 @@ sdk="${ANDROID_HOME:-$HOME/Android/sdk}/platforms/android-${ANDROID_PLATFORM:-35
 tmp=$(mktemp -d)
 trap 'find "$tmp" -delete' EXIT
 javac --release 11 -classpath "$sdk" -d "$tmp" \
-  "$src"/{Handset,CompanionClient,MjpegStream,ClipPolicy,HttpWire,ShareStats,ShareWire,ShareDatagram,ShareTransport,PhoneSession,PhonePrompt,PhoneSound,WsClient}.java \
+  "$src"/{Handset,CompanionClient,MjpegStream,SourceCopy,ClipPolicy,HttpWire,ShareStats,ShareWire,ShareDatagram,ShareTransport,PhoneSession,PhonePrompt,PhoneSound,WsClient}.java \
   "${1:-$src/ClipQueue.java}" "$root/android/tests/transport/TransportTest.java" \
   "$root/scripts/benchmark/CameraTimeline.java"
 java -ea -cp "$tmp:$sdk" com.gta6.ifruit.CameraTimeline

@@ -72,6 +72,9 @@ func startStream(body io.ReadCloser, camera bool, flow *cameraFlow) *videoBody {
 				route = cameraRoute(part)
 			}
 			now := time.Now()
+			if flow != nil && flow.capture != nil {
+				flow.capture.observe(part, route)
+			}
 			if flow != nil && !flow.admit(now, len(part), route, lastRoute) {
 				continue
 			}

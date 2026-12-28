@@ -21,6 +21,7 @@ func streamClient(conn net.Conn) *client {
 }
 
 type cameraFlow struct {
+	capture         *captureStream
 	trace, adaptive bool
 	started         time.Time
 	lastBlock       atomic.Int64

@@ -391,6 +391,8 @@
                 <CheckBox android:id="@+id/chkVolumeShutter" style="@style/Preference" android:text="Use volume buttons for photos"/>
                 <CheckBox android:id="@+id/chkVolumeRecord" style="@style/Preference" android:text="Use volume down for video instead"/>
                 <TextView style="@style/Hint" android:layout_width="match_parent" android:text="Record silent game camera clips to Movies/iFruit. Tap Last clip in the camera to play one back."/>
+                <CheckBox android:id="@+id/chkSourceCopy" style="@style/Preference" android:text="Also save a copy from the PC"/>
+                <TextView style="@style/Hint" android:layout_width="match_parent" android:text="For clips up to 30 seconds with secure Android pairing. The PC buffers game camera frames in memory for up to 35 seconds to reduce Wi-Fi gaps. Tap Stop and stay in the camera until copying finishes. The second video may be shorter."/>
                 <CheckBox android:id="@+id/chkOverlay" style="@style/Preference" android:text="Show touch hints"/>
                 <CheckBox android:id="@+id/chkLockPortrait" style="@style/Preference" android:text="Lock portrait orientation"/>
                 <CheckBox android:id="@+id/chkPhoneWeapon" style="@style/Preference" android:text="Phone weapon gyro/swing"/>

@@ -417,6 +417,12 @@ func (s *relay) connect(network, address string) {
 				if c, _ := resp.Request.Context().Value(clientKey{}).(*client); c != nil {
 					if camera {
 						flow = newCameraFlow()
+						if capture, ok := resp.Request.Context().Value(captureKey{}).(*captureStream); ok {
+							if flow == nil {
+								flow = &cameraFlow{started: time.Now()}
+							}
+							flow.capture = capture
+						}
 						c.flow.Store(flow)
 					}
 					if tcp, ok := c.Conn.(*net.TCPConn); ok && flow.limitBuffer(c.secure) {

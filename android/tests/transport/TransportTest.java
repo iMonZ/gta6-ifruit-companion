@@ -469,6 +469,48 @@ public final class TransportTest {
         return f;
     }
 
+    private static byte[] sourceMovie(long... stamps) throws IOException {
+        java.io.ByteArrayOutputStream data = new java.io.ByteArrayOutputStream();
+        java.io.DataOutputStream out = new java.io.DataOutputStream(data);
+        out.writeInt(stamps.length);
+        for (long time : stamps) {
+            MjpegStream.Jpeg jpeg = cameraFrame(time);
+            out.writeInt(jpeg.length);
+            out.write(jpeg.bytes);
+        }
+        return data.toByteArray();
+    }
+
+    private static SourceCopy.Frames sourceReader(byte[] bytes) throws IOException {
+        return new SourceCopy.Frames(new java.io.DataInputStream(
+                new ByteArrayInputStream(bytes)), 49, 10_000, 1_010_000);
+    }
+
+    private static void sourceMovieChecks() throws Exception {
+        byte[] good = sourceMovie(50_000, 300_000, 1_010_000);
+        SourceCopy.Frames frames = sourceReader(good);
+        assert frames.next().ptsUs == 0;
+        assert frames.next().ptsUs == 250_000;
+        assert frames.next().ptsUs == 960_000;
+        assert frames.next() == null;
+        byte[] wrong = good.clone();
+        wrong[8 + 19] = '2';
+        byte[] large = good.clone();
+        large[4] = 1;
+        byte[] corrupt = good.clone();
+        corrupt[corrupt.length - 1] = 0;
+        for (byte[] bad : new byte[][]{wrong, large, corrupt, Arrays.copyOf(good, good.length - 1),
+                sourceMovie(), sourceMovie(0, 1_010_000), sourceMovie(10_000, 1_010_001),
+                sourceMovie(10_000, 10_000, 1_010_000), sourceMovie(10_000, 810_000),
+                sourceMovie(10_000, 900_000, 700_000, 1_010_000)}) {
+            try {
+                SourceCopy.Frames reader = sourceReader(bad);
+                while (reader.next() != null) { }
+                throw new AssertionError("Accepted invalid copy");
+            } catch (IOException expected) { }
+        }
+    }
+
     private static void delayedCameraPictures() throws Exception {
         // Six real pictures survive a long read. One crosses the old one-second
         // threshold and the following ones quickly catch up to the live view.
@@ -1270,6 +1312,7 @@ public final class TransportTest {
         latestDuringSlowDecode();
         jpegDimensions();
         jpegRoutes();
+        sourceMovieChecks();
         delayedCameraPictures();
         clipBurst();
         assert body(CHUNKED + "2;ext=1\r\n{}\r\n0\r\nTrailer: ok\r\n\r\n").equals("{}");

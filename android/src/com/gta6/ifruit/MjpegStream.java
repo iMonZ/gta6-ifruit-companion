@@ -150,7 +150,12 @@ public final class MjpegStream implements Runnable {
             queue.close();
         }
 
-        Reader(InputStream input) { this.input = input; }
+        final String viewer;
+        Reader(InputStream input) { this(input, null); }
+        Reader(InputStream input, String viewer) {
+            this.input = input;
+            this.viewer = viewer;
+        }
 
         @Override public void run() {
             Jpeg next = new Jpeg();
@@ -214,7 +219,8 @@ public final class MjpegStream implements Runnable {
             try (Socket raw = new Socket()) {
                 activeSocket = raw;
                 if (!running) return;
-                Reader reader = new Reader(openStream(raw));
+                String viewer = java.util.UUID.randomUUID().toString().replace("-", "");
+                Reader reader = new Reader(openStream(raw, viewer), viewer);
                 connection = reader;
                 // Closing the socket on stop or reconnect unblocks this reader.
                 new Thread(reader, "iFruit-MJPEG").start();
@@ -269,7 +275,7 @@ public final class MjpegStream implements Runnable {
         }
     }
 
-    private InputStream openStream(Socket raw) throws IOException {
+    private InputStream openStream(Socket raw, String viewer) throws IOException {
         HttpWire.Endpoint endpoint = new HttpWire.Endpoint(client.streamUrl());
         raw.setReceiveBufferSize(131072);
         Socket connected = endpoint.connect(raw);
@@ -278,6 +284,7 @@ public final class MjpegStream implements Runnable {
         String request = "GET " + endpoint.path + " HTTP/1.1\r\n"
                 + "Host: " + endpoint.authority + "\r\n"
                 + (client.authHeader == null ? "" : "Authorization: " + client.authHeader + "\r\n")
+                + (endpoint.pinned() ? "X-iFruit-Viewer: " + viewer + "\r\n" : "")
                 + "X-iFruit-Camera-Timing: 1\r\n"
                 + "Accept: multipart/x-mixed-replace\r\n"
                 + "Connection: close\r\n\r\n";

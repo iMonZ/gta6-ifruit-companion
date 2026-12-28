@@ -118,7 +118,8 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     // draws its own buttons; gyro aiming sends rotation deltas to /api/look.
     private LinearLayout cameraBar;
     private final VolumeShutter volumeKeys = new VolumeShutter();
-    private CheckBox volumeShutter, volumeRecord;
+    private CheckBox volumeShutter, volumeRecord, sourceCopy;
+    private boolean copying;
     private boolean volumeRecordEnabled;
     private Button record, review, recoverDraft;
     private CameraClip clip;
@@ -305,6 +306,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         smooth = findViewById(R.id.chkSmooth);
         volumeShutter = findViewById(R.id.chkVolumeShutter);
         volumeRecord = findViewById(R.id.chkVolumeRecord);
+        sourceCopy = findViewById(R.id.chkSourceCopy);
         phoneWeaponChk = findViewById(R.id.chkPhoneWeapon);
         connect = findViewById(R.id.connectBtn);
         density = getResources().getDisplayMetrics().density;
@@ -637,6 +639,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     }
 
     @Override protected void onPause() {
+        if (clip != null) clip.cancelCopy();
         resumed = false;
         HandsetService.foreground = false;
         main.removeCallbacks(driveTick);
@@ -787,6 +790,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         smooth.setChecked(prefs.getBoolean("smooth_camera", true));
         volumeShutter.setChecked(prefs.getBoolean("volume_shutter", false));
         volumeRecord.setChecked(prefs.getBoolean("volume_record", false));
+        sourceCopy.setChecked(prefs.getBoolean("source_copy", false));
         phoneWeaponChk.setChecked(Config.phoneWeaponEnabled(this));
         stopWeaponSensors();
         setupMsg.setVisibility(View.GONE);
@@ -849,6 +853,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
                     prefs.edit().putBoolean("smooth_camera", smooth.isChecked())
                             .putBoolean("volume_shutter", volumeShutter.isChecked())
                             .putBoolean("volume_record", volumeRecord.isChecked())
+                            .putBoolean("source_copy", sourceCopy.isChecked())
                             .putBoolean("follow_game", followGame.isChecked())
                             .putBoolean("handset", handset.isChecked()).apply();
                     stopService(new Intent(this, HandsetService.class));
@@ -1602,7 +1607,10 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         fitPage(current.status, next);
         if (displayed != null) displayed.release();
         displayed = next;
-        if (clip != null && !saving && !recordable(clip.route)) finishClip();
+        if (clip != null && !recordable(clip.route)) {
+            if (!saving) finishClip();
+            else clip.cancelCopy();
+        }
         if (standby.getVisibility() == View.VISIBLE) {
             standby.setVisibility(View.GONE);
             applyCameraMode(current.status.camera && canTouch());
@@ -2013,7 +2021,11 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
             Object started = v.getTag();
             v.setTag(null);
             if (!v.isShown() || (started != null && !started.equals(gyroGeneration))) return;
-            if ("record".equals(action)) toggleClip();
+            if ("record".equals(action) && copying && clip != null) {
+                clip.cancelCopy();
+                copying = false;
+                updateRecorder();
+            } else if ("record".equals(action)) toggleClip();
             else cameraAction(action);
         });
     }
@@ -2048,7 +2060,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
             return;
         }
         if (clip != null) {
-            finishClip();
+            finishClip(true);
             return;
         }
         MjpegStream.Reader source = displayed == null ? null : displayed.owner.recordingSource();
@@ -2066,6 +2078,15 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
             updateRecorder();
             record.announceForAccessibility("Recording video");
         }, this::recordingFinished);
+        if (prefs.getBoolean("source_copy", false)) {
+            clip.requestCopy(session.client, source.viewer, () -> {
+                if (isDestroyed()) return;
+                copying = true;
+                updateRecorder();
+                record.announceForAccessibility("Original saved. Getting PC copy. Tap to skip.");
+                Toast.makeText(this, "Original saved · copying from PC…", Toast.LENGTH_SHORT).show();
+            });
+        }
         recordingAt = now();
         clip.begin(displayed.image, source);
         feedback(HapticFeedbackConstants.VIRTUAL_KEY);
@@ -2082,6 +2103,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
 
     private void recordingFinished(CameraClip.Outcome outcome, boolean pending) {
         clip = null;
+        copying = false;
         draftPending = pending;
         preparing = saving = false;
         main.removeCallbacks(clipTick);
@@ -2134,11 +2156,14 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         }
     };
 
-    private void finishClip() {
+    private void finishClip() { finishClip(false); }
+
+    private void finishClip(boolean manual) {
         if (clip == null || saving) return;
         saving = true;
         main.removeCallbacks(clipTick);
-        clip.stop();
+        if (manual) clip.manualStop();
+        else clip.stop();
         updateRecorder();
         if (!preparing) record.announceForAccessibility("Recording stopped");
     }
@@ -2146,18 +2171,18 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     private void updateRecorder() {
         boolean active = clip != null && !preparing && !saving;
         long seconds = (now() - recordingAt) / 1000;
-        String label = saving ? "Saving…" : preparing ? "Starting…" : active
+        String label = copying ? "Skip copy" : saving ? "Saving…" : preparing ? "Starting…" : active
                 ? String.format(Locale.US, "■ Stop %02d:%02d", seconds / 60, seconds % 60)
                 : draftPending ? "Recover" : "● Record";
         if (!label.contentEquals(record.getText())) {
             record.setText(label);
-            record.setContentDescription(saving ? "Saving video"
+            record.setContentDescription(copying ? "Original saved, skip PC copy" : saving ? "Saving video"
                     : preparing ? "Starting video, tap to stop" : active
                     ? "Stop recording, " + seconds + " seconds"
                     : draftPending ? "Recover interrupted recording" : "Record silent game video");
         }
         record.setActivated(active);
-        record.setEnabled(!saving && !checkingDraft);
+        record.setEnabled((!saving || copying) && !checkingDraft);
         recoverDraft.setVisibility(draftPending ? View.VISIBLE : View.GONE);
         recoverDraft.setEnabled(!saving);
         review.setEnabled(!saving && clip == null && prefs.contains("last_clip"));

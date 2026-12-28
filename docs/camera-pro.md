@@ -11,6 +11,19 @@ Use the in-game phone camera on your Android handset. The app records the moving
 
 See [gyro controls and build 30 measurements](camera-gyro-30.md) for sensitivity settings and pan response. Gyro smoothing affects how the game responds to hand movement. It cannot remove shake that comes from the game itself or restore missing frames.
 
+## Save a second video from the PC
+
+If a moving shot freezes in the saved movie, try **Also save a copy from the PC** in Android **Setup**. The option starts off. It requires [secure Android pairing](guide.md#scan-the-qr), build 34 or newer, a matching native relay and a game that sends timed camera pictures.
+
+1. Enable the option and tap **Save and connect**.
+2. In the game camera, record for a few seconds, up to 30 seconds. Tap **Stop** or use the configured volume shortcut.
+3. Stay in the camera while the second copy downloads. **Skip copy** cancels the transfer. The original is already saved at this stage.
+4. If both videos save, **Last clip** plays the PC copy. Find both videos in **Movies/iFruit**. The earlier file is the phone recording. The PC copy can start later and end earlier, so keep the original until you have reviewed both.
+
+The PC keeps camera pictures in memory while recording. It can hold up to 24 MiB per recording for up to 35 seconds before download. The download can take up to another minute and uses the same Wi-Fi connection as the live view. Allow space on your phone for both videos. Neither the microphone nor the handset camera is used.
+
+Changing camera screens, disconnecting, leaving the app, a busy relay or running out of memory or storage can prevent the extra save. If you see **Original saved · PC copy unavailable**, the first video is still available. For long recordings, turn the option off. The [copy comparison](camera-source.md) explains how this works and what it can recover.
+
 ## Check a recording
 
 From build 23 onward, open **Last clip → Details** to pause playback and inspect the recording. The longest frame interval tells you where to look for a pause. For example, “600 ms at 3.20 s” means the frame shown 3.2 seconds into the clip stayed on screen for 0.6 seconds before the next frame. That adds 350 ms to the total waiting time beyond 250 ms. Intervals at or below the threshold contribute zero.
