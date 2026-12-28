@@ -331,3 +331,22 @@ For new tests, run the [replay fixture](clip_source.py) with `--host-clock --fps
 Use a separate preview application. In `ClipQueue.offer` log the source timestamp and elapsed microseconds just before the sampling threshold. Subtract the first source timestamp from each source value when exporting the clip. In `MjpegStream`, immediately after `listener.onFrame`, record the source timestamp and Android elapsed realtime in microseconds. Buffer these records locally. Reject missing prefixes, reconnects, incomplete logs and nonmonotonic handoffs. Verify the number of clip observations against the recorder’s received count.
 
 Call [camera_age.measure](camera_age.py) with ordered pairs of (scheduled time, handset handoff), eight clock triples (desktop start, desktop end, handset uptime), and the desktop start and stop marks. Use integer microseconds throughout. Take four ADB uptime reads before and four after the window. The routine samples the most recent handoff every 10 ms, so stalls continue contributing age. Do not pass relative timestamps or compare this metric directly with optical display latency.
+
+### Matching saved pauses to live pictures
+
+Use the [live build 28 traces](../../docs/camera-live-28.json.gz) to compare the actual movie with the pictures available to each phone. From the repository root, regenerate all the events, check the event table and print the age measurements.
+
+```bash
+trace=docs/camera-live-28.json.gz
+tool=scripts/benchmark/camera_gaps.py
+python3 "$tool" "$trace" | cmp - docs/camera-live-28-intervals.csv
+python3 "$tool" "$trace" --age
+python3 "$tool" "$trace" --input vod 1 REDMAGIC | bash scripts/benchmark/replay_clip_clock.sh
+```
+
+The last command prints the timestamps that the current queue admits for one clip. Pass the older queue file as in the previous section for comparison. Use `pg` or `vod`, trial number 1–6 and `Fold7` or `REDMAGIC`. The gzip file holds a JSON array of clips. Each clip has its own time origins. All timestamps are integer microseconds.
+
+* `host` lists publication timestamps seen by a separate desktop viewer, relative to the first phone read's publication. Include a margin on both sides. `reads` contains that same publication clock, time since recording started at read completion, and the recorder’s mapped time before sampling. Log the third value even when sampling rejects the picture.
+* `admitted` contains the output from the build 28 Java replay. `saved` contains actual MP4 packet timestamps from FFprobe. Verify no queue overflow, identical counts and agreement within 1 ms before matching. The match uses exact pre-mux times and rejects ambiguous source pictures. Count pauses strictly longer than 250 ms on the saved clock. Frame indices start at zero.
+* `handoffs` pairs host publication time with decoder handoff. Host times use the desktop start mark as zero. The first handset uptime probe sets the handset origin. Subtract these same origins from `clocks`. Set `stop` to the window duration on the desktop. For each continuous route, estimate the host origin of the publication clock using the minimum desktop observation time minus the corresponding publication stamp. This leaves out the shortest desktop delivery delay.
+* `opening` has no source ID for the initial still. `host_only` means the desktop saw at least one intermediate picture the phone did not read. `reader` means the phone received intermediate pictures and none were unique to the desktop. `neither` means neither viewer observed an intermediate picture. Per-viewer pacing, transport delays and publication stalls can all affect these counts. A missing ID alone cannot identify packet loss.

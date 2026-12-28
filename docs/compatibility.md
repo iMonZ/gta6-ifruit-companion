@@ -6,8 +6,8 @@
 
 | Host | Live controls and Camera | Android tile and streaming | Dashboard and recording | Installation |
 | --- | --- | --- | --- | --- |
-| PengVIn, Linux | Prior physical handset tests | [Router Wi-Fi trials](flight-video.md) on Fold7 and REDMAGIC | [Moving dashboard](driving.md#live-driving-checks--build-26) on both phones in preview 26. 46 live Camera Pro clips in builds 20, 21, 22 and 25. | 1.0.0 archive verified. Use the [PengVIn guide](guide.md#pengvin). |
-| Stock Vodka 0.9.0-rc.2, VISE 0.9.8 | Prior physical handset tests | Same Wi-Fi study | [Moving dashboard](driving.md#live-driving-checks--build-26) on both phones in preview 26. 50 live Camera Pro clips in builds 20, 21, 22 and 25. | 1.0.0 checked installer exercised on a copy. |
+| PengVIn, Linux | Prior physical handset tests | [Router Wi-Fi trials](flight-video.md) on Fold7 and REDMAGIC | [Moving dashboard](driving.md#live-driving-checks--build-26) on both phones in preview 26. 58 live Camera Pro clips in builds 20, 21, 22, 25 and 28. | 1.0.0 archive verified. Use the [PengVIn guide](guide.md#pengvin). |
+| Stock Vodka 0.9.0-rc.2, VISE 0.9.8 | Prior physical handset tests | Same Wi-Fi study | [Moving dashboard](driving.md#live-driving-checks--build-26) on both phones in preview 26. 62 live Camera Pro clips in builds 20, 21, 22, 25 and 28. | 1.0.0 checked installer exercised on a copy. |
 | Bogdy VIctory AMD fac3da1a, VISE 0.9.8 | 1.0.0 phone, touch, on-foot camera, saved photo, Gallery, reconnect and Back | [Both preview apps paired in game and streamed over Wi-Fi](bogdy-wifi.md). | Live guidance on both phones. Four recordings with long frame gaps. | Checked installer, standalone and embedded relay in a copied profile. Experimental. |
 | VIvidia, VISE 0.9.8 | Failed during loading | Untested | Untested | **Unsupported.** Installer rejects `victory.exe`. |
 | Legacy Vodka source kit | Separate forward-view integration | No VISE GameUI Android tile | No new qualification | [Source kit instructions](../vodka/README.md) |
@@ -17,6 +17,8 @@ The [live Camera Pro trials](camera-pro.md#live-viewfinder-cadence--100-preview)
 The [build 22 camera comparison](camera-pacing.md) added 12 live clips per game with packaged plugins, a test relay and separate handset previews. Both experimental policies had drawbacks. The packaged relay retained the existing pacing policy.
 
 The [build 25 TCP comparison](camera-tcp.md) added 12 live clips on PengVIn and 16 on Vodka with the packaged plugins, a test relay and separate Android previews. Both phones recorded and saved all clips. One Vodka pair had incomplete socket measurements. The original clips remain in the report alongside the repeats. The release relay retains the system TCP default.
+
+The [build 28 live recordings](camera-clock.md#live-game-recordings) used the packaged plugins and Linux relay with separate handset previews. Twelve movies per game passed full decoding. Of 145 pauses over 250 ms, 143 spanned pictures visible in the desktop stream that the handset reader missed.
 
 The [build 22 dashboard checks](driving.md#foldable-layout-checks--december-28-2026) used a signed APK in emulation and separate previews on the two phones with simulated telemetry. A test with a previous companion build does not qualify the 1.0.0 release. The studies linked above distinguish preview APKs from signed packages. Physical folding, recording cadence, long sessions, additional hosts and cross-runner parity remain release checks. See the [milestone criteria](roadmap.md).
 

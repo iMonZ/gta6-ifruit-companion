@@ -53,4 +53,48 @@ A disposable Android 16 emulator replayed a different fixture. It repeated a JPE
 
 Build 27 failed the source-interval assertion. Build 28 retained the intended 400 ms pause and passed the 80 ms timestamp grid check. Both movies decoded independently. The [camera suite](../android/tests/camera_emulator.py) uses local emulator networking. The physical Wi-Fi trials used separately signed previews with timing logs.
 
-We also installed the signed build 28 APK over build 27 in a disposable emulator. The existing pairing, Last clip shortcut, recording details and original 23-frame MP4 digest survived the upgrade. The physical phones retained their original installs. The recorded source was replayed footage, so live game verification of build 28 is still needed.
+We also installed the signed build 28 APK over build 27 in a disposable emulator. The existing pairing, Last clip shortcut, recording details and original 23-frame MP4 digest survived the upgrade. The physical phones retained their original installs. The handset replay used recorded footage. The next experiment used live game cameras.
+
+## Live game recordings
+
+**December 28, 2026.** All [24 movies](camera-live-28.csv) decoded successfully. Each contained at least one interval over 250 ms. The two games averaged close to 16.6 saved frames per second, yet Vodka recordings spent over three times as much time held beyond the 250 ms threshold.
+
+| Game | Phone | Saved fps | Gaps over 250 ms | Longest gap | Clip time beyond 250 ms | Mean p95 viewfinder age | Viewfinder time over 250 ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| PengVIn | Fold7 | 16.69 | 13 | 682 ms | 2.22% | 464 ms | 12.9% |
+| PengVIn | REDMAGIC | 16.45 | 15 | 995 ms | 2.98% | 502 ms | 14.4% |
+| Stock Vodka | Fold7 | 16.39 | 56 | 1,647 ms | 11.84% | 950 ms | 36.8% |
+| Stock Vodka | REDMAGIC | 16.91 | 61 | 869 ms | 6.58% | 668 ms | 37.5% |
+
+Each row covers six recordings. Saved fps divides total frames by total clip duration. Clip time beyond 250 ms sums only the part of each interval exceeding that threshold, divided by total duration. Viewfinder columns average six clip measurements and include time spent holding a picture. The live decoder and movie recorder sample pictures separately.
+
+### Where the pictures went
+
+We matched every one of the 10,281 timed JPEGs read by the phones to its publication timestamp in an independent desktop stream. We then matched each saved movie packet to the recording queue. No queue overflowed. The largest difference between replay and saved timestamps was 104 microseconds.
+
+- In **143 of 145 [long intervals](camera-live-28-intervals.csv)** the desktop saw intermediate pictures missing from the phone's reads. This occurred in 26 of 28 on PengVIn and all 117 on Vodka. In 117 of these 143 intervals the phone finished reading the two endpoint pictures less than 50 ms apart. This is consistent with catching up after a backlog. The relay selects frames separately for each viewer, so these data cannot distinguish server pacing, socket delays and radio conditions.
+- In Vodka trial 5 the Fold7 saved a **1,647 ms** interval. The reader finished the two JPEGs just **7.6 ms** apart. The desktop saw 69 pictures in between. The phone read none of them. Changing the movie clock alone cannot restore those pictures.
+- The other two intervals were the same **468 ms** pause on both phones in PengVIn trial 1. The desktop stream also had a gap. These observations cannot locate the stall inside the game, the plugin or the relay.
+
+### What changed on the same inputs
+
+Replaying the phones' read timestamps through the build 27 and 28 queues increased admitted frames from 8,838 to 8,925 and reduced total time beyond 250 ms from **38.644 to 31.765 seconds** (17.8%). Eight recordings had less excess time and 16 were unchanged. The longest individual interval grew from 1,395 to 1,647 ms. The new clock preserved that real publication gap. Build 27 is an offline comparison on the same reads. Only build 28 recorded these live sessions.
+
+| Game | JPEG quality | Mean bytes per observed picture | Saved fps | Clip time beyond 250 ms | Mean p95 viewfinder age |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| PengVIn | 45 | 23,751 | 17.09 | 1.88% | 485 ms |
+| PengVIn | 62 | 28,721 | 16.05 | 3.31% | 481 ms |
+| Stock Vodka | 45 | 16,532 | 16.75 | 9.77% | 868 ms |
+| Stock Vodka | 62 | 19,645 | 16.54 | 8.70% | 750 ms |
+
+Smaller JPEGs did not consistently reduce pauses. Keep the current quality setting. Each setting had three paired windows per game. Picture size averages three desktop window means. The phones shared a link and scene in each pair, and the sessions ran at different times. The comparison cannot isolate the runner, scene or wireless load.
+
+### Collection and checks
+
+We used the packaged Linux relay and game plugins from `cbdf97b`, isolated game profiles and a separate build 28 handset preview logging read and decoder times. Vodka used the stock runner with frame generation off and `VKD3D_CONFIG=single_queue`. Both phones received the live viewfinder through HTTPS over the normal Wi-Fi router. We checked WLAN routes, established relay connections and empty ADB forward and reverse lists. REDMAGIC used USB for instrumentation and Fold7 used wireless ADB. The local model was paused during gameplay. The desktop observer logged timestamps and sizes in RAM.
+
+Each recording used about 22 seconds of alternating horizontal pans. PengVIn used quality 62, 45, 45, 62, 62, 45. Vodka reversed those settings. Both phones recorded simultaneously. We checked transfer hashes, a single silent 512 × 512 AVC track, keyframe and increasing timestamps, full FFmpeg decode and motion. The movies contained 8,925 frames over 537.39 seconds with at least 155 changing thumbnail pairs per clip. We removed verified preview-owned handset copies and the two temporary apps, checked original companion package lists, restored lab binaries and restarted the model.
+
+The desktop observer saw 2,607 pictures during the PengVIn windows and 5,973 during Vodka. We estimated publication time using the shortest desktop delivery delay on each route as zero. We probed handset uptime four times before and after each window. Minimum round trips ranged from 21.60 to 46.66 ms and the largest offset change was 15.63 ms. We sampled the latest decoder handoff every 10 ms between desktop tap completion marks. Tap completion can lag handset input. Clock asymmetry, the shortest desktop delivery delay, final UI draw and physical scanout remain unmeasured. These results cover game-to-phone Camera Pro. See the [separate Android tile study](flight-video.md) for phone-to-game H.264.
+
+The [relative timestamps](camera-live-28.json.gz) contain no footage. Follow the [replay steps](../scripts/benchmark/README.md#matching-saved-pauses-to-live-pictures) to regenerate the event and age tables or run either recording queue.
