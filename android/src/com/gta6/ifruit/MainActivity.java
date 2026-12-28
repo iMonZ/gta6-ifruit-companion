@@ -2279,10 +2279,31 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
 
     private void reviewClip() {
         String last = prefs.getString("last_clip", null);
-        if (clip != null || last == null) return;
-        android.widget.VideoView player = new android.widget.VideoView(this);
+        if (saving || clip != null || last == null) return;
         String details = prefs.getString("last_clip_details", null);
-        AlertDialog.Builder builder = new AlertDialog.Builder(this).setTitle("Last clip");
+        String phone = prefs.getString("last_clip_phone", null);
+        if (phone == null || phone.equals(last)) {
+            playClip("Last clip", last, details);
+            return;
+        }
+
+        // Keep the comparison open underneath playback so a missing file
+        // never prevents the user from trying the other version.
+        String original = prefs.getString("last_clip_phone_details", null);
+        View versions = getLayoutInflater().inflate(R.layout.clip_versions, null);
+        ((TextView) versions.findViewById(R.id.phoneTiming)).setText(original);
+        ((TextView) versions.findViewById(R.id.copyTiming)).setText(details);
+        versions.findViewById(R.id.playPhone).setOnClickListener(v ->
+                playClip("Phone recording", phone, original));
+        versions.findViewById(R.id.playCopy).setOnClickListener(v ->
+                playClip("PC copy", last, details));
+        new AlertDialog.Builder(this).setTitle("Compare recordings")
+                .setView(versions).setNegativeButton("Done", null).show();
+    }
+
+    private void playClip(String title, String uri, String details) {
+        android.widget.VideoView player = new android.widget.VideoView(this);
+        AlertDialog.Builder builder = new AlertDialog.Builder(this).setTitle(title);
         if (details != null) builder.setNeutralButton("Details", null);
         AlertDialog dialog = builder.setView(player).setNegativeButton("Close", null)
                 .setPositiveButton("Pause", null).create();
@@ -2304,10 +2325,10 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         player.setOnCompletionListener(v -> { player.seekTo(0); play.setText("Replay"); });
         player.setOnErrorListener((v, what, extra) -> {
             dialog.dismiss();
-            Toast.makeText(this, "Can’t play the last clip · check Movies/iFruit", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, title + " unavailable · check Movies/iFruit", Toast.LENGTH_LONG).show();
             return true;
         });
-        player.setVideoURI(Uri.parse(last));
+        player.setVideoURI(Uri.parse(uri));
         player.start();
     }
 

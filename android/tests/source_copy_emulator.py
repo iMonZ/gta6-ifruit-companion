@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -11,11 +12,113 @@ import urllib.parse
 import urllib.request
 
 import emulator
-from camera_emulator import decode, picture, recording, saved
+from camera_emulator import choose, decode, dialog, picture, recording, require_avd, saved
 from emulator import adb, shell, tap, views, wait_for
 
 
-def exercise(f, port, code, local, apk, *, slow=False, extended=False, hold=None):
+def check_timing(text, samples):
+    # ffprobe and the Android extractor can round a timestamp differently.
+    spans = re.findall(r'(\d+) frames over ([0-9.]+) seconds', text)
+    assert any(int(count) == len(samples) and abs(float(span) - samples[-1]) <= .0051
+               for count, span in spans), spans
+
+
+def compare_versions(original, copy, stamps, recovered):
+    require_avd()
+    wait_for(lambda: views()['camReview'].get('enabled') == 'true')
+    tap(views()['camReview'])
+    text = dialog()
+    assert 'Compare recordings' in text and 'Play phone recording' in text and 'Play PC copy' in text
+    emulator.capture('versions')
+    for title, samples in [('Phone recording', stamps), ('PC copy', recovered)]:
+        check_timing(text, samples)
+        choose('play ' + title.lower())
+        wait_for(lambda: 'replay' in dialog().lower(), 20)
+        assert title in dialog()
+        player = emulator.screenshot().convert('RGB').resize((100, 100))
+        assert player.getpixel((50, 39))[2] > 130 and player.getpixel((50, 60))[1] > 120
+        emulator.capture('played-' + title.split()[0])
+        choose('details')
+        details = dialog()
+        check_timing(details, samples)
+        choose('done')
+        choose('close')
+        wait_for(lambda: 'Compare recordings' in dialog())
+    choose('done')
+    assert {original, copy} <= saved()
+    print('Compared both saved tracks, played both versions and checked their own details')
+
+
+def large_text_versions():
+    require_avd()
+    previous = shell('settings get system font_scale')
+    try:
+        shell('settings put system font_scale 2.0')
+        time.sleep(2)
+        wait_for(lambda: 'camReview' in views(), 15)
+        tap(views()['camReview'])
+        scale = int(re.findall(r'density: (\d+)', shell('wm density'))[-1]) / 160
+        for button, title in [('playPhone', 'Play phone recording'), ('playCopy', 'Play PC copy')]:
+            for _ in range(5):
+                node = views().get(button)
+                if node is not None:
+                    x, y, right, bottom = map(int, re.findall(r'\d+', node.get('bounds')))
+                    if bottom - y >= round(48 * scale):
+                        break
+                shell('input swipe 540 1590 540 1010 420')
+            else:
+                raise AssertionError(button)
+            assert node.get('text') == title and node.get('enabled') == 'true'
+            emulator.capture('large-' + button)
+        choose('done')
+        print('Both comparison buttons accessible with 200% text')
+    finally:
+        if previous == 'null':
+            shell('settings delete system font_scale')
+        else:
+            shell('settings put system font_scale ' + str(float(previous)))
+        time.sleep(2)
+        wait_for(lambda: 'camRecord' in views(), 15)
+
+
+def recover_pair(before):
+    require_avd()
+    wait_for(lambda: len(saved() - before) == 1)
+    original, = saved() - before
+    digest = shell('sha256sum', original)
+    assert views()['camRecord'].get('text') == 'Skip copy'
+    # 180 ms per picture on the test relay. Let a playable prefix arrive.
+    time.sleep(4)
+    shell('am force-stop ' + emulator.APP)
+    assert saved() - before == {original}
+    shell('am start -W -n ' + emulator.APP + '/.MainActivity')
+    wait_for(lambda: 'camRecord' in views(), 15)
+    ui = views()
+    assert ui['camRecord'].get('text') == 'Recover'
+    tap(ui['camRecord'])
+    choose('save clip')
+    wait_for(lambda: len(saved() - before) == 2)
+    copy, = saved() - before - {original}
+    assert digest == shell('sha256sum', original)
+    stamps, recovered = decode(original, 'original'), decode(copy, 'recovered-copy')
+    assert recovered[-1] < stamps[-1]
+    compare_versions(original, copy, stamps, recovered)
+
+    # Remove only the disposable emulator's just-recovered copy.
+    assert re.fullmatch(r'/sdcard/Movies/iFruit/iFruit-[0-9]+[.]mp4', copy)
+    shell('rm', copy)
+    tap(views()['camReview'])
+    choose('play pc copy')
+    wait_for(lambda: 'Compare recordings' in dialog())
+    choose('play phone recording')
+    wait_for(lambda: 'replay' in dialog().lower(), 20)
+    choose('close')
+    choose('done')
+    assert digest == shell('sha256sum', original)
+    print('Recovered the correct pair. Deleting the copy left the original playable.')
+
+
+def exercise(f, port, code, local, apk, *, slow=False, extended=False, hold=None, recover=False):
     shell('settings put secure immersive_mode_confirmations confirmed')
     shell('wm dismiss-keyguard')
     adb('install', '--no-incremental', '-r', apk)
@@ -72,7 +175,7 @@ def exercise(f, port, code, local, apk, *, slow=False, extended=False, hold=None
         button = views()['camRecord']
         before = saved()
         tap(button)
-        time.sleep(32 if extended else (4 if slow else 2.5))
+        time.sleep(32 if extended else 8 if recover else 4 if slow else 2.5)
         assert recording(button)
         if hold:
             # The relay still observes all publications. Only the handset's
@@ -80,6 +183,9 @@ def exercise(f, port, code, local, apk, *, slow=False, extended=False, hold=None
             hold.touch()
             time.sleep(1.2)
         tap(button)
+        if recover:
+            recover_pair(before)
+            return
         if hold:
             hold.unlink()
         if slow:
@@ -104,6 +210,9 @@ def exercise(f, port, code, local, apk, *, slow=False, extended=False, hold=None
         assert all(abs(t - round(t / .08) * .08) < .001 for t in recovered)
         if hold:
             assert .8 <= recovered[-1] - stamps[-1] <= 1.6, (stamps[-1], recovered[-1])
+        if hold:
+            compare_versions(original, copy, stamps, recovered)
+            large_text_versions()
         if extended:
             assert recovered[-1] > 30
         assert not f.bad_auth
@@ -121,7 +230,15 @@ def exercise(f, port, code, local, apk, *, slow=False, extended=False, hold=None
             wait_for(lambda: views()['camRecord'].get('content-desc') == 'Record silent game video')
             assert saved() - before == {original}
             assert shell('sha256sum', original) == digest
-            decode(original, 'skipped-copy-original')
+            stamps = decode(original, 'skipped-copy-original')
+            tap(views()['camReview'])
+            wait_for(lambda: 'replay' in dialog().lower(), 15)
+            assert 'Last clip' in dialog()
+            choose('details')
+            check_timing(dialog(), stamps)
+            choose('done')
+            choose('close')
+            print('Skipping the next copy cleared the old comparison')
             # A real camera change during download invalidates the copy, even
             # if the new page is also a camera with live controls.
             before = saved()
@@ -170,6 +287,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--long', action='store_true', help='verify a PC copy past the default 30 seconds')
+    mode.add_argument('--recover', action='store_true', help='recover an interrupted PC copy and review both files')
     mode.add_argument('--slow', action='store_true', help='delay the test relay to exercise Skip copy')
     mode.add_argument('--tail', action='store_true', help='withhold the last 1.2 seconds of live delivery')
     args = parser.parse_args()
@@ -178,7 +296,7 @@ if __name__ == '__main__':
             hold = Path(tmp) / 'hold'
             os.environ['GOFLAGS'] = f'-overlay={tail_overlay(Path(tmp), hold)}'
             emulator.main(lambda *values: exercise(*values, hold=hold))
-    elif not args.slow:
+    elif not (args.slow or args.recover):
         emulator.main(lambda *values: exercise(*values, extended=args.long))
     else:
         # Apply only to the disposable test helper. Leave the signed app unchanged.
@@ -192,4 +310,4 @@ if __name__ == '__main__':
             helper.write_text(left + loop + '\n time.Sleep(180 * time.Millisecond)\n' + right)
             overlay.write_text(json.dumps({'Replace': {str(source): str(helper)}}))
             os.environ['GOFLAGS'] = f'-overlay={overlay}'
-            emulator.main(lambda *args: exercise(*args, slow=True))
+            emulator.main(lambda *values: exercise(*values, slow=True, recover=args.recover))

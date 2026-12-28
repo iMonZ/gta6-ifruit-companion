@@ -54,7 +54,7 @@ See the [release goals and acceptance criteria](docs/roadmap.md) through v1.0.0.
 
 On current PengVIn and Vodka VISE builds, the [driving dashboard](docs/driving.md) shows speed and guidance on Android standby without notification access.
 
-[Set up Android lock-screen alerts and driving directions](android/README.md#android-handset-mode) to receive calls and texts while the app is in the background. Camera gyro smoothing is enabled by default. For supported incoming calls the desktop plugin can read the caller picture and ringtone directly from your installed game.
+[Set up Android lock-screen alerts and driving directions](android/README.md#android-handset-mode) to receive calls and texts while the app is in the background. Camera gyro smoothing is enabled by default. Android [Camera Pro](docs/camera-pro.md) records silent game videos. With PC copies enabled, **Last clip** lets you [compare both recordings](docs/camera-review.md) and play either one. For supported incoming calls the desktop plugin can read the caller picture and ringtone directly from your installed game.
 
 ## Calls, notifications and timed requests
 

@@ -25,6 +25,7 @@ import static com.gta6.ifruit.ClipPolicy.SIDE;
 final class ClipStore {
     private static final String DEST = "Movies/iFruit/";
     private static final String ROW = "draft_media_id", NAME = "draft_media_name";
+    private static final String PHONE = "draft_phone", PHONE_DETAILS = "draft_phone_details";
     private static final Uri VIDEOS = MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
     private final Context app;
     private final SharedPreferences prefs;
@@ -45,8 +46,18 @@ final class ClipStore {
         return ClipPolicy.enoughSpace(available - draft.length());
     }
 
-    void create() throws IOException {
-        if (draft.exists() || !prefs.edit().remove(ROW).remove(NAME).commit() || !draft.createNewFile())
+    // The serial worker starts a copy only immediately after publishing its
+    // original. Save that association before writing any recoverable frames.
+    void create(boolean copy) throws IOException {
+        if (draft.exists()) throw new IOException("Unfinished recording");
+        SharedPreferences.Editor edit = prefs.edit().remove(ROW).remove(NAME);
+        if (copy) {
+            edit.putString(PHONE, prefs.getString("last_clip", null))
+                    .putString(PHONE_DETAILS, prefs.getString("last_clip_details", null));
+        } else {
+            edit.remove(PHONE).remove(PHONE_DETAILS);
+        }
+        if (!edit.commit() || !draft.createNewFile())
             throw new IOException("Could not reserve recording");
     }
 
@@ -119,7 +130,7 @@ final class ClipStore {
 
     private void removeDraft() throws IOException {
         if (draft.exists() && !draft.delete()) throw new IOException("Could not clear private recording");
-        prefs.edit().remove(ROW).remove(NAME).apply();
+        prefs.edit().remove(ROW).remove(NAME).remove(PHONE).remove(PHONE_DETAILS).apply();
     }
 
     // expected == 0 only for an explicitly requested recovery. A normal
@@ -152,8 +163,12 @@ final class ClipStore {
                 if (store.update(row, values, IS_PENDING + "=1", null) != 1)
                     throw new IOException("Could not finish recording");
             }
+            // Commit both shortcuts together. A single save clears any older
+            // pair. Replaying this step after a kill reuses the same original.
             if (!prefs.edit().putString("last_clip", row.toString())
-                    .putString("last_clip_details", details).commit())
+                    .putString("last_clip_details", details)
+                    .putString("last_clip_phone", prefs.getString(PHONE, null))
+                    .putString("last_clip_phone_details", prefs.getString(PHONE_DETAILS, null)).commit())
                 throw new IOException("Could not update last clip");
             removeDraft();
         }

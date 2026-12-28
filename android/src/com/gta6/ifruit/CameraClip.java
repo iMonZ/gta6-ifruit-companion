@@ -26,7 +26,7 @@ import static com.gta6.ifruit.ClipPolicy.SIDE;
 final class CameraClip {
     enum Outcome {
         SAVED("Saved in Movies/iFruit"),
-        COPIED("Saved both videos · Last clip plays the PC copy"),
+        COPIED("Saved both videos · compare them in Last clip"),
         ORIGINAL("Original saved · PC copy unavailable"),
         SKIPPED("Original saved · PC copy skipped"),
         PARTIAL("Low storage · clip saved in Movies/iFruit"),
@@ -143,7 +143,7 @@ final class CameraClip {
         boolean created = false;
         try {
             if (!store.space()) throw new LowStorage();
-            store.create();
+            store.create(false);
             created = true;
             boolean lowSpace;
             try (BufferedOutputStream file = new BufferedOutputStream(new FileOutputStream(store.draft), 65536)) {
@@ -180,7 +180,7 @@ final class CameraClip {
             if (!store.space()) return Outcome.ORIGINAL;
             SourceCopy.Frames frames = copy.open(queue.firstSource, queue.lastSource, queue.anchor());
             stage = "draft";
-            store.create();
+            store.create(true);
             created = true;
             try (BufferedOutputStream file = new BufferedOutputStream(new FileOutputStream(store.draft), 65536)) {
                 stage = "transfer";

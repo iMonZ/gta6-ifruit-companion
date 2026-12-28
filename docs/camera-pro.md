@@ -19,7 +19,7 @@ If a moving shot freezes in the saved movie, try **Also save a copy from the PC*
 2. Start recording in the game camera. Check the limit shown on the phone. The default is 30 seconds. Extending to 60 seconds requires build 35 or newer on both the phone and PC.
 3. Tap **Stop** or use the configured volume shortcut before the limit. If you keep recording past it, the phone continues saving the original and skips the extra copy.
 4. Stay in the camera while the second copy downloads. **Skip copy** cancels the transfer. The original is already saved at this stage.
-5. If both videos save, **Last clip** plays the PC copy. Find both videos in **Movies/iFruit**. The earlier file is the phone recording. The PC copy can start later and end earlier, so keep the original until you have reviewed both. With [build 38](camera-stop.md) on both devices, the PC can include pictures that were still on their way to your phone when you pressed Stop. This uses the same setting and recording limit.
+5. If both videos save, open **Last clip** and choose **Play phone recording** or **Play PC copy**. Close the player to try the other video. [Build 43](camera-review.md) adds this choice for new recordings. Earlier builds opened the PC copy directly. Find both videos in **Movies/iFruit**. The earlier file is the phone recording. The PC copy can start later and end earlier, so keep the original until you have reviewed both. With [build 38](camera-stop.md) on both devices, the PC can include pictures that were still on their way to your phone when you pressed Stop. This uses the same setting and recording limit.
 
 The PC keeps up to 24 MiB of pictures per recording in memory. Build 35 makes room by keeping fewer pictures in closely spaced sequences. Long, detailed shots may look less smooth. The PC releases an unclaimed recording five seconds after its 30 or 60 second window. The download can take up to another minute and uses the same Wi-Fi connection as the live view. Allow space on your phone for both videos. Neither the microphone nor the handset camera is used.
 
@@ -27,7 +27,7 @@ Changing camera screens, disconnecting, leaving the app, a busy relay or running
 
 ## Check a recording
 
-From build 23 onward, open **Last clip → Details** to pause playback and inspect the recording. The longest frame interval tells you where to look for a pause. For example, “600 ms at 3.20 s” means the frame shown 3.2 seconds into the clip stayed on screen for 0.6 seconds before the next frame. That adds 350 ms to the total waiting time beyond 250 ms. Intervals at or below the threshold contribute zero.
+Open **Last clip**. If two videos appear, compare the length and longest frame interval of each. Play the one you want to inspect, then tap **Details** to pause it and see its timing again. The longest frame interval tells you where to look for a pause. For example, “600 ms at 3.20 s” means the frame shown 3.2 seconds into the clip stayed on screen for 0.6 seconds before the next frame. That adds 350 ms to the total waiting time beyond 250 ms. Intervals at or below the threshold contribute zero.
 
 The app measures the saved video from its first frame to its last frame. It excludes any hold after the last frame. These numbers cannot diagnose the network or distinguish two identical pictures. They describe the clip at save time. Older clips without saved timing details still play.
 
@@ -54,7 +54,7 @@ Hold a button for a single action. The shortcuts require a live, focused camera 
 - Free up space on the handset, then tap **Record** to start another clip. The app requires more than 64 MiB free to start. It checks again roughly once per second of incoming video. From build 25, allow roughly twice the size of your clip in addition to that reserve. During saving, the private draft and the final MP4 briefly coexist. The threshold cannot guarantee space if another app fills the disk between checks.
 - **Couldn’t save clip** means Android blocked access to Movies and the recorder kept a draft. Tap **Try again** to save it now. Choose **Later** to leave it on this device, then use **Recover** when you’re ready. If this happens in the background, look for **Recover** when you return. Keep the app installed and leave its data intact until you finish recovery.
 - If saving still fails, make sure **Movies/iFruit** is a folder and the storage volume is available. Camera Pro does not request access to your photo library. A recording needs a first keyframe and at least a quarter second of video.
-- The player opens the last clip made by this installation. After a move or deletion, use your gallery app to locate other files. A new successful recording updates the shortcut.
+- The player remembers the most recent successful save from this installation. A single recording opens directly. For a pair, if one file is missing, you can still open the other. After a move or deletion, use your gallery app to locate other files. A new successful recording updates the shortcut.
 
 ### Recover an interrupted recording
 
