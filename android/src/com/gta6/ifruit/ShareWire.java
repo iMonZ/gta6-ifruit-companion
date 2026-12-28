@@ -15,7 +15,8 @@ final class ShareWire {
     private final OutputStream output;
     private boolean outstanding, sync;
     private FutureTask<Void> heartbeat;
-    private long started;
+    private long started, pendingStart;
+    final ShareStats stats;
 
     // The projection worker owns this object. Lend the stream exclusively
     // to one heartbeat until its response arrives. Never overlap TLS calls
@@ -56,6 +57,11 @@ final class ShareWire {
     }
 
     ShareWire(String headers, InputStream input, OutputStream output) {
+        this(headers, input, output, new ShareStats());
+    }
+
+    ShareWire(String headers, InputStream input, OutputStream output, ShareStats stats) {
+        this.stats = stats;
         this.headers = headers;
         this.input = input;
         this.output = output;
@@ -89,6 +95,8 @@ final class ShareWire {
         outstanding = false;
         HttpWire.Response response = read(true);
         sync = response.requestSync;
+        if (response.code == 204)
+            stats.reply(ShareStats.Path.TCP, System.nanoTime() - pendingStart, sync);
         return response.code == 204;
     }
 
@@ -109,8 +117,11 @@ final class ShareWire {
         finishHeartbeat();
         // Let the next picture go out before waiting for its predecessor's
         // reply. A third request cannot pass until the oldest is confirmed.
+        long start = System.nanoTime();
         write("avc", frame, stamp, false);
+        stats.sent(ShareStats.Path.TCP, frame.length, start);
         boolean accepted = drain();
+        pendingStart = start;
         outstanding = true;
         if (accepted) return true;
         // A P picture after a rejected picture may also fail. Consume both
@@ -126,7 +137,12 @@ final class ShareWire {
     HttpWire.Response post(String action, byte[] jpeg, long stamp) throws IOException {
         drain();
         sync = false;
+        long start = System.nanoTime();
         write(action, jpeg, stamp, false);
-        return read(false);
+        if (jpeg == null) return read(false); // Setup and heartbeats are not pictures.
+        stats.sent(ShareStats.Path.JPEG, jpeg.length, start);
+        HttpWire.Response response = read(false);
+        stats.reply(ShareStats.Path.JPEG, System.nanoTime() - start, false);
+        return response;
     }
 }

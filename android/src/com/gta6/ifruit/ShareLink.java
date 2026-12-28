@@ -40,7 +40,7 @@ final class ShareLink {
                 && !Config.legacyQuery(c) && Config.configured(c);
     }
 
-    ShareLink(Context c) throws IOException {
+    ShareLink(Context c, ShareStats stats) throws IOException {
         if (!ready(c)) throw new IOException("Pair using the Android tile first");
         endpoint = new HttpWire.Endpoint(Config.host(c));
         headers = " HTTP/1.1\r\nHost: " + endpoint.authority + "\r\nAuthorization: "
@@ -50,7 +50,7 @@ final class ShareLink {
             Socket connected = endpoint.connect(raw);
             // Coalesce request headers and typical access units in one TLS write.
             wire = new ShareWire(headers, new BufferedInputStream(connected.getInputStream()),
-                    new BufferedOutputStream(connected.getOutputStream(), 64 * 1024));
+                    new BufferedOutputStream(connected.getOutputStream(), 64 * 1024), stats);
             transport = new ShareTransport(mode(c.getSharedPreferences("ifruit", Context.MODE_PRIVATE)));
             avc = wire.post("start", null, android.os.SystemClock.elapsedRealtime()).avc
                     && c.getSharedPreferences("ifruit", Context.MODE_PRIVATE).getBoolean("share_avc", true);
@@ -67,7 +67,7 @@ final class ShareLink {
         String keys = wire.offer();
         try {
             ShareDatagram candidate = ShareDatagram.connect(
-                    new InetSocketAddress(raw.getInetAddress(), raw.getPort()), keys);
+                    new InetSocketAddress(raw.getInetAddress(), raw.getPort()), keys, wire.stats);
             udp = candidate;
             if (stopped.get()) candidate.close();
             keepAlive = SystemClock.elapsedRealtime();

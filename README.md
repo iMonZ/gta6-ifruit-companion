@@ -46,6 +46,8 @@ The Android tile uses [GPU scaling and hardware H.264](docs/gpu-video.md) for su
 
 See [encrypted pairing and sharing](android/README.md#share-android-with-the-in-game-phone) and [streaming benchmarks](docs/bidirectional-mirroring.md) for PengVIn and stock Vodka with VISE.
 
+Read the [Android stream report](android/README.md#measure-a-sharing-session) and its [physical device checks](docs/stream-report.md).
+
 See the [release goals and acceptance criteria](docs/roadmap.md) through v1.0.0.
 
 ## Android handset mode

@@ -21,6 +21,10 @@ final class ShareDatagram implements AutoCloseable {
     private final ByteBuffer body = ByteBuffer.allocate(FRAGMENT + 12);
     private final ByteBuffer reply = ByteBuffer.allocate(31);
     private long sent, acknowledged, lastReply;
+    private final ShareStats stats;
+    // A new channel starts a fresh sequence space. A late ACK outside the
+    // ring can still drive recovery but must never time a different picture.
+    private final long[] starts = new long[64];
     private final Recovery recovery = new Recovery();
 
     // A single delayed batch can contain many 205s. Give the encoder time
@@ -61,12 +65,12 @@ final class ShareDatagram implements AutoCloseable {
         }
     }
 
-    static ShareDatagram connect(InetSocketAddress remote, String keys) throws IOException, GeneralSecurityException {
+    static ShareDatagram connect(InetSocketAddress remote, String keys, ShareStats stats) throws IOException, GeneralSecurityException {
         if (keys == null || !keys.matches("[a-f0-9]{128}")) throw new IOException("No UDP offer");
         byte[] raw = new byte[64];
         for (int i = 0; i < raw.length; i++)
             raw[i] = (byte) Integer.parseInt(keys.substring(2*i, 2*i+2), 16);
-        ShareDatagram stream = new ShareDatagram(raw);
+        ShareDatagram stream = new ShareDatagram(raw, stats);
         try {
             stream.channel.connect(remote);
             stream.channel.socket().setSoTimeout(250);
@@ -83,7 +87,8 @@ final class ShareDatagram implements AutoCloseable {
         }
     }
 
-    private ShareDatagram(byte[] raw) throws GeneralSecurityException, IOException {
+    private ShareDatagram(byte[] raw, ShareStats stats) throws GeneralSecurityException, IOException {
+        this.stats = stats;
         tx = new SecretKeySpec(raw, 0, 32, "AES");
         rx = new SecretKeySpec(raw, 32, 32, "AES");
         Arrays.fill(raw, (byte) 0);
@@ -137,6 +142,8 @@ final class ShareDatagram implements AutoCloseable {
             acknowledged = n;
             lastReply = now;
             if (result != 204 && result != 205) return result;
+            if (result == 205 || sent - n < starts.length)
+                stats.reply(ShareStats.Path.UDP, System.nanoTime() - starts[(int)(n % starts.length)], result == 205);
             if (transport.congested(skipped, result)) return CONGESTED;
             code = result;
         }
@@ -164,6 +171,8 @@ final class ShareDatagram implements AutoCloseable {
             }
             sendPart(sent, i, captured, frame);
         }
+        starts[(int)(sent % starts.length)] = start;
+        stats.sent(ShareStats.Path.UDP, frame.length, start);
     }
 
     @Override public void close() {

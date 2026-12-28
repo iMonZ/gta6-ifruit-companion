@@ -321,6 +321,8 @@
                 android:text="Keep the Android tile open in the game. Use the shared app on this device.\n\nClose the tile, lock your screen or tap Stop sharing to finish."/>
             <Button android:id="@+id/stopSharing" style="@style/Primary" android:text="Stop sharing"
                 android:layout_width="240dp" android:layout_weight="0"/>
+            <Button android:id="@+id/shareDetails" style="@style/Action" android:text="Stream details"
+                android:layout_width="240dp" android:layout_weight="0"/>
             <Button android:id="@+id/shareHome" style="@style/Action" android:text="Go to home screen"
                 android:layout_width="240dp" android:layout_weight="0"/>
         </LinearLayout>

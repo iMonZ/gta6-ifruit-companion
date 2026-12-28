@@ -29,7 +29,9 @@ public final class CompanionClient {
     private static final KeepAliveConn LOOK_CONN = new KeepAliveConn();
     private static final KeepAliveConn GALLERY_CONN = new KeepAliveConn();
     static final int MAX_PHOTO_BYTES = 4 * 1024 * 1024;
-    private static volatile long lastRttMs = -1;
+    // Scope the measurement to this client, even though it borrows a shared
+    // keep-alive connection. A late response cannot update another session.
+    private long requestMs = -1, completedAt;
 
     static final class PhotoItem {
         final String name;
@@ -267,8 +269,15 @@ public final class CompanionClient {
         }
     }
 
-    public static long lastRttMs() {
-        return lastRttMs;
+    synchronized long recentHttpMs(long nowNanos) {
+        long age = nowNanos - completedAt;
+        return age >= 0 && age < 5_000_000_000L ? requestMs : -1;
+    }
+
+    private synchronized void measured(long start, long end) {
+        if (requestMs >= 0 && end - completedAt < 0) return;
+        completedAt = end;
+        requestMs = (end - start) / 1_000_000L;
     }
 
     public static void closeAll() {
@@ -315,9 +324,7 @@ public final class CompanionClient {
     private String execute(KeepAliveConn conn, String urlStr, String method, boolean measureRtt) throws Exception {
         long t0 = System.nanoTime();
         String body = conn.request(urlStr, method, authHeader);
-        if (measureRtt) {
-            lastRttMs = (System.nanoTime() - t0) / 1_000_000L;
-        }
+        if (measureRtt) measured(t0, System.nanoTime());
         return body;
     }
 

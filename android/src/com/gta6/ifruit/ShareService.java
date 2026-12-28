@@ -27,11 +27,23 @@ public final class ShareService extends Service {
     private static final long MAX_DURATION = 30 * 60_000L;
     private static boolean requested; // Set and read only on the application main thread.
 
+    private static ShareStats report;
+    private ShareStats measurements;
+
     static boolean sharing() { return requested; }
+
+    static ShareStats.Snapshot snapshot() {
+        return report == null ? null : report.snapshot(System.nanoTime());
+    }
+
+    static boolean hasReport() { return report != null; }
+
+    static void clearReport() { if (!requested) report = null; }
 
     static void start(Activity activity, Intent grant) {
         if (requested) return;
         activity.startForegroundService(new Intent(activity, ShareService.class).putExtra("grant", grant));
+        report = new ShareStats();
         requested = true;
     }
 
@@ -98,6 +110,7 @@ public final class ShareService extends Service {
             projection = getSystemService(MediaProjectionManager.class)
                     .getMediaProjection(Activity.RESULT_OK, grant);
             if (projection == null) throw new IllegalStateException("Sharing cancelled");
+            measurements = report;
             thread.start();
             worker = new Handler(thread.getLooper());
             projection.registerCallback(callback, main);
@@ -165,6 +178,7 @@ public final class ShareService extends Service {
 
     @Override public void onDestroy() {
         stopping = true;
+        if (measurements != null) measurements.stop(System.nanoTime());
         requested = false;
         main.removeCallbacks(check);
         if (registered) unregisterReceiver(lock);
@@ -215,7 +229,7 @@ public final class ShareService extends Service {
     private void begin(Rect bounds) {
         if (stopping) return;
         try {
-            ShareLink transport = new ShareLink(this);
+            ShareLink transport = new ShareLink(this, measurements);
             link.set(transport);
             if (stopping) {
                 if (link.compareAndSet(transport, null)) transport.close();
@@ -342,7 +356,9 @@ public final class ShareService extends Service {
                         boolean refresh = transport.takeSync();
                         video.adjust(refresh, transport.behind());
                     }
+                    long encoding = System.nanoTime();
                     byte[] encoded = video.encode(output);
+                    measurements.encoded(System.nanoTime() - encoding);
                     long sending = SystemClock.elapsedRealtime();
                     if (transport.sendAvc(encoded, now)) {
                         video.noteWrite(SystemClock.elapsedRealtime() - sending);

@@ -122,8 +122,13 @@ public final class TransportTest {
                 }
             });
             new Thread(replay).start();
-            String result = new CompanionClient(url, "token", "", false).input("A", 55);
+            CompanionClient client = new CompanionClient(url, "token", "", false);
+            String result = client.input("A", 55);
             assert result.equals("{}");
+            long now = System.nanoTime();
+            assert client.recentHttpMs(now) >= 0;
+            assert client.recentHttpMs(now + 5_000_000_000L) == -1;
+            assert new CompanionClient(url, "token", "", false).recentHttpMs(now) == -1;
             IOException error = null;
             try {
                 new CompanionClient(url, "token", "", false).input("B", 55);
@@ -293,13 +298,14 @@ public final class TransportTest {
             peer.setSoTimeout(2000);
             java.net.InetSocketAddress address = new java.net.InetSocketAddress(
                     peer.getLocalAddress(), peer.getLocalPort());
+            ShareStats stats = new ShareStats();
             try {
-                ShareDatagram.connect(address, offer);
+                ShareDatagram.connect(address, offer, stats);
                 throw new AssertionError("missing probe feedback accepted");
             } catch (SocketTimeoutException expected) { /* use TCP */ }
             java.net.DatagramPacket packet = new java.net.DatagramPacket(new byte[1201], 1201);
             peer.receive(packet);
-            FutureTask<ShareDatagram> connect = new FutureTask<>(() -> ShareDatagram.connect(address, offer));
+            FutureTask<ShareDatagram> connect = new FutureTask<>(() -> ShareDatagram.connect(address, offer, stats));
             new Thread(connect).start();
             peer.receive(packet);
             if (packet.getLength() != 28) throw new AssertionError("probe length");
@@ -319,13 +325,31 @@ public final class TransportTest {
                 if (packet.getLength() != 1200) throw new AssertionError("datagram size");
                 peer.receive(packet);
                 if (packet.getLength() != 41) throw new AssertionError("tail fragment");
+                // A real authenticated acceptance is counted once even if duplicated.
+                java.nio.ByteBuffer.wrap(reply).putLong(1);
+                ack.init(javax.crypto.Cipher.ENCRYPT_MODE, new javax.crypto.spec.SecretKeySpec(key, "AES"),
+                        new javax.crypto.spec.GCMParameterSpec(128, reply, 0, 12));
+                ack.doFinal(new byte[]{0, (byte)204}, 0, 2, reply, 12);
+                for (int i = 0; i < 2; i++)
+                    peer.send(new java.net.DatagramPacket(reply, reply.length, packet.getSocketAddress()));
+                int udp = ShareStats.Path.UDP.ordinal();
+                for (int i = 0; i < 100 && stats.snapshot(0).feedback[udp].length == 0; i++) {
+                    stream.poll(220, policy);
+                    Thread.sleep(2);
+                }
+                stream.send(new byte[10], 240, 240);
+                // The second picture has no authenticated response.
                 if (stream.poll(250, policy) != 204) throw new AssertionError("false negative feedback");
                 try {
                     if (stream.poll(561, policy) != 205 || stream.poll(650, policy) != 204)
                         throw new AssertionError("missing or repeated proactive refresh");
-                    stream.poll(1060, policy);
+                    stream.poll(1090, policy);
                     throw new AssertionError("lost feedback did not time out");
                 } catch (IOException expected) { /* reset with JPEG and resume AVC on TCP */ }
+                ShareStats.Snapshot data = stats.snapshot(System.nanoTime());
+                if (data.sent[udp] != 2 || data.feedback[udp].length != 1 || data.refreshes != 0
+                        || data.bytes != ShareDatagram.FRAGMENT + 11)
+                    throw new AssertionError("UDP report included probe, duplicate or proactive refresh");
             }
         }
     }
@@ -339,6 +363,10 @@ public final class TransportTest {
                 || !live.takeSync() || live.takeSync() || !live.drain()
                 || !sent.toString(java.nio.charset.StandardCharsets.US_ASCII).contains("X-iFruit-Frame-Ms: 987\r\n"))
             throw new AssertionError("missing keyframe request after late picture");
+        ShareStats.Snapshot report = live.stats.snapshot(System.nanoTime());
+        int tcp = ShareStats.Path.TCP.ordinal();
+        if (report.refreshes != 1 || report.feedback[tcp].length != 1 || report.sent[tcp] != 2)
+            throw new AssertionError("refresh was counted as acceptance");
         String reject = "HTTP/1.1 422 Unprocessable Entity\r\nContent-Length: 3\r\n\r\nbad";
         byte[] picture = {1, 2, 3};
         ByteArrayInputStream in = bytes(ok + ok + ok);
@@ -353,11 +381,18 @@ public final class TransportTest {
         wire.post("frame", null);
         if (in.available() != 0 || !out.toString(US_ASCII).contains("video/avc"))
             throw new AssertionError("heartbeat ordering");
+        report = wire.stats.snapshot(System.nanoTime());
+        if (report.bytes != 6 || report.feedback[tcp].length != 2 || report.latest != ShareStats.Path.TCP)
+            throw new AssertionError("heartbeat was counted as a picture");
         in = bytes(reject + reject + ok);
         wire = new ShareWire("", in, out);
         if (!wire.video(picture, 100) || wire.video(picture, 100) || in.available() != ok.length())
             throw new AssertionError("did not drain dependent rejection");
         wire.post("frame", picture);
+        report = wire.stats.snapshot(System.nanoTime());
+        if (report.latest != ShareStats.Path.JPEG || report.feedback[tcp].length != 0
+                || report.feedback[ShareStats.Path.JPEG.ordinal()].length != 1)
+            throw new AssertionError("rejected AVC included in JPEG timings");
         if (in.available() != 0) throw new AssertionError("JPEG misaligned");
         wire = new ShareWire("", bytes("HTTP/1.1 409 Conflict\r\n\r\n"), out);
         wire.video(picture, 100);

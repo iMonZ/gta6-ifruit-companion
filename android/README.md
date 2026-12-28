@@ -15,7 +15,20 @@ In **Share to game**, enable hardware H.264 to choose a transport. **Auto** trie
 
 The desktop relay listens on the selected private IPv4 address. The Android port is the normal phone port plus 1000 (usually **9768/TCP**). Allow it only on the trusted network. The QR binds the connection to the relay certificate. If the certificate or address changes, request a fresh QR. The legacy web installation page and HTTP relay remain available for compatibility. They cannot start screen sharing.
 
+### Measure a sharing session
+
+Tap **Stream details** on the sharing screen for a snapshot. Switching back to iFruit can end single-app sharing when Android hides the selected app. After sharing, open **Share to game → Last stream** to review the report without starting another capture. It is kept only in this app process until another share starts or the pairing is saved or removed.
+
+- **Last picture** identifies the most recent upload. After motion stops, the final still can be JPEG even if video used H.264.
+- **H.264 encoder** measures the local encoder call, including input submission and waiting for encoded output.
+- **Relay feedback** measures the time from starting the upload until the sender reads the relay's acceptance. The sender can check replies on the next capture, so this includes polling and queueing. It cannot measure when the game displays a picture. Refresh replies, missing replies and heartbeats do not contribute acceptance samples.
+- **Average payload** divides the bytes of completed picture uploads by elapsed session time from the first upload, including static periods. It excludes headers, control messages and encryption overhead. The rate appears after one second.
+
+The report separates JPEG, TLS video and encrypted UDP video. Counts cover the session. Median and p95 use up to the latest 256 samples per measurement. The report stores no pixels, text, server addresses or pairing secrets.
+
 ## Live display
+
+The control sheet labels recent HTTP request time separately from the WebSocket connection indicator. This includes request processing and waiting for the reply. It expires after five seconds, and a new viewing session starts without a timing.
 
 The entire `512×1024` game image stays centered at its original aspect ratio. On tall screens, the top and bottom margins follow the colours of the current page. Each side samples a row just inside the bezel and diffuses its colours outward. The handle opens the controls. Gestures starting in the surrounding space are ignored, including camera drags.
 

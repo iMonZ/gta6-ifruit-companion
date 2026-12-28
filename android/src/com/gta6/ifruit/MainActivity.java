@@ -246,6 +246,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         findViewById(R.id.standbyShare).setOnClickListener(v -> confirmShare());
         findViewById(R.id.btnShare).setOnClickListener(v -> confirmShare());
         findViewById(R.id.stopSharing).setOnClickListener(v -> stopService(new Intent(this, ShareService.class)));
+        findViewById(R.id.shareDetails).setOnClickListener(v -> showStreamReport());
         findViewById(R.id.shareHome).setOnClickListener(v -> moveTaskToBack(true));
         audio = new PhoneAudio(getWindow().getDecorView(), () ->
                 hapticsEnabled && liveScreen() && !editing && !sleeping && !cameraMode
@@ -803,6 +804,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
                 new CompanionClient(p.host, p.token, p.pin, legacyQuery).status();
                 main.post(() -> {
                     if (attempt != pairingAttempt || !editing || !resumed) return;
+                    ShareService.clearReport();
                     Config.save(this, p.host, p.token, p.pin, legacyQuery, cert);
                     Config.savePrefs(this, natural.isChecked(), haptics.isChecked(), sounds.isChecked(),
                             hints.isChecked(), portrait.isChecked(), phoneWeaponChk.isChecked());
@@ -833,6 +835,19 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         });
     }
 
+    private void showStreamReport() {
+        ShareStats.Snapshot snapshot = ShareService.snapshot();
+        if (snapshot == null) return;
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(ShareService.sharing() ? "Stream snapshot" : "Last stream")
+                .setMessage(snapshot.report())
+                .setPositiveButton("Done", null)
+                .create();
+        // A dialog has its own window. Keep it out of whole-screen captures.
+        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();
+    }
+
     private void confirmShare() {
         if (requestingShare || ShareService.sharing() || !resumed || editing) return;
         if (!ShareLink.ready(this)) {
@@ -861,7 +876,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         options.setOrientation(android.widget.LinearLayout.VERTICAL);
         options.addView(motion);
         options.addView(modes);
-        new AlertDialog.Builder(this)
+        AlertDialog.Builder share = new AlertDialog.Builder(this)
                 .setTitle("Share to game")
                 .setView(options)
                 .setMessage("Open Android on the in-game phone first. Choose one app if possible. "
@@ -873,7 +888,10 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
                                     modes.findViewById(modes.getCheckedRadioButtonId()))).apply();
                     requestShare();
                 })
-                .setNegativeButton("Cancel", null).show();
+                .setNegativeButton("Cancel", null);
+        if (ShareService.hasReport())
+            share.setNeutralButton("Last stream", (dialog, which) -> showStreamReport());
+        share.show();
     }
 
     private void requestShare() {
@@ -943,6 +961,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         public void run() {
             if (!resumed) return;
             if (ShareService.sharing() != (sharePanel.getVisibility() == View.VISIBLE)) refreshSharePanel();
+            updateStats(); // Expire old HTTP timings even when only WebSocket status is active.
             TextView label = findViewById(R.id.driveInfo);
             String info = HandsetService.directions();
             label.setVisibility(info.isEmpty() ? View.GONE : View.VISIBLE);
@@ -1600,8 +1619,8 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     private void updateStats() {
         if (controls.getVisibility() != View.VISIBLE || session == null) return;
         String info = fps > 0 ? fps + " fps" : "Live";
-        long rtt = CompanionClient.lastRttMs();
-        if (rtt >= 0) info += " · " + rtt + " ms";
+        long http = session.client.recentHttpMs(System.nanoTime());
+        if (http >= 0) info += " · HTTP " + http + " ms";
         if (wsOpen) info += " · WS";
         if (session.status != null && session.status.jpegQuality > 0)
             info += " · Q" + session.status.jpegQuality;
@@ -2026,6 +2045,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
                         main.post(() -> {
                             stopService(new Intent(this, HandsetService.class));
                             prefs.edit().putBoolean("handset", false).apply();
+                            ShareService.clearReport();
                             Config.clearCredentials(this);
                             token.setText("");
                             pin.setText("");
