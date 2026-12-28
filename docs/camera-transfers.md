@@ -49,7 +49,7 @@ The table compares the original with its copy from the same Stop. Each row is on
 | Vodka | Volume Down | Fold7 | 27 → 0 | 892 → 71 | 16.82 → 25.65 | 6.9 |
 | Vodka | Volume Down | REDMAGIC | 35 → 0 | 663 → 71 | 15.67 → 25.66 | 12.74 |
 
-The four PengVIn originals had 3,241 changed thumbnail pairs and the copies had 3,507. The four Vodka originals had 2,532 and the copies had 3,537. On REDMAGIC, the two Vodka copies were 1.23 and 1.26 seconds shorter than the originals. The copy uses game publication times and can miss the edges of a recording. It cannot fill a gap in the game itself. An earlier build 35 copy retained a 485 ms gap.
+The four PengVIn originals had 3,241 changed thumbnail pairs and the copies had 3,507. The four Vodka originals had 2,532 and the copies had 3,537. On REDMAGIC, the two Vodka copies were 1.23 and 1.26 seconds shorter than the originals. The [build 37 timing investigation](camera-start.md) matched pictures in these pairs. The copy uses game publication times and can miss the edges of a recording. It cannot fill a gap in the game itself. An earlier build 35 copy retained a 485 ms gap.
 
 In Vodka trial 3 both phones used **Skip copy** after a 42-second recording. The controls were tapped about 2.8 seconds after Stop on REDMAGIC and 5.6 seconds on Fold7. Each phone retained just its original, with a matching SHA-256 and no private draft left over.
 

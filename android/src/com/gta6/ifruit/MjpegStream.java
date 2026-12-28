@@ -135,6 +135,7 @@ public final class MjpegStream implements Runnable {
         private IOException failure;
         private ClipQueue recording;
         private long recordingStart;
+        private final ClipQueue.Clock clock = new ClipQueue.Clock();
 
         synchronized void attach(ClipQueue queue) {
             if (failure != null || recording != null) {
@@ -142,11 +143,15 @@ public final class MjpegStream implements Runnable {
                 return;
             }
             recordingStart = System.nanoTime();
+            clock.attach(queue, recordingStart / 1000);
             recording = queue;
         }
 
         synchronized void detach(ClipQueue queue) {
-            if (recording == queue) recording = null;
+            if (recording == queue) {
+                queue.wallUs = (System.nanoTime() - recordingStart) / 1000;
+                recording = null;
+            }
             queue.close();
         }
 
@@ -165,6 +170,7 @@ public final class MjpegStream implements Runnable {
                     next.read(input);
                     long end = System.nanoTime();
                     synchronized (this) {
+                        clock.observe(next, end / 1000);
                         if (recording != null && end >= recordingStart)
                             recording.offerRead(next, (begin - recordingStart) / 1000,
                                     (end - recordingStart) / 1000);

@@ -12,7 +12,9 @@ public final class CameraTimeline {
         ClipQueue queue = new ClipQueue(49);
         ClipQueue.Sample sample = new ClipQueue.Sample();
         BufferedReader input = new BufferedReader(new InputStreamReader(System.in));
-        long previous = 0;
+        ClipQueue.Clock clock = new ClipQueue.Clock();
+        long previous = Long.MIN_VALUE;
+        boolean attached = false;
         System.out.println(0);
         for (String line; (line = input.readLine()) != null;) {
             String[] fields = line.split(" ");
@@ -21,6 +23,15 @@ public final class CameraTimeline {
             if (source < 0 || source >= 1L << 48 || arrival < previous)
                 throw new IllegalArgumentException("Invalid camera timestamps");
             previous = arrival;
+            // Negative arrival times are the optional live preview before Record.
+            if (arrival < 0) {
+                clock.observe(TransportTest.cameraFrame(source), arrival);
+                continue;
+            }
+            if (!attached) {
+                clock.attach(queue, 0);
+                attached = true;
+            }
             int count = queue.sampled;
             queue.offer(TransportTest.cameraFrame(source), arrival);
             if (queue.sampled != count) {

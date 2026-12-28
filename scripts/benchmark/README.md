@@ -522,3 +522,22 @@ done
    ```
 
 The archive contains the two probe arrays, each event's three phone times, relative replay frame and marker, and each grab's two desktop times, observed symbol and contrast. Desktop times start at the first clock request. Phone times are relative to the centisecond containing the first touch. The clocks retain their separate origins. Only the initial reduction from pixels needs the raw strips. The scripts reject malformed input, invalid clock intervals, non-advancing replay frames and out-of-order markers. An unconfirmed response has blank timings and stays in the event count.
+
+## Camera Pro recording start
+
+With build 37 the clock replay accepts optional preview rows. Arrival time is relative to Record in microseconds. Keep one route, nonnegative publication times and increasing arrival times. The first negative arrival below supplies the preview clock. The next picture arrives during recording but predates it. The expected output is 0, 40000, 80000 and 480000.
+
+```bash
+printf '17000000 -1000000\n17400000 200000\n18040000 400000\n18080000 410000\n18480000 481000\n' |
+  bash scripts/benchmark/replay_clip_clock.sh
+```
+
+For queues before build 37, omit preview rows. The script loads the compatible build 36 Java harness from local git history when a supplied queue lacks the clock API.
+
+To compare short, local Camera Pro recordings of the same scene, install NumPy and FFmpeg with ffprobe. First check each file with `clips.py --motion`, then use the original and the optional PC copy in that order.
+
+```bash
+OPENBLAS_NUM_THREADS=1 python3 scripts/benchmark/clip_offset.py original.mp4 copy.mp4
+```
+
+The script reports the number of matching pictures and the 10th, 50th and 90th percentiles of original minus copy presentation time in milliseconds. It compares 32 × 32 grayscale thumbnails within 2.5 seconds, up to 2,000 pictures per movie. Both pictures must select each other as nearest neighbours. Mean squared error must be below 2, with the next match for the original worse by more than 1. The script declines estimates below ten matches. Check the spread, motion and scene repetition before drawing conclusions. Static scenes or repeated loops can be ambiguous. An offset measures alignment of saved video, not transport latency or the number of missing pictures.

@@ -570,6 +570,74 @@ public final class TransportTest {
         assert q.timed == 3;
     }
 
+    private static void cameraStartClock() throws Exception {
+        ClipQueue.Clock clock = new ClipQueue.Clock();
+        // Lowest transit delay was 10 ms. Backlog starts before Record.
+        clock.observe(cameraFrame(17_000_000), 1_010_000);
+        clock.observe(cameraFrame(17_080_000), 1_800_000);
+        ClipQueue q = new ClipQueue(49);
+        clock.attach(q, 2_010_000);
+        q.offer(cameraFrame(17_400_000), 200_000);
+        q.offer(cameraFrame(18_040_000), 400_000);
+        q.offer(cameraFrame(18_080_000), 410_000);
+        q.offer(cameraFrame(18_480_000), 481_000);
+        q.close();
+        ClipQueue.Sample sample = new ClipQueue.Sample();
+        for (long pts : new long[]{40_000, 80_000, 480_000}) {
+            sample = q.take(sample);
+            assert sample != null && sample.ptsUs == pts : "late first read shifted movie";
+        }
+        assert q.take(sample) == null && q.beforeStart == 1;
+        assert q.firstSource == 18_040_000 && q.lastSource == 18_480_000;
+
+        // A faster connection after Record must not send the whole movie ahead.
+        q = new ClipQueue(49);
+        clock.attach(q, 2_010_000);
+        q.offer(cameraFrame(18_840_000), 40_000);
+        q.offer(cameraFrame(18_880_000), 200_000);
+        q.close();
+        assert q.take(sample).ptsUs == 40_000;
+        assert q.take(sample).ptsUs == 80_000;
+
+        // Roll the ring twice. A fast but expired observation cannot place
+        // the first picture before Record on a now slower connection.
+        ClipQueue.Clock rolling = new ClipQueue.Clock();
+        rolling.observe(cameraFrame(10_000_000), 0);
+        for (int second = 1; second <= 9; second++) {
+            long now = second * 1_000_000L;
+            rolling.observe(cameraFrame(9_500_000 + now), now);
+        }
+        q = new ClipQueue(49);
+        rolling.attach(q, 9_100_000);
+        q.offer(cameraFrame(18_640_000), 120_000);
+        q.close();
+        assert q.take(sample).ptsUs == 40_000;
+
+        // Expired history, a clock restart, legacy parts and a new route.
+        q = new ClipQueue(49);
+        clock.attach(q, 7_000_000);
+        q.offer(cameraFrame(23_000_000), 230_000);
+        q.close();
+        assert q.take(sample).ptsUs == 230_000;
+        clock.observe(cameraFrame(400_000), 7_010_000);
+        q = new ClipQueue(49);
+        clock.attach(q, 7_110_000);
+        q.offer(cameraFrame(540_000), 380_000);
+        q.close();
+        assert q.take(sample).ptsUs == 40_000;
+        MjpegStream.Jpeg other = cameraFrame(620_000);
+        other.bytes[19] = '2';
+        for (MjpegStream.Jpeg reset : new MjpegStream.Jpeg[]{cameraFrame(-1), other}) {
+            clock.observe(cameraFrame(600_000), 7_210_000);
+            clock.observe(reset, 7_230_000);
+            q = new ClipQueue(49);
+            clock.attach(q, 7_310_000);
+            q.offer(cameraFrame(740_000), 400_000);
+            q.close();
+            assert q.take(sample).ptsUs == 400_000;
+        }
+    }
+
     private static void clipBurst() throws Exception {
         ClipQueue measured = new ClipQueue(49);
         measured.offerRead(cameraFrame(20_000), -900_000, 20_000);
@@ -1339,6 +1407,7 @@ public final class TransportTest {
         jpegRoutes();
         sourceMovieChecks();
         delayedCameraPictures();
+        cameraStartClock();
         clipBurst();
         assert body(CHUNKED + "2;ext=1\r\n{}\r\n0\r\nTrailer: ok\r\n\r\n").equals("{}");
         reject(() -> body("HTTP/1.1 200 OK\r\nContent-Length: 100000\r\n\r\n" + "a".repeat(100000)));

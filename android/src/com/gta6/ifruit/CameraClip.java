@@ -258,7 +258,10 @@ final class CameraClip {
                         + " overflow=" + queue.overflow + " encoded=" + output.count
                         + " maxReadUs=" + queue.maxReadUs + " readsOver100ms=" + queue.slowReads
                         + " maxHandoffUs=" + queue.maxHandoffUs
-                        + " handoffsOver100ms=" + queue.slowHandoffs);
+                        + " handoffsOver100ms=" + queue.slowHandoffs
+                        + " wallUs=" + queue.wallUs + " spanUs=" + (output.last - output.first)
+                        + " firstReadUs=" + queue.firstReadUs + " firstMappedUs=" + queue.firstMappedUs
+                        + " beforeStart=" + queue.beforeStart + " correctedUs=" + queue.correctedUs);
                 return low;
             }
         } finally { codec.release(); }

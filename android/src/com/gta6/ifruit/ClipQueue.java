@@ -11,6 +11,43 @@ final class ClipQueue {
     private static final long MAX_LATE_US = 3_500_000;
     private static final long MAX_EARLY_US = 1_000_000;
 
+    // Owned by one Reader. Keep only the best arrival in each recent second.
+    // The largest source-minus-arrival offset has the least transport delay.
+    // No need for synchronized wall clocks or a buffer of pre-record pictures.
+    static final class Clock {
+        private static final long SECOND = 1_000_000;
+        private final long[] bucket = new long[4], offset = new long[4];
+        private long route, previous = -1;
+        private int filled, current;
+
+        void observe(MjpegStream.Jpeg frame, long arrivalUs) {
+            long source = frame.publishedUs();
+            long id = frame.routeId();
+            if (id != route || source < 0 || source < previous) filled = 0;
+            route = id;
+            previous = source;
+            if (source < 0) return;
+            if (filled == 0 || arrivalUs - bucket[current] >= SECOND) {
+                current = (current + 1) % bucket.length;
+                filled = Math.min(filled + 1, bucket.length);
+                bucket[current] = arrivalUs;
+                offset[current] = source - arrivalUs;
+            } else {
+                offset[current] = Math.max(offset[current], source - arrivalUs);
+            }
+        }
+
+        void attach(ClipQueue queue, long nowUs) {
+            if (route != queue.route) return;
+            for (int i = 0; i < filled; i++) {
+                int slot = (current + bucket.length - i) % bucket.length;
+                if (nowUs - bucket[slot] >= bucket.length * SECOND) break;
+                queue.baseUs = Math.max(queue.baseUs, nowUs + offset[slot]);
+            }
+            queue.calibrated = queue.baseUs >= 0;
+        }
+    }
+
     static final class Sample {
         byte[] bytes = new byte[0];
         int length;
@@ -22,7 +59,9 @@ final class ClipQueue {
     private int first, count;
     private boolean closed;
     private long baseUs = -1, startUs, lastUs, dueUs = PERIOD_US;
-    int received, timed, overflow, sampled;
+    private boolean calibrated;
+    int received, timed, overflow, sampled, beforeStart;
+    long wallUs = -1, firstReadUs = -1, firstMappedUs, correctedUs;
     long firstSource = -1, lastSource = -1;
     int slowReads, slowHandoffs;
     long maxReadUs, maxHandoffUs;
@@ -39,6 +78,7 @@ final class ClipQueue {
             if (handoff > 100_000) slowHandoffs++;
             maxHandoffUs = Math.max(maxHandoffUs, handoff);
         }
+        if (previousReadUs < 0) firstReadUs = endUs;
         previousReadUs = endUs;
         offer(frame, endUs);
     }
@@ -65,8 +105,6 @@ final class ClipQueue {
         long pts = elapsedUs;
         long source = frame.publishedUs();
         if (source >= 0) {
-            if (firstSource < 0) firstSource = source;
-            lastSource = source;
             if (baseUs < 0) {
                 baseUs = source;
                 startUs = elapsedUs;
@@ -77,13 +115,29 @@ final class ClipQueue {
             // tolerance only for late pictures. Sampling below rejects duplicates.
             long lag = elapsedUs - mapped;
             if (lag >= -MAX_EARLY_US && lag <= MAX_LATE_US) {
+                if (received == 1) firstMappedUs = mapped;
+                // A lower transit delay than any seen before Record. Correct
+                // only a material lead, not jitter within one sample period.
+                if (calibrated && lag < -PERIOD_US) {
+                    correctedUs -= lag;
+                    baseUs -= lag;
+                    mapped = elapsedUs;
+                }
+                if (mapped < 0) {
+                    beforeStart++;
+                    return;
+                }
                 pts = mapped;
                 timed++;
             } else {
                 baseUs = -1;
+                calibrated = false;
             }
+            if (firstSource < 0) firstSource = source;
+            lastSource = source;
         } else {
             baseUs = -1;
+            calibrated = false;
         }
         // Keep the 30 Hz phase through minor scheduling jitter. A slightly early
         // picture must not cost a full interval. Never manufacture duplicate frames.
