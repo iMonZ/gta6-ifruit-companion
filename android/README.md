@@ -11,6 +11,8 @@ Pure Java Android app (`minSdk 29`, `targetSdk 34`) built with Android SDK build
 
 **Use hardware H.264 for motion** is on by default in **Share to game**. Sharing starts with JPEG. When the picture changes continuously, a compatible Android device switches to its hardware AVC encoder. After a pause, the app sends a final JPEG and releases the encoder. Clear the checkbox to keep JPEG throughout a session, especially when responsiveness matters more than bandwidth. The app remembers this setting. See [camera replay latency](../docs/camera-latency.md) and the [in-game Wi-Fi measurements](../docs/bidirectional-mirroring.md#direct-wi-fi-tests).
 
+**Use encrypted UDP for H.264 (experimental)** is optional and off by default. Enable it in **Share to game** with hardware H.264 selected. Both settings persist. The relay uses the same Android port number for UDP and TCP. If UDP is blocked, unavailable or stops returning feedback, video automatically returns to TCP for that share. Stills, pairing, control and heartbeats always use the existing pinned TLS connection. See the [in-game comparison and fallback tests](../docs/datagram-video.md).
+
 The desktop relay listens on the selected private IPv4 address. The Android port is the normal phone port plus 1000 (usually **9768/TCP**). Allow it only on the trusted network. The QR binds the connection to the relay certificate. If the certificate or address changes, request a fresh QR. The legacy web installation page and HTTP relay remain available for compatibility. They cannot start screen sharing.
 
 ## Live display

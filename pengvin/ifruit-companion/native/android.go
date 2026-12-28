@@ -28,6 +28,9 @@ import (
 // The Android listener is pinned and has its own credentials. A previously
 // paired HTTP browser can neither redeem a tile QR nor upload a screen.
 type androidRelay struct {
+	videoContext context.Context
+	videoMu      sync.Mutex
+	udp          *packetVideo
 	parent       *relay
 	public, cert string
 	creds        credentials
@@ -216,6 +219,7 @@ func (a *androidRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid length", 413)
 		return
 	}
+	offer := r.URL.Path == "/api/share/frame" && r.ContentLength == 0 && r.Header.Get(datagramHeader) == "1"
 	var pixels []byte
 	if r.ContentLength != 0 {
 		select {
@@ -231,23 +235,30 @@ func (a *androidRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if video {
-			switch a.videoClock.accept(id, r.Header.Get("X-iFruit-Frame-Ms"), data, time.Now()) {
-			case requestRefresh:
-				// The entire body has been consumed. Preserve the TLS stream
-				// without forwarding expired or dependent frames to the game.
-				w.Header().Set("X-iFruit-Sync", "1")
-				w.WriteHeader(http.StatusNoContent)
-				return
-			case endStream:
-				w.WriteHeader(http.StatusConflict)
-				return
-			}
 			pixels = data // Annex B goes directly to the per-session decoder in the game plugin.
 		} else {
 			pixels, err = androidPixels(data)
+			if err != nil {
+				w.WriteHeader(400)
+				return
+			}
 		}
-		if err != nil {
-			w.WriteHeader(400)
+	}
+	a.videoMu.Lock()
+	defer a.videoMu.Unlock()
+	if a.udp != nil && a.udp.id == id && (offer || len(pixels) != 0 || r.URL.Path == "/api/share/stop") {
+		a.closeVideo()
+	}
+	if video {
+		switch a.videoClock.accept(id, r.Header.Get("X-iFruit-Frame-Ms"), pixels, time.Now()) {
+		case requestRefresh:
+			// The entire body has been consumed. Preserve the TLS stream
+			// without forwarding expired or dependent frames to the game.
+			w.Header().Set("X-iFruit-Sync", "1")
+			w.WriteHeader(http.StatusNoContent)
+			return
+		case endStream:
+			w.WriteHeader(http.StatusConflict)
 			return
 		}
 	}
@@ -259,9 +270,15 @@ func (a *androidRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer resp.Body.Close()
 	if r.URL.Path == "/api/share/start" && resp.Header.Get("X-iFruit-AVC") == "1" {
 		if resp.StatusCode == http.StatusNoContent {
+			a.closeVideo()
 			a.videoClock.begin(id, r.Header.Get("X-iFruit-Frame-Ms"), time.Now())
 		}
 		w.Header().Set("X-iFruit-AVC", "1")
+	}
+	if offer && resp.StatusCode == http.StatusNoContent {
+		if key := a.offerVideo(r, id); key != "" {
+			w.Header().Set(datagramHeader, key)
+		}
 	}
 	w.WriteHeader(resp.StatusCode)
 }
@@ -284,6 +301,7 @@ func (s *relay) startAndroid(ctx context.Context, ip, dir string, port int) (net
 		listener.Close()
 		return nil, err
 	}
+	a.videoContext = ctx
 	s.android = a
 	go serveWithTLS(listener, cfg, a)
 	go a.poll(ctx)

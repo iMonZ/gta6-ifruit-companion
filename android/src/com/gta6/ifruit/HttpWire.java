@@ -126,6 +126,7 @@ final class HttpWire {
     static final class Response {
         final int code;
         boolean closeAfter, avc, requestSync;
+        String datagram;
         private int length = -1;
         private boolean chunked;
 
@@ -182,6 +183,9 @@ final class HttpWire {
             String value = line.substring(colon + 1).trim();
             if ("x-ifruit-avc".equals(name)) {
                 response.avc = "1".equals(value);
+            } else if ("x-ifruit-datagram".equals(name)) {
+                if (response.datagram != null) throw new IOException("Duplicate video offer");
+                response.datagram = value;
             } else if ("x-ifruit-sync".equals(name)) {
                 response.requestSync = "1".equals(value);
             } else if ("content-length".equals(name)) {

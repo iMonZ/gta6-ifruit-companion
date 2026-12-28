@@ -42,7 +42,7 @@
 
 Open **Android** on the in-game phone and press Select again for a one-time pairing QR. Confirm the address in the Android app, tap **Share to game** and choose the app to display. Control stays on Android. Back closes the tile. Forward capture and remote input pause while the tile owns the display.
 
-The Android tile uses hardware H.264 for sustained motion on supported handsets. JPEG handles stills and fallback. Turn off **Use hardware H.264 for motion** in **Share to game** for a JPEG-only connection. [Compare both modes over Wi-Fi](docs/bidirectional-mirroring.md#direct-wi-fi-tests).
+The Android tile uses hardware H.264 for sustained motion on supported handsets. JPEG handles stills and fallback. The optional [encrypted UDP transport](docs/datagram-video.md) returns to TCP if UDP is unavailable. Turn off **Use hardware H.264 for motion** in **Share to game** for a JPEG-only connection. [Compare both modes over Wi-Fi](docs/bidirectional-mirroring.md#direct-wi-fi-tests).
 
 See [encrypted pairing and sharing](android/README.md#share-android-with-the-in-game-phone) and [streaming benchmarks](docs/bidirectional-mirroring.md) for PengVIn and stock Vodka with VISE.
 

@@ -245,6 +245,54 @@ public final class TransportTest {
         return HttpWire.readResponse(in).readBody(in);
     }
 
+    private static void datagrams() throws Exception {
+        String ok = "HTTP/1.1 204 No Content\r\n";
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        ShareWire wire = new ShareWire(" HTTP/1.1\r\nContent-Type: ", bytes(ok + "\r\n"), out);
+        if (wire.offer() != null || !out.toString(US_ASCII).contains("X-iFruit-Datagram: 1\r\n"))
+            throw new AssertionError("legacy relay negotiation");
+        String offer = "ab".repeat(32) + "cd".repeat(32);
+        wire = new ShareWire("", bytes(ok + "X-iFruit-Datagram: " + offer + "\r\n\r\n"), out);
+        if (!offer.equals(wire.offer())) throw new AssertionError("missing encrypted video offer");
+
+        try (java.net.DatagramSocket peer = new java.net.DatagramSocket(0, InetAddress.getLoopbackAddress())) {
+            peer.setSoTimeout(2000);
+            java.net.InetSocketAddress address = new java.net.InetSocketAddress(
+                    peer.getLocalAddress(), peer.getLocalPort());
+            try {
+                ShareDatagram.connect(address, offer);
+                throw new AssertionError("missing probe feedback accepted");
+            } catch (SocketTimeoutException expected) { /* use TCP */ }
+            java.net.DatagramPacket packet = new java.net.DatagramPacket(new byte[1201], 1201);
+            peer.receive(packet);
+            FutureTask<ShareDatagram> connect = new FutureTask<>(() -> ShareDatagram.connect(address, offer));
+            new Thread(connect).start();
+            peer.receive(packet);
+            if (packet.getLength() != 28) throw new AssertionError("probe length");
+            byte[] key = new byte[32];
+            Arrays.fill(key, (byte)0xcd);
+            javax.crypto.Cipher ack = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+            ack.init(javax.crypto.Cipher.ENCRYPT_MODE, new javax.crypto.spec.SecretKeySpec(key, "AES"),
+                    new javax.crypto.spec.GCMParameterSpec(128, new byte[12]));
+            byte[] reply = new byte[30];
+            ack.doFinal(new byte[]{0, (byte)204}, 0, 2, reply, 12);
+            peer.send(new java.net.DatagramPacket(reply, reply.length, packet.getSocketAddress()));
+            try (ShareDatagram stream = connect.get(2, TimeUnit.SECONDS)) {
+                stream.send(new byte[ShareDatagram.FRAGMENT + 1], 200, 210);
+                packet.setLength(1201);
+                peer.receive(packet);
+                if (packet.getLength() != 1200) throw new AssertionError("datagram size");
+                peer.receive(packet);
+                if (packet.getLength() != 41) throw new AssertionError("tail fragment");
+                if (stream.poll(250) != 204) throw new AssertionError("false negative feedback");
+                try {
+                    stream.poll(561);
+                    throw new AssertionError("lost feedback did not time out");
+                } catch (IOException expected) { /* reset with JPEG and resume AVC on TCP */ }
+            }
+        }
+    }
+
     private static void boundedVideo() throws IOException {
         String ok = "HTTP/1.1 204 No Content\r\n\r\n";
         String skip = "HTTP/1.1 204 No Content\r\nX-iFruit-Sync: 1\r\n\r\n";
@@ -948,6 +996,7 @@ public final class TransportTest {
         credentials();
         shareNegotiation();
         boundedVideo();
+        datagrams();
         multipart();
         latestDuringSlowDecode();
         jpegDimensions();

@@ -19,11 +19,12 @@ final class ShareWire {
         this.output = output;
     }
 
-    private void write(String action, byte[] data, long stamp) throws IOException {
+    private void write(String action, byte[] data, long stamp, boolean offer) throws IOException {
         int n = data == null ? 0 : data.length;
         if (n > LIMIT) throw new IOException("Frame too large");
         output.write(("POST /api/share/" + action + headers
                 + ("avc".equals(action) ? "video/avc" : "image/jpeg")
+                + (offer ? "\r\nX-iFruit-Datagram: 1" : "")
                 + (stamp > 0 ? "\r\nX-iFruit-Frame-Ms: " + stamp : "")
                 + "\r\nContent-Length: " + n + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
         if (n > 0) output.write(data);
@@ -54,10 +55,16 @@ final class ShareWire {
         return requested;
     }
 
+    String offer() throws IOException {
+        if (outstanding) throw new IOException("Pending TCP video");
+        write("frame", null, 0, true);
+        return read(false).datagram;
+    }
+
     boolean video(byte[] frame, long stamp) throws IOException {
         // Let the next picture go out before waiting for its predecessor's
         // reply. A third request cannot pass until the oldest is confirmed.
-        write("avc", frame, stamp);
+        write("avc", frame, stamp, false);
         boolean accepted = drain();
         outstanding = true;
         if (accepted) return true;
@@ -74,7 +81,7 @@ final class ShareWire {
     HttpWire.Response post(String action, byte[] jpeg, long stamp) throws IOException {
         drain();
         sync = false;
-        write(action, jpeg, stamp);
+        write(action, jpeg, stamp, false);
         return read(false);
     }
 }

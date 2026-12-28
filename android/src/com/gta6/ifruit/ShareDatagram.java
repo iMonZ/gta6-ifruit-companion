@@ -1,0 +1,116 @@
+package com.gta6.ifruit;
+
+import java.io.IOException;
+import java.net.DatagramPacket;
+import java.net.InetSocketAddress;
+import java.nio.ByteBuffer;
+import java.nio.channels.DatagramChannel;
+import java.security.GeneralSecurityException;
+import java.util.Arrays;
+import javax.crypto.Cipher;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
+
+/** One AVC burst. This class only handles sealed media and authenticated feedback. */
+final class ShareDatagram implements AutoCloseable {
+    static final int LIMIT = 1200, FRAGMENT = LIMIT - 40;
+    private final DatagramChannel channel;
+    private final Cipher seal, open;
+    private final SecretKeySpec tx, rx;
+    private final ByteBuffer packet = ByteBuffer.allocate(LIMIT);
+    private final ByteBuffer body = ByteBuffer.allocate(FRAGMENT + 12);
+    private final ByteBuffer reply = ByteBuffer.allocate(31);
+    private long sent, acknowledged, lastReply;
+    private int resets;
+
+    static ShareDatagram connect(InetSocketAddress remote, String keys) throws IOException, GeneralSecurityException {
+        if (keys == null || !keys.matches("[a-f0-9]{128}")) throw new IOException("No UDP offer");
+        byte[] raw = new byte[64];
+        for (int i = 0; i < raw.length; i++)
+            raw[i] = (byte) Integer.parseInt(keys.substring(2*i, 2*i+2), 16);
+        ShareDatagram stream = new ShareDatagram(raw);
+        try {
+            stream.channel.connect(remote);
+            stream.channel.socket().setSoTimeout(250);
+            stream.sendPart(0, 0, 0, null);
+            DatagramPacket response = new DatagramPacket(stream.reply.array(), stream.reply.capacity());
+            stream.channel.socket().receive(response);
+            if (response.getLength() != 30 || stream.feedback(0) != 204)
+                throw new IOException("UDP probe failed");
+            stream.channel.configureBlocking(false);
+            return stream;
+        } catch (IOException | RuntimeException | GeneralSecurityException e) {
+            stream.close();
+            throw e;
+        }
+    }
+
+    private ShareDatagram(byte[] raw) throws GeneralSecurityException, IOException {
+        tx = new SecretKeySpec(raw, 0, 32, "AES");
+        rx = new SecretKeySpec(raw, 32, 32, "AES");
+        Arrays.fill(raw, (byte) 0);
+        seal = Cipher.getInstance("AES/GCM/NoPadding");
+        open = Cipher.getInstance("AES/GCM/NoPadding");
+        channel = DatagramChannel.open();
+    }
+
+    private void sendPart(long number, int part, long stamp, byte[] frame)
+            throws IOException, GeneralSecurityException {
+        packet.clear();
+        packet.putLong(number).putInt(part);
+        body.clear();
+        if (frame != null) {
+            int offset = part * FRAGMENT;
+            body.putLong(stamp).putInt(frame.length)
+                    .put(frame, offset, Math.min(FRAGMENT, frame.length - offset));
+        }
+        seal.init(Cipher.ENCRYPT_MODE, tx, new GCMParameterSpec(128, packet.array(), 0, 12));
+        int length = 12 + seal.doFinal(body.array(), 0, body.position(), packet.array(), 12);
+        packet.position(0);
+        packet.limit(length);
+        if (channel.write(packet) != length) throw new IOException("UDP send queue full");
+    }
+
+    private int feedback(long number) throws GeneralSecurityException {
+        if (reply.getLong(0) != number || reply.getInt(8) != 0) return -1;
+        open.init(Cipher.DECRYPT_MODE, rx, new GCMParameterSpec(128, reply.array(), 0, 12));
+        byte[] status = open.doFinal(reply.array(), 12, 18);
+        return ((status[0] & 255) << 8) | (status[1] & 255);
+    }
+
+    int poll(long now) throws IOException {
+        int code = 204;
+        for (int i = 0; i < 32; i++) {
+            reply.clear();
+            int length = channel.read(reply);
+            if (length == 0) break;
+            if (length != 30) continue;
+            long n = reply.getLong(0);
+            if (n <= acknowledged || n > sent) continue;
+            int result;
+            try { result = feedback(n); }
+            catch (GeneralSecurityException invalid) { continue; }
+            if (result < 0) continue;
+            acknowledged = n;
+            lastReply = now;
+            if (result != 204 && result != 205) return result;
+            code = result;
+            resets = result == 205 ? resets + 1 : 0;
+        }
+        if ((sent > acknowledged && now - lastReply > 350) || resets >= 6)
+            throw new IOException("UDP delivery stalled");
+        return code;
+    }
+
+    void send(byte[] frame, long captured, long now) throws IOException, GeneralSecurityException {
+        if (sent == Long.MAX_VALUE || frame.length == 0 || frame.length > ShareWire.LIMIT)
+            throw new IOException("Invalid video picture");
+        if (sent == acknowledged) lastReply = now;
+        ++sent;
+        for (int i = 0; i * FRAGMENT < frame.length; i++) sendPart(sent, i, captured, frame);
+    }
+
+    @Override public void close() {
+        try { channel.close(); } catch (IOException ignored) {}
+    }
+}

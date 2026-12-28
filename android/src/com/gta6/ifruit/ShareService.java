@@ -291,10 +291,17 @@ public final class ShareService extends Service {
             boolean moving = motion.change(now);
             if (moving || video != null) {
                 try {
-                    if (video == null) video = new ShareAvc();
-                    else if (transport.takeSync()) video.requestSync();
+                    if (video == null) {
+                        video = new ShareAvc();
+                        transport.beginMotion();
+                    } else if (transport.takeSync()) video.requestSync();
                     byte[] encoded = video.encode(output);
                     if (transport.sendAvc(encoded, now)) return true;
+                } catch (ShareLink.SwitchToTcp unavailable) {
+                    // A reliable still commits the switchover. Recreate the
+                    // encoder on the next change so TCP starts at an IDR.
+                    releaseVideo();
+                    return sendJpeg(transport);
                 } catch (IOException error) {
                     if (video != null) throw error; // Transport failure, never replay.
                 } catch (RuntimeException codecError) {
@@ -307,6 +314,10 @@ public final class ShareService extends Service {
         }
         // Send a final still even if the encoder buffered its most recent input.
         if (!changed) releaseVideo();
+        return sendJpeg(transport);
+    }
+
+    private boolean sendJpeg(ShareLink transport) throws IOException {
         jpeg.reset();
         if (!output.compress(Bitmap.CompressFormat.JPEG, 75, jpeg) || jpeg.size() > 512 * 1024)
             throw new IOException("Image encoding failed");
