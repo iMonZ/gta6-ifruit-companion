@@ -102,6 +102,9 @@ class Fixture(BaseHTTPRequestHandler):
                 return
         if url.path == '/api/status':
             server.polls.append(time.monotonic())
+            if getattr(server, 'reject_status', 0):
+                self.send_error(server.reject_status)
+                return
             time.sleep(server.delay)
         if self.command == 'POST':
             server.events.append((url.path, args))

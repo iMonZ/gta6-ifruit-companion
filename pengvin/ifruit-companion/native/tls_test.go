@@ -248,3 +248,46 @@ func TestUnconfirmedUnpairKeepsTicketAndRelay(t *testing.T) {
 		}
 	}
 }
+
+func TestOutstandingCodesCannotReturnRetiredCredentials(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "companion.json")
+	original := `{"token":"fixture-0123456789","pin":"1234"}`
+	for _, next := range []string{
+		original, "{", `{"token":"fixture-0123456789","pin":"4567"}`,
+		`{"token":"changed-0123456789","pin":"1234"}`,
+	} {
+		write := func(data string) {
+			t.Helper()
+			if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		write(original)
+		creds, err := readCredentials(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := &relay{configPath: path, creds: creds, public: "127.0.0.1:8768"}
+		a := &androidRelay{parent: s, public: "127.0.0.1:9768"}
+		if _, err = a.issue("0"); err != nil {
+			t.Fatal(err)
+		}
+		web, err := s.qr.issue(time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(next)
+		r := httptest.NewRequest("POST", "/pair", nil)
+		r.Host = s.public
+		r.Header.Set("Authorization", "Pair "+web)
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		want := next == original
+		if (w.Code == 200) != want || (!want && w.Code != 403) {
+			t.Fatalf("web status %d, valid=%t", w.Code, want)
+		}
+		if a.redeem(r.Context(), "Pair "+a.ticket.code) != want {
+			t.Fatalf("unexpected Android redemption, valid=%t", want)
+		}
+	}
+}

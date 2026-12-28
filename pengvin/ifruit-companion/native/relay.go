@@ -101,6 +101,7 @@ func (t *ticket) invalidate() {
 type relay struct {
 	android       *androidRelay
 	creds         credentials
+	configPath    string
 	public, local string
 	publicHost    string
 	scheme        string
@@ -164,6 +165,16 @@ func page(w http.ResponseWriter, b []byte) {
 	w.Write(b)
 }
 
+// Never exchange a one-time code for credentials from a previous pairing.
+// The check runs at setup boundaries only, outside the input and video paths.
+func (s *relay) pairingCurrent() bool {
+	if s.configPath == "" {
+		return true
+	}
+	current, err := readCredentials(s.configPath)
+	return err == nil && current == s.creds
+}
+
 func (s *relay) admin(w http.ResponseWriter, r *http.Request) {
 	protect(w)
 	if r.Host != s.local {
@@ -175,6 +186,8 @@ func (s *relay) admin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case r.Method == "POST" && (r.URL.Path == "/qr" || r.URL.Path == "/secure-qr") && !s.pairingCurrent():
+		http.Error(w, "pairing unavailable, reopen setup", http.StatusServiceUnavailable)
 	case r.Method == "POST" && r.URL.Path == "/interface" && s.choose != nil:
 		if s.choose(r.URL.Query().Get("address")) != nil {
 			http.Error(w, "invalid network", 400)
@@ -309,7 +322,7 @@ func (s *relay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Disposition", `attachment; filename="iFruitCompanion.apk"`)
 		http.ServeContent(w, r, "iFruitCompanion.apk", time.Time{}, bytes.NewReader(apk))
 	case r.Method == "POST" && r.URL.Path == "/pair":
-		if !s.qr.consume(r.Header.Get("Authorization"), time.Now()) {
+		if !s.qr.consume(r.Header.Get("Authorization"), time.Now()) || !s.pairingCurrent() {
 			http.Error(w, "invalid or expired pairing", 403)
 			return
 		}

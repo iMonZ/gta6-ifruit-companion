@@ -322,15 +322,24 @@ func runRelay(ctx context.Context, path, socket string, vodka int, address strin
 	return runRelayWithTLS(ctx, path, socket, vodka, address, os.Getenv("IFRUIT_TLS"), port, local)
 }
 
-func runRelayWithTLS(ctx context.Context, path, socket string, vodka int, address, tlsFlag string, port, local int) error {
-	s := new(relay)
+func readCredentials(path string) (credentials, error) {
+	var c credentials
 	data, err := os.ReadFile(path)
+	if err != nil {
+		return credentials{}, err
+	}
+	if json.Unmarshal(data, &c) != nil || len(c.Token) < 16 || c.PIN == "" {
+		return credentials{}, errors.New("invalid game config")
+	}
+	return c, nil
+}
+
+func runRelayWithTLS(ctx context.Context, path, socket string, vodka int, address, tlsFlag string, port, local int) error {
+	creds, err := readCredentials(path)
 	if err != nil {
 		return err
 	}
-	if json.Unmarshal(data, &s.creds) != nil || len(s.creds.Token) < 16 || s.creds.PIN == "" {
-		return errors.New("invalid game config")
-	}
+	s := &relay{creds: creds, configPath: path}
 	if !validAPK(apk) {
 		return errors.New("APK digest mismatch")
 	}
@@ -512,6 +521,10 @@ func runRelayWithTLS(ctx context.Context, path, socket string, vodka int, addres
 	// retries with freshly discovered addresses while the game remains alive.
 	tick := time.NewTicker(10 * time.Second)
 	defer tick.Stop()
+	// Another relay can rotate the game config, or an unpair response can
+	// be lost after the atomic rename. Do not require a new client request.
+	rotation := time.NewTicker(2 * time.Second)
+	defer rotation.Stop()
 	failures := 0
 	for {
 		select {
@@ -523,6 +536,12 @@ func runRelayWithTLS(ctx context.Context, path, socket string, vodka int, addres
 			return nil
 		case err := <-done:
 			return err
+		case <-rotation.C:
+			if current, err := readCredentials(path); err == nil && current != s.creds {
+				// Give an in-flight acknowledgement the same grace as normal unpair.
+				// The new fingerprint makes old pairing markers inapplicable.
+				time.AfterFunc(150*time.Millisecond, triggerRestart)
+			}
 		case <-tick.C:
 			healthy := existing(s.public, useTLS)
 			if external {

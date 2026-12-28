@@ -78,7 +78,7 @@ func (a *androidRelay) issue(generation string) (string, error) {
 func (a *androidRelay) redeem(ctx context.Context, auth string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if !a.ticket.consume(auth, time.Now()) {
+	if !a.ticket.consume(auth, time.Now()) || !a.parent.pairingCurrent() {
 		return false
 	}
 	// Closing the tile, starting a share or rotating the QR revokes the offer.
@@ -132,7 +132,7 @@ func (a *androidRelay) poll(ctx context.Context) {
 			return
 		case <-ticker.C:
 			id := a.pending(ctx)
-			if id == "" || id == "0" || id == last {
+			if id == "" || id == "0" || id == last || !a.parent.pairingCurrent() {
 				continue
 			}
 			link, err := a.issue(id)

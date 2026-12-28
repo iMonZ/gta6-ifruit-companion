@@ -131,7 +131,8 @@ def run(packaged):
                 ('default', True, True), ('default', False, False),
                 ('custom', True, True), ('custom', False, False),
                 ('default', True, True), ('unpair', False, False),
-                ('default', True, True), ('rotated', True, False),
+                ('default', True, True), ('missed', False, False),
+                ('rotated', True, False),
                 ('invalid', True, False)):
             env.pop('IFRUIT_ANDROID_PORT', None)
             if endpoint == 'custom' and mobile is None:
@@ -169,6 +170,22 @@ def run(packaged):
                     while time.monotonic() < deadline and not (output.exists() and output.stat().st_size):
                         time.sleep(.01)
                     assert (output.read_text() if output.exists() else None) == (url if expected else None)
+                    if endpoint == 'missed':
+                        # Reproduce a committed rotation with no acknowledgement to the relay.
+                        replacement = config.with_suffix('.new')
+                        replacement.write_text('{"token":"fixture-0123456789","pin":"4567"}')
+                        replacement.replace(config)
+                        for route in ('qr', 'secure-qr'):
+                            req = urllib.request.Request(url + route, data=b'', headers={
+                                'X-iFruit-Setup': '1', 'Origin': url.rstrip('/')})
+                            try:
+                                with http.open(req, timeout=3):
+                                    raise AssertionError('issued a code for stale credentials')
+                            except urllib.error.HTTPError as error:
+                                assert error.code == 503
+                                error.close()
+                        assert proc.wait(timeout=6) == 0
+                        print('Missed rotation blocked stale codes and retired the managed helper')
                     if endpoint == 'unpair':
                         marker = Path(str(config) + '.paired')
                         req = urllib.request.Request(url + 'unpair', data=b'', headers={

@@ -1508,6 +1508,18 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     private void finishPoll(PhoneSession current, long revision, boolean wasLive,
                             CompanionClient.Status status, Exception error) {
         if (session != current) return;
+        // Status authenticates the session. A buffered picture or WebSocket push
+        // must not hide a rejection, and the watchdog must not invite a stale retry.
+        if (error instanceof CompanionClient.HttpException) {
+            int code = ((CompanionClient.HttpException) error).code;
+            if (code == 401 || code == 403) {
+                standbyCapable = false;
+                endSession(false);
+                sleeping = true;
+                showStandby("Pairing rejected. Open Setup or scan a new QR code.");
+                return;
+            }
+        }
         // A push received during the request is newer than the pending snapshot.
         if (current.pushedStatus == revision) {
             if (error == null) {

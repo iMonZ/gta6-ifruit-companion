@@ -51,6 +51,22 @@ def exercise(f, port, code, local, apk):
         f.visible = True
         shell('am start -W -n ' + APP + '/.MainActivity')
 
+    # A different phone can rotate access while this one still has a frame.
+    # Reject the status channel independently so a late picture cannot restore access.
+    for rejection in (401, 403):
+        wait_for(lambda: 'handle' in views(), timeout=18)
+        f.reject_status = rejection
+        wait_for(lambda: 'standbySetup' in views(), timeout=9)
+        ui = views()
+        assert 'Pairing rejected' in ui['status'].get('text'), ui['status'].get('text')
+        polls = len(f.polls)
+        time.sleep(2.4)
+        assert len(f.polls) == polls and 'Pairing rejected' in views()['status'].get('text')
+        f.reject_status = 0
+        tap(views()['status'])
+        wait_for(lambda: 'handle' in views(), timeout=15)
+        print('Rejected status retired live video and allowed manual retry', rejection, flush=True)
+
     setup()
     # A normal status object has ok=true but cannot acknowledge rotation.
     confirm('btnUnpair')
