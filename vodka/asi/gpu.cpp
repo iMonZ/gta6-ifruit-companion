@@ -228,6 +228,7 @@ void STDMETHODCALLTYPE onExecute(Queue *q, UINT n, ID3D12CommandList *const *lis
     // A list can be immediately reset by a second thread after submission.
     // Keep new recordings out of this batch until its fence is queued.
     std::lock_guard lock(guard);
+    direct::prepare(n, lists);
     execute(q, n, lists);
     direct::probe.signal(q, n, lists);
     for (auto &slot : direct::uploads) slot.signal(q, n, lists);

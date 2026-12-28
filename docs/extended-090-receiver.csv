@@ -1,0 +1,7 @@
+trial,packets,udp_complete,udp_published,skipped_pending,seq_gaps,refreshes,refresh_clusters,tcp_pictures,ingress_gap_max,ingress_gaps_over_100,read_gap_max,socket_queue_p50,socket_queue_p95,socket_queue_p99,socket_queue_max,packets_queued_over_50,completed_to_publish_p95,completed_to_publish_max,reply_max
+ext-r-udp,22514,2243,2242,1,1,1,1,0,107.129,2.0,107.084,0.175,0.38,0.573,75.177,9.0,0.0,10.091,13.0
+ext-f-udp,22217,2228,2190,38,38,101,49,0,202.522,57.0,202.335,0.211,0.532,0.848,3.012,0.0,0.649,9.373,15.0
+ext2-r-udp,22555,2229,2229,0,0,3,1,0,102.144,1.0,102.003,0.173,0.374,0.544,20.879,0.0,0.0,4.392,13.0
+vod-ext-f-udp,22229,2226,2191,35,35,135,57,0,193.187,56.0,193.418,0.229,0.608,1.438,193.628,87.0,0.547,10.743,17.0
+vod-ram-r-udp,22341,2231,2231,0,0,3,1,0,96.049,0.0,96.023,0.131,0.282,0.377,0.866,0.0,0.0,8.231,17.0
+vod-ext-r-udp,22517,2238,2238,0,0,31,3,0,102.02,1.0,724.205,0.182,0.408,233.382,724.419,392.0,0.0,7.933,15.0

@@ -134,6 +134,50 @@ func (v *packetVideo) reply(n uint64, code int) {
 	_, _ = v.conn.WriteToUDPAddrPort(out, v.peer)
 }
 
+// One writer owns the decoder and sends authenticated feedback. Keep the
+// socket draining while a slow game reply is outstanding. A picture owns
+// its backing array once assembly completes.
+type videoPicture struct {
+	number, stamp uint64
+	unit          []byte
+}
+
+type videoInbox chan videoPicture
+
+func (q videoInbox) push(p videoPicture) {
+	select {
+	case q <- p:
+		return
+	default:
+	}
+	// Only the reader produces pictures. The consumer may have taken
+	// the oldest picture since the first select.
+	select {
+	case <-q:
+	default:
+	}
+	q <- p
+}
+
+func (a *androidRelay) publishVideo(v *packetVideo, q videoInbox, done <-chan struct{}) {
+	var previous uint64
+	for {
+		select {
+		case <-done:
+			return
+		case p := <-q:
+			gap := p.number != previous+1
+			previous = p.number
+			code := a.deliverVideo(v, p.unit, p.stamp, gap)
+			v.reply(p.number, code)
+			if code != http.StatusNoContent && code != http.StatusResetContent {
+				v.conn.Close()
+				return
+			}
+		}
+	}
+}
+
 func (a *androidRelay) receiveVideo(v *packetVideo) {
 	cancel := context.AfterFunc(a.videoContext, func() { v.conn.Close() })
 	defer cancel()
@@ -144,6 +188,9 @@ func (a *androidRelay) receiveVideo(v *packetVideo) {
 			a.closeVideo()
 		}
 	}()
+	q := make(videoInbox, 1)
+	done := make(chan struct{})
+	defer close(done)
 	var packet [packetLimit + 1]byte
 	probed := false
 	_ = v.conn.SetReadDeadline(time.Now().Add(3 * time.Second))
@@ -170,28 +217,25 @@ func (a *androidRelay) receiveVideo(v *packetVideo) {
 			}
 			probed, v.peer = true, from
 			v.reply(0, http.StatusNoContent)
+			go a.publishVideo(v, q, done)
 			continue
 		}
-		unit, gap := v.assembly.add(seq, frag, data)
+		unit, _ := v.assembly.add(seq, frag, data)
 		if unit == nil {
 			continue
 		}
 		_ = v.conn.SetReadDeadline(time.Now().Add(3 * time.Second))
-		code := a.deliverVideo(v, unit, gap)
-		v.reply(seq, code)
-		if code != http.StatusNoContent && code != http.StatusResetContent {
-			return
-		}
+		q.push(videoPicture{seq, v.assembly.stamp, unit})
 	}
 }
 
-func (a *androidRelay) deliverVideo(v *packetVideo, unit []byte, gap bool) int {
+func (a *androidRelay) deliverVideo(v *packetVideo, unit []byte, stamp uint64, gap bool) int {
 	a.videoMu.Lock()
 	defer a.videoMu.Unlock()
 	if a.udp != v {
 		return http.StatusConflict
 	}
-	age := a.videoClock.accept(v.id, strconv.FormatUint(v.assembly.stamp, 10), unit, time.Now())
+	age := a.videoClock.accept(v.id, strconv.FormatUint(stamp, 10), unit, time.Now())
 	if age == endStream {
 		return http.StatusConflict
 	}

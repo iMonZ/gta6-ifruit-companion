@@ -30,4 +30,18 @@ inline void fill(uint8_t *dst, const uint8_t *src) {
     for (unsigned y = 0; y < height; ++y)
         std::memcpy(dst + y * pitch, src + ((2 * y + 1) * 512 / height) * pitch, pitch);
 }
+
+// The command list references upload storage, not its CPU contents. Select
+// a revision only when that list is about to execute. A revoked owner must
+// not leave a previous generation's pixels in the pending copy.
+template <typename Owner, typename Latest>
+inline uint64_t latch(uint8_t *dst, uint64_t generation, uint64_t previous,
+                      Owner owner, Latest latest) {
+    if (generation && owner() == generation) {
+        auto current = latest(previous);
+        if (current && owner() == generation) return current;
+    }
+    std::memset(dst, 0, pitch * height);
+    return 0;
+}
 } // namespace phone_surface

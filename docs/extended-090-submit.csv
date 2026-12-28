@@ -1,0 +1,6 @@
+trial,submissions,changed_while_pending,pending_us_p50,pending_us_p95,pending_us_max,latch_us_p50,latch_us_p95,latch_us_max
+vod-ext-f-tcp,3178,645,7484.0,23586.2,31372.0,359.0,933.1,1665.0
+vod-ext-f-udp,3227,722,7142.0,21901.1,31269.0,380.0,926.0,1793.0
+vod-ext-r-tcp,3829,781,5934.0,17811.0,27322.0,367.0,930.0,2860.0
+vod-ext-r-udp,3245,782,8692.0,23902.6,32675.0,404.0,975.8,6258.0
+vod-ram-r-udp,3152,709,4595.0,23019.2,32779.0,428.0,966.4,2479.0

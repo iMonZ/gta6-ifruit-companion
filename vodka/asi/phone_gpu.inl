@@ -10,6 +10,7 @@ struct Transfer {
     ComPtr<ID3D12Fence> fence;
     ComPtr<ID3D12Device> device;
     ID3D12CommandList *pending{};
+    uint8_t *mapped{};
     uint64_t serial{}, generation{}, revision{};
     bool available() const {
         if (pending) return false;
@@ -54,14 +55,29 @@ Transfer probe, uploads[4];
 uint64_t probing{};
 unsigned attempts{};
 static bool upload(void *ctx, const uint8_t *rgba, size_t len) {
-    auto &slot = *static_cast<Transfer *>(ctx);
     if (!rgba || len != 512 * 1024 * 4) return false;
-    D3D12_RANGE empty{};
-    void *mapped = nullptr;
-    if (FAILED(slot.buffer->Map(0, &empty, &mapped))) return false;
-    fill(static_cast<uint8_t *>(mapped), rgba);
-    slot.buffer->Unmap(0, nullptr);
+    fill(static_cast<uint8_t *>(ctx), rgba);
     return true;
+}
+
+// Called under guard *before* ExecuteCommandLists. The slot was reserved
+// only after its previous fence completed. No writes after submission.
+void prepare(UINT n, ID3D12CommandList *const *lists) {
+    for (auto &slot : uploads) {
+        if (!slot.pending || std::find(lists, lists + n, slot.pending) == lists + n) continue;
+        auto previous = slot.revision;
+        slot.revision = latch(slot.mapped, slot.generation, previous,
+            [] { return owner.load(); },
+            [&](uint64_t rev) { return android_frame(slot.generation, rev, slot.mapped, upload); });
+        D3D12_RANGE empty{};
+        slot.buffer->Unmap(0, slot.revision && slot.revision == previous ? &empty : nullptr);
+        slot.mapped = nullptr;
+        if (slot.revision) {
+            lastDraw = GetTickCount64();
+            if (ready.exchange(slot.generation) != slot.generation)
+                report("Android direct D3D12 presentation active");
+        }
+    }
 }
 void present(List *list, Resource *target, const Barrier *barrier, DXGI_FORMAT format) {
     const auto id = owner.load();
@@ -109,18 +125,18 @@ void present(List *list, Resource *target, const Barrier *barrier, DXGI_FORMAT f
 
     for (auto &slot : uploads) {
         if (!slot.available() || !slot.allocate(target, false)) continue;
-        const auto rev = android_frame(id, slot.generation == id ? slot.revision : 0, &slot, upload);
-        if (!rev || owner.load() != id) return;
+        D3D12_RANGE empty{};
+        void *mapped = nullptr;
+        if (FAILED(slot.buffer->Map(0, &empty, &mapped))) continue;
+        slot.mapped = static_cast<uint8_t *>(mapped);
+        if (slot.generation != id) slot.revision = 0;
         slot.generation = id;
-        slot.revision = rev;
         buffer.pResource = slot.buffer.Get();
         buffer.PlacedFootprint.Footprint = {format, width, height, 1, pitch};
         transition(list, target, false, barrier, D3D12_RESOURCE_STATE_RENDER_TARGET, true);
         list->CopyTextureRegion(&texture, 0, 0, 0, &buffer, nullptr);
         transition(list, target, true, barrier, D3D12_RESOURCE_STATE_RENDER_TARGET, true);
         slot.recorded(list);
-        lastDraw = GetTickCount64();
-        if (ready.exchange(id) != id) report("Android direct D3D12 presentation active");
         return;
     }
 }

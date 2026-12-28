@@ -1,0 +1,3 @@
+phone,pause_ms,peak_queue_ms,refresh_requests,first_good_udp_after_resume_ms,good_udp_before_cut,cut_to_first_good_tcp_ms,accepted_tcp
+REDMAGIC,476,476.552,12,69,136,1191,152
+Fold7,475,475.515,15,58,134,1221,143

@@ -286,7 +286,9 @@ public final class TransportTest {
                 if (packet.getLength() != 41) throw new AssertionError("tail fragment");
                 if (stream.poll(250) != 204) throw new AssertionError("false negative feedback");
                 try {
-                    stream.poll(561);
+                    if (stream.poll(561) != 205 || stream.poll(650) != 204)
+                        throw new AssertionError("missing or repeated proactive refresh");
+                    stream.poll(1060);
                     throw new AssertionError("lost feedback did not time out");
                 } catch (IOException expected) { /* reset with JPEG and resume AVC on TCP */ }
             }
@@ -997,6 +999,17 @@ public final class TransportTest {
         shareNegotiation();
         boundedVideo();
         datagrams();
+        ShareDatagram.Recovery recovery = new ShareDatagram.Recovery();
+        if (recovery.update(0, 0, 205) != 205) throw new AssertionError("first refresh");
+        for (int i = 1; i < 14; i++)
+            if (recovery.update(i, 0, 205) != 204) throw new AssertionError("burst refresh");
+        if (recovery.update(180, 0, 0) != 205 || recovery.update(220, 0, 204) != 204
+                || recovery.update(901, 0, 0) != 204 || recovery.update(902, 0, 205) != 205)
+            throw new AssertionError("refresh recovery");
+        try {
+            recovery.update(1802, 0, 205);
+            throw new AssertionError("unbounded refresh");
+        } catch (IOException expected) { /* persistent IDR failure */ }
         multipart();
         latestDuringSlowDecode();
         jpegDimensions();

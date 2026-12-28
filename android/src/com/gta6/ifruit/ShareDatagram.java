@@ -21,7 +21,30 @@ final class ShareDatagram implements AutoCloseable {
     private final ByteBuffer body = ByteBuffer.allocate(FRAGMENT + 12);
     private final ByteBuffer reply = ByteBuffer.allocate(31);
     private long sent, acknowledged, lastReply;
-    private int resets;
+    private final Recovery recovery = new Recovery();
+
+    // A single delayed batch can contain many 205s. Give the encoder time
+    // to produce an IDR, but bound both feedback loss and failed recovery.
+    static final class Recovery {
+        private long since = -1, requested = -1;
+
+        int update(long now, long silence, int status) throws IOException {
+            if (status == 204) {
+                since = requested = -1;
+            } else if (status == 205 && since < 0) {
+                since = now;
+            }
+            if (silence >= 850 || (since >= 0 && now - since >= 900))
+                throw new IOException("UDP delivery stalled");
+            // Probe with an independent picture even if the refresh reply
+            // was lost. Never request a new keyframe for each stale ACK.
+            if ((since >= 0 || silence >= 300) && (requested < 0 || now - requested >= 180)) {
+                requested = now;
+                return 205;
+            }
+            return 204;
+        }
+    }
 
     static ShareDatagram connect(InetSocketAddress remote, String keys) throws IOException, GeneralSecurityException {
         if (keys == null || !keys.matches("[a-f0-9]{128}")) throw new IOException("No UDP offer");
@@ -79,7 +102,7 @@ final class ShareDatagram implements AutoCloseable {
     }
 
     int poll(long now) throws IOException {
-        int code = 204;
+        int code = 0;
         for (int i = 0; i < 32; i++) {
             reply.clear();
             int length = channel.read(reply);
@@ -95,11 +118,8 @@ final class ShareDatagram implements AutoCloseable {
             lastReply = now;
             if (result != 204 && result != 205) return result;
             code = result;
-            resets = result == 205 ? resets + 1 : 0;
         }
-        if ((sent > acknowledged && now - lastReply > 350) || resets >= 6)
-            throw new IOException("UDP delivery stalled");
-        return code;
+        return recovery.update(now, sent > acknowledged ? now - lastReply : 0, code);
     }
 
     void send(byte[] frame, long captured, long now) throws IOException, GeneralSecurityException {

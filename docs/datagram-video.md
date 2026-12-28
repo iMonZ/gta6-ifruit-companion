@@ -1,5 +1,7 @@
 # Encrypted datagrams and TCP fallback in 0.9.0
 
+The 30-second results below cover the first datagram build, `4551e7b`. See the [extended Wi-Fi tests](extended-wifi.md) for the revised receiver, keyframe policy and Vodka presentation.
+
 Encrypted UDP remains opt-in. The benchmark showed no consistent reduction in time from encoder output to first visible picture. Both PengVIn sessions with UDP enabled stayed on UDP. Both initial Vodka sessions with UDP enabled switched to TCP. Keep the existing TCP setting for normal play.
 
 ## First attempts with moving camera footage over Wi-Fi
@@ -49,7 +51,7 @@ On REDMAGIC the median time to upload a matched picture fell by 3.6 ms on PengVI
 
 On the paired Android app choose **Share to game**, keep **Use hardware H.264 for motion** on and select **Use encrypted UDP for H.264 (experimental)**. The UDP switch is off by default. Pairing, Android consent, the three-second tile lease, JPEG stills and stop behavior remain in place. If a trusted LAN firewall allows only TCP, sharing can continue on TCP. UDP uses the same port number as the pinned Android HTTPS listener.
 
-## Protocol and failure handling
+## Protocol and failure handling at `4551e7b`
 
 * Each motion burst starts with an authenticated empty frame POST containing `X-iFruit-Datagram: 1`. Only after game session acceptance can the relay return a fresh pair of independent 256-bit keys via the pinned TLS connection. The optional socket is bound to the selected IPv4 address. It accepts the HTTPS peer IP, then fixes the source port on an authenticated reachability probe. A missing offer, bind failure or unanswered probe (250 ms) leaves AVC on TLS.
 * [Android Cipher](https://developer.android.com/reference/javax/crypto/Cipher) and [Go AEAD](https://pkg.go.dev/crypto/cipher#AEAD) implement AES-GCM. Picture numbers and fragment indices form a 96-bit nonce, in big-endian order. Picture zero is reserved for the probe. The independent feedback key seals one reply per completed picture. Packets are never retransmitted. The protocol is specific to iFruit Companion and has not received an independent security audit.

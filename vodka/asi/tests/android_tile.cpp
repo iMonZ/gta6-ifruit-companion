@@ -187,6 +187,27 @@ int main() {
         target[probeRow * pitch + 256 * 4] ^= 255;
         assert(!matches(target + probeRow * pitch));
         assert(!matches(target + 12 * pitch));
+        uint64_t owner = 8, latest = 42;
+        auto current = [&] { return owner; };
+        auto select = [&](uint64_t prev) {
+            if (prev != latest) fill(target, source);
+            return latest;
+        };
+        assert(latch(target, 8, 41, current, select) == 42);
+        assert(target[sizeof target - 1] == 42);
+        source[sizeof source - 1] = 43;
+        assert(latch(target, 8, 42, current, select) == 42);
+        assert(target[sizeof target - 1] == 42); // No change to this slot.
+        ++latest;
+        assert(latch(target, 8, 42, current, select) == 43);
+        assert(target[sizeof target - 1] == 43);
+        assert(!latch(target, 8, 43, current, [&](uint64_t rev) {
+            ++owner; // Close raced selection.
+            return rev;
+        }));
+        assert(!target[sizeof target - 1]);
+        assert(!latch(target, 8, 0, current, select));
+        assert(!target[sizeof target - 1]);
     }
     {
         Fixture f;
