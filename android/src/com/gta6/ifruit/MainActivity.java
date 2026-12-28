@@ -937,8 +937,15 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
                 main.post(() -> {
                     if (attempt != pairingAttempt || !editing) return;
                     setupBusy(false);
-                    setupMsg.setText(code.isEmpty() ? errorMessage(e)
-                            : "Pairing failed. Check the network and request a new QR on your PC.");
+                    if (!code.isEmpty() && !cert.isEmpty() && e instanceof HttpWire.ConnectTimeout) {
+                        int port = ((HttpWire.ConnectTimeout) e).port;
+                        setupMsg.setText("Connection timed out on port " + port + ". Check the PC address and Wi-Fi. "
+                                + "On the PC, open Android connection help in desktop setup, "
+                                + "choose an allowed port and scan a new QR.");
+                    } else {
+                        setupMsg.setText(code.isEmpty() ? errorMessage(e)
+                                : "Pairing failed. Check the network and request a new QR on your PC.");
+                    }
                 });
             } finally {
                 HttpWire.endPair();

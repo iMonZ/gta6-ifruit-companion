@@ -18,6 +18,32 @@ The desktop relay listens on the selected private IPv4 address. Android defaults
 - The Android companion APK (`iFruitCompanion.apk` v1.0.0).
 - Camera motion uses the game’s own look controls. Shutter and zoom use PengVIn’s title input queue. No virtual mouse or Linux input-device permissions are needed for the camera.
 
+## Guided installation from a Linux archive
+
+If you installed through **Mods → Browse**, use the launcher for updates and removal. The following steps are for manual installations. They require Linux x86-64 and Python 3.11 or newer.
+
+1. Open PengVIn once to create the mods folder. Close the launcher and game.
+2. Verify the release checksum. Extract the new archive into an empty folder outside the mods directory. Open a terminal in the extracted `ifruit-companion` folder.
+3. Run `python3 install.py` as your regular user. Check the displayed mod folder, choose an action and type `yes` to confirm. Press Enter to cancel. For a custom profile, run `python3 install.py --mods "/path/to/mods"` instead. Use the same folder for every command.
+4. Open **Mods** in PengVIn, enable **iFruit Companion** and allow network access for its relay. Start the game and pair your phone.
+
+The default location is `$XDG_DATA_HOME/PengVIn/mods`, normally `~/.local/share/PengVIn/mods`. The helper leaves enablement, network permission, pairing, renderer settings and game saves under your control.
+
+| Task | Command from the extracted folder |
+| --- | --- |
+| Inspect the package, installed files and rollback copy without changing them | `python3 install.py status` |
+| Install or update from this package | `python3 install.py install` |
+| First upgrade from an older manual installation without an installer receipt | `python3 install.py --previous "/path/to/previous.tar.gz"` |
+| Restore the preceding build after an upgrade or removal | `python3 install.py rollback` |
+| Finish an interrupted change | `python3 install.py resume` |
+| Remove the managed mod | Disable it in the launcher first. Close PengVIn and [uninstall the optional renderer helper](#automatic-updates-on-linux) if you installed it. Run `python3 install.py remove`. |
+
+For an older manual build, supply the exact original archive. Every file must match. If it is unavailable or you have local edits, back up the whole mod outside the mods folder and move it aside before installing. Keep any personal files separately. A launcher-managed installation always stays with the launcher.
+
+Keep your extracted package for repairs. The installer stages complete folders in `mods/.pengvin/ifruit-installer` and switches them with a Linux atomic rename. Use a local filesystem supporting directory exchange. If setup stops, run **status** and follow its instructions. A pending switch can be completed with **resume**. The installer never merges changed files. Restore any changed files from your trusted backup before retrying.
+
+Rollback is one step. A rollback consumes that step. Displaced folders stay in the installer directory, so allow space for each version. Keep the receipt and the folder it references together. Removing the mod leaves your private pairing data in place. Use the companion's unpair command first if you want to withdraw access.
+
 ## Standby notices
 
 When the Android app shows **Tap to wake**, paired users can see temporary previews from VISE PhoneComms. It listens for public `vise.phone.notify` events and incoming `vise.phone.call_started` events. Silent SMS events alone do not create a preview. The latest notice replaces the previous one. Message previews default to four seconds. Mods can set a shorter or longer duration, up to ten seconds on Android. Incoming call alerts clear on a matching end event or after ten seconds. Tapping a preview dismisses it only on Android.

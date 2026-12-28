@@ -74,6 +74,9 @@ cargo fmt --manifest-path "$calls" --check
 cargo clippy --locked --manifest-path "$calls" --all-targets -- -D warnings
 cargo test --locked --manifest-path "$calls"
 
+echo "==> Checking the PengVIn installer"
+"$python" pengvin/ifruit-companion/tests/test_installer.py
+
 echo "==> Checking the VISE installer"
 "$python" vodka/asi/tests/installer.py
 

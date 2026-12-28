@@ -1383,7 +1383,30 @@ public final class TransportTest {
         assert !manual.probe(1_000_000);
     }
 
+    private static void connectTimeout() throws Exception {
+        // No actual network traffic. The error carries only the destination port.
+        try (Socket socket = new Socket() {
+            @Override public void connect(java.net.SocketAddress address, int timeout) throws IOException {
+                throw new SocketTimeoutException("private test details");
+            }
+        }) {
+            new HttpWire.Endpoint("https://127.0.0.1:53317/pair?private").connect(socket);
+            throw new AssertionError("Expected a connect timeout");
+        } catch (HttpWire.ConnectTimeout e) {
+            assert e.port == 53317 && !e.getMessage().contains("private");
+        }
+        try (Socket socket = new Socket() {
+            @Override public void connect(java.net.SocketAddress address, int timeout) throws IOException {
+                throw new java.net.ConnectException("connection refused");
+            }
+        }) {
+            new HttpWire.Endpoint("https://127.0.0.1:9768/pair").connect(socket);
+            throw new AssertionError("Expected a refused connection");
+        } catch (java.net.ConnectException expected) { /* No timeout advice. */ }
+    }
+
     public static void main(String[] args) throws Exception {
+        connectTimeout();
         noReplay("");
         noReplay("HTTP/1.1 401 Unauthorized\r\nContent-Length: 10\r\n\r\ntoken-body");
         noReplay("HTTP/1.1 409 Conflict\r\nContent-Length: 10\r\n\r\ntoken-body");

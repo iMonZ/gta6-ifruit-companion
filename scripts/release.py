@@ -167,7 +167,22 @@ def metadata():
 
 def verify_pengvin():
     with tarfile.open(OUT / LINUX) as tar:
+        payload = {}
+        for member in tar:
+            relative = Path(member.name)
+            require(relative.parts and relative.parts[0] == MOD.name and ".." not in relative.parts,
+                    "Unexpected PengVIn archive path")
+            if member.isdir():
+                continue
+            name = relative.relative_to(MOD.name).as_posix()
+            require(member.isfile() and name not in payload, f"Unexpected archive member {name}")
+            payload[name] = hashlib.sha256(tar.extractfile(member).read()).hexdigest()
+        payload.pop("files.sha256", None)
+        inventory = "".join(f"{payload[n]}  {n}\n" for n in sorted(payload))
+        require(tar.extractfile("ifruit-companion/files.sha256").read() == inventory.encode(),
+                "Incorrect PengVIn installer file list")
         for name in [
+            "install.py",
             "mod.toml",
             "README.md",
             "LICENSE",

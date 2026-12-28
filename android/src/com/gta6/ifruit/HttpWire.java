@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
@@ -71,6 +72,17 @@ final class HttpWire {
         } catch (GeneralSecurityException e) { throw new IOException("TLS setup failed", e); }
     }
 
+    // Distinguish a TCP connect timeout from a slow TLS handshake or reply.
+    static final class ConnectTimeout extends SocketTimeoutException {
+        private static final long serialVersionUID = 1L;
+        final int port;
+
+        ConnectTimeout(int port) {
+            super("Connection timed out");
+            this.port = port;
+        }
+    }
+
     static final class Endpoint {
         final String key, authority, path, poolKey;
         private final String digest;
@@ -111,7 +123,11 @@ final class HttpWire {
             raw.setTcpNoDelay(true);
             raw.setKeepAlive(true);
             raw.setSoTimeout(3500);
-            raw.connect(new InetSocketAddress(host, port), 3000);
+            try {
+                raw.connect(new InetSocketAddress(host, port), 3000);
+            } catch (SocketTimeoutException timeout) {
+                throw new ConnectTimeout(port);
+            }
             if (!tls) return raw;
             SSLSocketFactory factory = digest.isEmpty() ? (SSLSocketFactory) SSLSocketFactory.getDefault()
                     : HttpWire.pinned(host, digest);

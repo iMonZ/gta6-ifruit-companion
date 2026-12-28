@@ -12,7 +12,7 @@ Use a trusted private network or Tailscale. Android secure pairing uses encrypte
 2. Allow network access for the bundled relay. PengVIn can keep the game itself isolated.
 3. If you want the [optional renderer features](#optional-renderer-helper), install the helper now. Start the game and [pair your phone](#pairing).
 
-For a manual install, close the game and extract the [Linux x86-64 package](https://github.com/iggut/gta6-ifruit-companion/releases/latest/download/ifruit-companion-pengvin-linux-x86_64.tar.gz) into the launcher's mods directory. Replace the packaged `mod.toml` as well as the library. It declares `network = true`. Enable the mod in the launcher.
+For a manual install, close PengVIn and extract the [Linux x86-64 package](https://github.com/iggut/gta6-ifruit-companion/releases/latest/download/ifruit-companion-pengvin-linux-x86_64.tar.gz) outside the mods folder. In the extracted `ifruit-companion` folder, run `python3 install.py` and follow the prompts. Enable the mod in the launcher and allow the relay to use the network. The [guided installer](../pengvin/ifruit-companion/README.md#guided-installation-from-a-linux-archive) requires Python 3.11 or newer and supports verified upgrades, rollback, removal and repair. For an older release without the installer, use the instructions included with that release.
 
 The native phone requires PengVIn's Screens and programs APIs, mod ABI 1.4 or newer. Directly attached VISE pages require ABI 1.6 and game version 1.0.2.1. Apps drawn through PengVIn's phone API require ABI 1.7 or newer and a compatible renderer. See [supported apps and versions](../pengvin/ifruit-companion/README.md#third-party-phone-apps).
 
@@ -100,6 +100,8 @@ See the [standalone guide](../vodka/README.md) for build and frame-rate options.
 Each pairing code pairs one client. Scanning and downloading the APK leave the code unused. Issuing a new code of the same type replaces the previous one. Android keeps its last working pairing until a new connection succeeds.
 
 ### If Android pairing times out
+
+Build 44 shows the port when Android cannot open a TCP connection in time during secure pairing. A timeout alone cannot tell you whether the PC is offline, the address is wrong or the network is blocking the port. Keep secure pairing enabled. If you see a different error, start with a fresh QR and check that you selected the right PC.
 
 1. Check that both devices are on the same trusted network and the **Android app** address in [desktop setup](http://127.0.0.1:18767/) belongs to this PC.
 2. Open **Android connection help**. Choose a free TCP port your firewall already allows from your phone, between 1024 and 65535 and different from the web port. UDP on that port is optional for video. Keep access limited to trusted devices.
