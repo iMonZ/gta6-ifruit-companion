@@ -57,7 +57,9 @@ On a supported PengVIn list, tap **Preview** on the bottom handle to see the hig
 
 ## Android handset mode
 
-Open **Setup**, enable **Lock screen calls, texts and driving directions**, save the pairing and allow notifications. Use the current header-authenticated pairing. Legacy query mode keeps its existing foreground controls. The connected-device notification keeps a status connection open while you switch apps or lock the screen. It never opens the in-game phone or requests a video stream. Tap **Stop** to turn off background alerts. Removing the task also stops the service until you reopen the app.
+**Driving dashboard on standby** is on by default. Keep iFruit open with the game phone stowed. Speed and turns use the foreground connection, even if notification access is denied. See [driving and navigation](../docs/driving.md).
+
+For background alerts, open **Setup**, enable **Lock screen calls, texts and driving directions**, save the pairing and allow notifications. Use the current header-authenticated pairing. Legacy query mode keeps its existing foreground controls. The connected-device notification keeps a status connection open while you switch apps or lock the screen. It never opens the in-game phone or requests a video stream. Tap **Stop** to turn off background alerts. Removing the task also stops the service until you reopen the app.
 
 **Incoming calls can light the display and show the in-game caller and picture over the lock screen.** The phone stays locked. If Setup shows **Allow full-screen game calls**, tap it and enable full-screen alerts for iFruit in Android. Return to Setup and check for **Full-screen access is on** before testing a new call. If access is off, the phone may ring with the screen still dark. Leave it off to use notification cards only. Do Not Disturb, channel importance and device settings can suppress interruptions. When you are already using your phone, Android can show a heads-up card instead.
 

@@ -171,7 +171,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     private final Handset.Gyro yawFilter = new Handset.Gyro(), pitchFilter = new Handset.Gyro();
     private long lastSensor;
     private boolean stabilize;
-    private CheckBox handset, smooth;
+    private CheckBox handset, dashboard, smooth;
     private float lastYaw, lastPitch, gyroDx, gyroDy;
     private long lastGyroSend, lastPollAt;
     private final Object gyroLock = new Object();
@@ -292,6 +292,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         hints = findViewById(R.id.chkOverlay);
         portrait = findViewById(R.id.chkLockPortrait);
         followGame = findViewById(R.id.chkFollow);
+        dashboard = findViewById(R.id.chkDashboard);
         handset = findViewById(R.id.chkHandset);
         handset.setOnCheckedChangeListener((button, checked) -> callAccess());
         findViewById(R.id.btnCallScreen).setOnClickListener(v -> {
@@ -833,6 +834,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         hints.setChecked(Config.showOverlay(this));
         portrait.setChecked(Config.lockPortrait(this));
         followGame.setChecked(prefs.getBoolean("follow_game", false));
+        dashboard.setChecked(prefs.getBoolean("dashboard", true));
         handset.setChecked(prefs.getBoolean("handset", false));
         smooth.setChecked(prefs.getBoolean("smooth_camera", true));
         volumeShutter.setChecked(prefs.getBoolean("volume_shutter", false));
@@ -919,6 +921,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
                             .putBoolean("source_copy", sourceCopy.isChecked())
                             .putBoolean("long_copy", sourceCopy.isChecked() && longCopy.isChecked())
                             .putBoolean("follow_game", followGame.isChecked())
+                            .putBoolean("dashboard", dashboard.isChecked())
                             .putBoolean("handset", handset.isChecked()).apply();
                     stopService(new Intent(this, HandsetService.class));
                     if (handset.isChecked()) {
@@ -1070,7 +1073,8 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
             if (!resumed) return;
             if (ShareService.sharing() != (sharePanel.getVisibility() == View.VISIBLE)) refreshSharePanel();
             updateStats(); // Expire old HTTP timings even when only WebSocket status is active.
-            notices.dashboard(HandsetService.directions());
+            if (sleeping && !editing && prefs.getBoolean("dashboard", true))
+                notices.serviceDashboard(prefs.getBoolean("handset", false) ? HandsetService.directions() : null);
             main.postDelayed(this, 500);
         }
     };
@@ -1132,7 +1136,8 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         PhoneSession.Origin interrupted = !stow && last != null && last.callHandoff
                 && session.lastFrame != 0 && hasWindowFocus() ? session.origin : null;
         standbyCapable = last != null && session.client.authHeader != null
-                && (last.standbyNotices || (last.followCapable && prefs.getBoolean("follow_game", false)));
+                && (last.standbyNotices || (last.followCapable && prefs.getBoolean("follow_game", false))
+                    || (last.driveCapable && prefs.getBoolean("dashboard", true)));
         WsClient carry = standbyCapable && last.ws ? wsClient : null;
         if (carry != null) {
             wsClient = null;
@@ -1152,7 +1157,8 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         if (standbyCapable && resumed && sleeping && !editing && session == null
                 && !Config.legacyQuery(this) && Config.configured(this)) {
             notices.start(new CompanionClient(Config.host(this), Config.token(this),
-                    Config.pin(this), false), hapticsEnabled, carry, prefs.getBoolean("follow_game", false));
+                    Config.pin(this), false), hapticsEnabled, carry, prefs.getBoolean("follow_game", false),
+                    prefs.getBoolean("dashboard", true));
         }
         if (carry != null && !notices.owns(carry)) {
             audio.stop(carry);

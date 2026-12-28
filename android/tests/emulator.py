@@ -168,6 +168,8 @@ class Fixture(BaseHTTPRequestHandler):
             status['text_input'] = True
             if getattr(server, 'text_clear', False):
                 status['text_clear'] = True
+        if getattr(server, 'drive_dashboard', False):
+            status['drive_dashboard'] = True
         if server.standby_notices:
             status['standby_notices'] = True
             status['notice'] = current_notice(server)

@@ -768,7 +768,19 @@ public class SessionTest {
         if (s.showsPreview(page.routeId, 7)) throw new AssertionError("preview after video loss");
     }
 
+    private static void dashboardExpiry() {
+        CompanionClient.Status status = new CompanionClient.Status();
+        status.receivedAt = 12000;
+        if (status.driveDeadline() != 0) throw new AssertionError("no vehicle");
+        status.deliveryDelay = 350;
+        status.drive = new Handset.Drive(90, -45, 12, 3000);
+        if (status.driveDeadline() != 14650) throw new AssertionError("wire time counted twice");
+        status.drive = new Handset.Drive(90, -45, 12, 240);
+        if (status.driveDeadline() >= status.receivedAt) throw new AssertionError("expired in transit");
+    }
+
     public static void main(String[] args) throws Exception {
+        dashboardExpiry();
         previewRequiresNativePicture();
         callHandoff();
         folderToApp();

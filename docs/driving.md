@@ -1,12 +1,18 @@
 # Driving dashboard preview
 
-The dashboard uses the position of your player in the game. You do not need phone location access.
+**Leave iFruit open on the Tap to wake screen to see your speed and directions.** The dashboard uses the position of your player in the game. It works without Android notification or location access on current PengVIn and Vodka VISE builds.
 
-1. Pair the Android app with the game. In **Setup**, turn on **Lock screen calls, texts and driving directions**, save and allow notifications.
+1. Pair the Android app with the game. **Driving dashboard on standby** is on by default. To hide it, clear that option in **Setup** and save.
 2. Enter a vehicle in the game. Close the in-game phone and leave the Android app on its **Tap to wake** screen. The driving panel appears above the standby buttons. Open a call prompt and the panel makes room for the call.
 3. Set a waypoint on the game map and return to play. When the game provides turn guidance, the large number on the right counts down to the next maneuver. Read the action above that number and the remaining road distance below it. **Follow route** gives only the remaining road distance. Refer to the in-game map for junction detail.
-4. Tap the dashboard to switch between kilometres and miles. The app remembers this preference on each phone. The navigation notification follows the same setting, omits speed and uses the existing low-importance channel.
+4. Tap the dashboard to switch between kilometres and miles. The app remembers this preference on each phone. The optional navigation notification uses the same units and omits speed.
 5. Change or remove the pin on the game map. The dashboard updates after play resumes. Leaving the vehicle or disconnecting clears the panel.
+
+### When iFruit is in the background
+
+The foreground dashboard stops listening when you leave the app. For directions in notifications, turn on **Lock screen calls, texts and driving directions** in **Setup**, save and allow notifications. This also enables background calls and texts. Turning off the dashboard alone leaves that choice unchanged. If you decline notification access, reopen iFruit to see directions on standby.
+
+For older desktop builds, update the plugin and its bundled relay together. A host without the dashboard capability may only start sending directions if you are already in a vehicle when you close the game phone. Legacy URL credentials do not support the standby subscription.
 
 ## Reading the dashboard on either screen
 
@@ -26,16 +32,19 @@ With at least 540 dp of available panel width, speed and guidance sit on opposit
 
 ## What travels to the phone
 
-The host keeps the player handle, world coordinates and route points local. It sends distances in metres, speeds in metres per second, heading-relative bearing and an optional maneuver from a fixed set of left, right, keep left, keep right or U-turn. Road distance follows the path from the closest point to its road endpoint. A final off-road stretch to a pin may be absent. Straight-line distance and heading remain available to earlier apps. The current host sends the remaining lifetime of each reading, capped at three seconds. If the game temporarily disables the in-game phone, fresh timed readings can still update the dashboard. Older readings without a lifetime require the phone to be available and expire after 3.5 seconds. The foreground checks twice a second.
+The host keeps the player handle, world coordinates and route points local. It sends distances in metres, speeds in metres per second, heading-relative bearing and an optional maneuver from a fixed set of left, right, keep left, keep right or U-turn. Road distance follows the path from the closest point to its road endpoint. A final off-road stretch to a pin may be absent. Straight-line distance and heading remain available to earlier apps. The current host sends the remaining lifetime of each reading, capped at three seconds. If the game temporarily disables the in-game phone, fresh timed readings can still update the dashboard. Older readings without a lifetime require the phone to be available and expire after 3.5 seconds. The foreground dashboard updates on status changes and schedules a timeout for each reading. When using the older notification service path, it checks twice a second.
 
 The [road observer](../pengvin/ifruit-companion/src/gps.rs) uses the GPS layout described by [garuspl's GPS HUD](https://github.com/garuspl/gta6-gps-hud) for retail 1.0.2.1. It checks both ends of each candidate path against the pin. It accepts a snap distance up to 15% of direct distance, bounded between 8 and 75 m. It requires the player within 32 m of the path and checks for changes while reading. A visible line on the map can still fail these checks. Unknown junctions suppress the next action. There is no independent route planner, street naming or ETA.
 
 ## Verification
 
+[Build 42 checks](standby-drive.md) cover driving with notifications denied, connection loss, exiting and re-entering a vehicle, and the two handset layouts.
+
 Run `bash scripts/check.sh` from the project root. To exercise the packaged Android build, sync the signed APK and run the following in a disposable Android 16 emulator. Use a Python interpreter with Pillow installed. The examples use the system interpreter on the test host.
 
 ```sh
 IFRUIT_TEST_BUNDLED_APK=1 /usr/bin/python3 android/tests/dashboard_emulator.py
+IFRUIT_TEST_BUNDLED_APK=1 /usr/bin/python3 android/tests/dashboard_emulator.py --foreground
 IFRUIT_TEST_BUNDLED_APK=1 /usr/bin/python3 android/tests/dashboard_emulator.py --fold
 IFRUIT_TEST_BUNDLED_APK=1 /usr/bin/python3 android/tests/dashboard_emulator.py --large-text
 ```

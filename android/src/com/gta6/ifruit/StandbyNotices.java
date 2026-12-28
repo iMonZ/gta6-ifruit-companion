@@ -27,7 +27,8 @@ final class StandbyNotices implements WsClient.Listener {
     private final NoticeState state;
     private final PhonePrompt.ReturnToVideo returnToVideo = new PhonePrompt.ReturnToVideo();
     private final PhoneSession.Follow follow = new PhoneSession.Follow();
-    private boolean followEnabled;
+    private boolean followEnabled, dashboardEnabled;
+    private final Runnable expireDrive = () -> dashboard(null);
     private PhoneSession.Origin returnOrigin;
     private final Consumer<PhoneSession.Origin> resumeVideo;
 
@@ -74,7 +75,29 @@ final class StandbyNotices implements WsClient.Listener {
         });
     }
 
-    void dashboard(Handset.Drive reading) {
+    // A legacy host may only have a background subscription. Never let
+    // its periodic refresh replace an authoritative foreground reading or exit.
+    void serviceDashboard(Handset.Drive reading) {
+        if (socket == null) dashboard(reading);
+    }
+
+    private void clearDrive() {
+        dashboard.removeCallbacks(expireDrive);
+        dashboard(null);
+    }
+
+    private void refreshDrive(CompanionClient.Status status, long now) {
+        long remaining = status.driveDeadline() - now;
+        if (!dashboardEnabled || remaining <= 0) {
+            clearDrive();
+            return;
+        }
+        dashboard.removeCallbacks(expireDrive);
+        dashboard(status.drive);
+        dashboard.postDelayed(expireDrive, remaining);
+    }
+
+    private void dashboard(Handset.Drive reading) {
         if (dashboard.update(reading)) resize();
     }
 
@@ -138,9 +161,12 @@ final class StandbyNotices implements WsClient.Listener {
         ((LinearLayout.LayoutParams) links.findViewById(id).getLayoutParams()).weight = value;
     }
 
-    void start(CompanionClient connection, boolean feedback, WsClient live, boolean followEnabled) {
+    void start(CompanionClient connection, boolean feedback, WsClient live, boolean followEnabled,
+               boolean dashboardEnabled) {
         if (socket != null || connection.authHeader == null) return;
         this.followEnabled = followEnabled;
+        this.dashboardEnabled = dashboardEnabled;
+        clearDrive();
         follow.clear();
         haptics = feedback;
         waking = false;
@@ -159,6 +185,7 @@ final class StandbyNotices implements WsClient.Listener {
     void waking(boolean alreadyOpen) {
         returnToVideo.clear();
         waking = true;
+        clearDrive();
         // Unlike tapping the wallpaper, an automatic video return shouldn't
         // dismiss a text that arrived while the call was connected.
         if (alreadyOpen) state.handoff();
@@ -195,6 +222,7 @@ final class StandbyNotices implements WsClient.Listener {
     void stop() { stop(false); }
 
     void stop(boolean toStandby) {
+        clearDrive();
         returnToVideo.clear();
         prompts.clear();
         audio.stop(socket);
@@ -233,6 +261,7 @@ final class StandbyNotices implements WsClient.Listener {
     @Override public void onState(WsClient owner, boolean open) {
         if (!open) card.post(() -> {
             if (owner != socket) return;
+            clearDrive();
             returnToVideo.clear();
             audio.silence();
             follow.clear();
@@ -252,6 +281,7 @@ final class StandbyNotices implements WsClient.Listener {
         long now = SystemClock.elapsedRealtime();
         NoticeState.Change change = state.update(status, now);
         if (change == NoticeState.Change.IGNORE) return;
+        refreshDrive(status, now);
         prompts.update(owner, status.phonePrompt, now);
         render(status, now, change, haptics);
         boolean afterCall = returnToVideo.update(status, now);

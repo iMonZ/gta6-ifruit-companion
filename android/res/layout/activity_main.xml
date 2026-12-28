@@ -387,6 +387,8 @@
                 <TextView android:id="@+id/handsetHint" style="@style/Hint" android:accessibilityLiveRegion="polite"/>
                 <Button android:id="@+id/btnCallScreen" style="@style/Action" android:layout_width="match_parent"
                     android:layout_weight="0" android:layout_marginTop="4dp" android:text="Allow full-screen game calls"/>
+                <CheckBox android:id="@+id/chkDashboard" style="@style/Preference" android:text="Driving dashboard on standby"/>
+                <TextView style="@style/Hint" android:text="See speed and turns while iFruit is open. No notification or location access needed."/>
                 <CheckBox android:id="@+id/chkSmooth" style="@style/Preference" android:text="Stabilize gyro camera"/>
                 <CheckBox android:id="@+id/chkVolumeShutter" style="@style/Preference" android:text="Use volume buttons for photos"/>
                 <CheckBox android:id="@+id/chkVolumeRecord" style="@style/Preference" android:text="Use volume down for video instead"/>

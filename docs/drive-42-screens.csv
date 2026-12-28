@@ -1,0 +1,27 @@
+runner,trial,device,start_ms,end_ms,dashboard
+pg,parked,Fold7,47474,49488,0 kilometres per hour. Set a waypoint
+pg,parked,REDMAGIC,47559,49664,0 kilometres per hour. Set a waypoint
+pg,route,Fold7,150713,152733,0 kilometres per hour. Turn left in 435 m · 1.3 km remaining
+pg,route,REDMAGIC,150714,152887,0 kilometres per hour. Turn left in 435 m · 1.3 km remaining
+pg,pulling,Fold7,162443,168745,0 kilometres per hour. Keep right in 785 m · 2.0 km remaining
+pg,pulling,REDMAGIC,162377,168825,0 kilometres per hour. Keep right in 785 m · 2.0 km remaining
+pg,exited,Fold7,200773,202816,
+pg,exited,REDMAGIC,200618,202729,
+pg,reentered,Fold7,207994,211095,0 kilometres per hour. Turn left in 435 m · 1.3 km remaining
+pg,reentered,REDMAGIC,207879,210030,0 kilometres per hour. Turn left in 435 m · 1.3 km remaining
+vod,parked,Fold7,88337,91298,0 kilometres per hour. Set a waypoint
+vod,parked,REDMAGIC,88309,90470,0 kilometres per hour. Set a waypoint
+vod,paused,Fold7,99220,101249,
+vod,paused,REDMAGIC,99203,101332,
+vod,route,Fold7,117653,119692,0 kilometres per hour. Turn left in 435 m · 1.3 km remaining
+vod,route,REDMAGIC,117666,119811,0 kilometres per hour. Turn left in 435 m · 1.3 km remaining
+vod,pulling,Fold7,127720,136346,0 kilometres per hour. Turn left in 370 m · 1.2 km remaining
+vod,pulling,REDMAGIC,127714,136351,0 kilometres per hour. Turn left in 370 m · 1.2 km remaining
+vod,reroute,Fold7,152062,154112,0 kilometres per hour. Keep right in 784 m · 2.0 km remaining
+vod,reroute,REDMAGIC,152081,154225,0 kilometres per hour. Keep right in 784 m · 2.0 km remaining
+vod,exit_attempt_E,Fold7,158151,160188,0 kilometres per hour. Keep right in 784 m · 2.0 km remaining
+vod,exit_attempt_E,REDMAGIC,158003,160129,0 kilometres per hour. Keep right in 784 m · 2.0 km remaining
+vod,exited,Fold7,177017,179063,
+vod,exited,REDMAGIC,176984,179120,
+vod,reentered,Fold7,183994,186039,0 kilometres per hour. Keep right in 784 m · 2.0 km remaining
+vod,reentered,REDMAGIC,183945,186074,0 kilometres per hour. Keep right in 784 m · 2.0 km remaining

@@ -1,6 +1,7 @@
 """Run the dashboard against synthetic vehicle status through a real disposable relay and AVD."""
 import argparse
 import re
+import socket
 import threading
 import time
 import urllib.parse
@@ -283,13 +284,143 @@ def exercise(f, port, code, local, apk, *, fold=False, large_text=False):
     print('Expired driving data cleared on standby and in notifications', flush=True)
 
 
+def foreground(f, port, code, local, apk):
+    """No notification grant, foreground service, second connection or wake input."""
+    shell('settings put secure immersive_mode_confirmations confirmed')
+    shell('wm density 420')
+    posture(False)
+    shell('wm dismiss-keyguard')
+    adb('install', '--no-incremental', '-r', apk)
+    adb('reverse', 'tcp:' + port, 'tcp:' + port)
+    permission = 'android.permission.POST_NOTIFICATIONS'
+    shell('pm revoke', APP, permission)
+    shell('pm set-permission-flags', APP, permission, 'user-fixed')
+    launch = ['am', 'start', '-W', '-n', APP + '/.MainActivity']
+    f.ws = f.viewer = f.drive_dashboard = True
+    f.standby_notices = False  # Vodka
+    shell(*launch, '--es', 'host', 'http://127.0.0.1:' + port,
+          '--es', 'token', 'fixture-0123456789', '--es', 'pin', '1234')
+
+    def options():
+        ui = views()
+        if 'chkDashboard' not in ui:
+            shell('input swipe 540 1970 540 1280 450')
+            ui = views()
+        return ui
+
+    ui = options()
+    assert ui['chkHandset'].get('checked') == 'false'
+    assert ui['chkDashboard'].get('checked') == 'true'
+    tap(ui['connectBtn'])
+
+    def connected():
+        return f.ws_connections and f.ws_connection not in f.ws_closed
+
+    def stow():
+        wait_for(lambda: connected() and 'handle' in views(), timeout=18)
+        f.visible = f.viewer = False
+        push_json(f, dict(emulator.Fixture.status(f), t='status'))
+        wait_for(lambda: 'standbySetup' in views())
+
+    def no_service():
+        assert not ids()
+        assert 'HandsetService' not in shell('dumpsys activity services ' + APP)
+        assert permission + ': granted=false' in shell('dumpsys package ' + APP)
+
+    stow()
+    no_service()
+    assert 'driveInfo' not in views()
+    assert f.upgrades == 1 and connected()
+    f.events.clear()
+    streams = f.streams
+    route = dict(vehicle=True, distance=560, bearing=168, vehicle_mps=20,
+                 road_m=1718, turn='right', turn_m=494, remaining_ms=3000)
+    data = route
+    stop = threading.Event()
+
+    def send():
+        while not stop.wait(.35):
+            if connected() and data is not None:
+                try:
+                    push_json(f, dict(emulator.Fixture.status(f), t='status', drive=data))
+                except OSError:
+                    pass
+
+    def panel(text):
+        def ready():
+            node = views().get('driveInfo')
+            return node is not None and text in node.get('content-desc', '')
+        wait_for(ready, timeout=15)
+        no_service()
+        assert len(f.ws_connections) - len(f.ws_closed) == 1
+
+    worker = threading.Thread(target=send, daemon=True)
+    worker.start()
+    try:
+        panel('Turn right in 494 m')
+        tap(views()['driveInfo'])
+        for opened in (True, False):
+            posture(opened)
+            panel('45 miles per hour. Turn right in 0.31 mi')
+            check_actions(views(), 420, emulator.screenshot(), split=opened)
+        print('Vodka standby kept guidance across a simulated fold with notifications denied', flush=True)
+        # Expire in place without disconnecting the socket.
+        data = None
+        time.sleep(3.5)
+        assert 'driveInfo' not in views() and connected()
+        data = dict(route, turn='left', turn_m=90)
+        panel('Turn left in 295 ft')
+        data = None
+        old = f.ws_connection
+        old.shutdown(socket.SHUT_RDWR)
+        wait_for(lambda: old in f.ws_closed and 'driveInfo' not in views())
+        wait_for(connected, timeout=15)
+        data = dict(route, turn='keep_left', turn_m=140)
+        panel('Keep left in 459 ft')
+        data = dict(vehicle=False)
+        wait_for(lambda: 'driveInfo' not in views())
+        assert f.streams == streams and not f.events
+        print('No stale route after silence, disconnect, reroute or exit', flush=True)
+        data = route
+        panel('Turn right in 0.31 mi')
+        shell('input keyevent KEYCODE_HOME')
+        wait_for(lambda: not connected())
+        no_service()
+        count = f.upgrades
+        time.sleep(1)
+        assert f.upgrades == count
+        shell(*launch)
+        panel('Turn right in 0.31 mi')
+        assert f.streams == streams and not f.events
+        print('Backgrounding closed the only socket and resuming restored standby', flush=True)
+    finally:
+        stop.set()
+        worker.join(2)
+
+    # PengVIn still listens for prompts when the dashboard is switched off.
+    tap(views()['standbySetup'])
+    tap(options()['chkDashboard'])
+    f.standby_notices = f.visible = f.viewer = True
+    tap(views()['connectBtn'])
+    stow()
+    push_json(f, dict(emulator.Fixture.status(f), t='status', drive=route,
+                      notice=dict(id=41, kind='sms', name='Marina', body='Ready', remaining_ms=9000)))
+    wait_for(lambda: 'noticeCard' in views())
+    assert 'driveInfo' not in views()
+    no_service()
+    print('PengVIn standby still displayed messages with the dashboard disabled', flush=True)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     variant = parser.add_mutually_exclusive_group()
     variant.add_argument('--large-text', action='store_true', help='exercise 200% text and touch bounds')
     variant.add_argument('--fold', action='store_true', help='exercise the disposable foldable AVD')
+    variant.add_argument('--foreground', action='store_true', help='test without notification permission')
     args = parser.parse_args()
-    if args.fold:
+    if args.foreground:
+        emulator.main(foreground, profile='pixel_9_pro_fold')
+    elif args.fold:
         emulator.main(lambda *params: exercise(*params, fold=True), profile='pixel_9_pro_fold')
     else:
         emulator.main(lambda *params: exercise(*params, large_text=args.large_text))

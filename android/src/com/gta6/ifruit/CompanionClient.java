@@ -151,7 +151,7 @@ public final class CompanionClient {
         public boolean viewer = true; // Older servers omit the subscription flag.
         public boolean batchInput;
         public boolean ws;
-        boolean standbyNotices, promptPresent, callHandoff, followCapable;
+        boolean standbyNotices, promptPresent, callHandoff, followCapable, driveCapable;
         int endedCallId;
         long deliveryDelay;
         Notice notice, gameCall;
@@ -199,6 +199,10 @@ public final class CompanionClient {
         public int width;
         public int height;
         public int frames;
+
+        long driveDeadline() {
+            return drive == null ? 0 : receivedAt - deliveryDelay + drive.lifetime;
+        }
 
         boolean nativeControls() { return !viewOnly && !menuTouch && !managedApp; }
 
@@ -400,6 +404,9 @@ public final class CompanionClient {
         }
         s.config = o.optBoolean("config", false);
         s.headerAuth = o.optBoolean("header_auth", false);
+        // Older hosts can supply a reading without advertising future vehicle changes.
+        s.driveCapable = s.ws && s.headerAuth
+                && (Boolean.TRUE.equals(o.opt("drive_dashboard")) || s.drive != null);
         // Vodka supports authenticated status pushes without the PengVIn notice extension.
         // Missing visibility must never count as a confirmed close.
         s.followCapable = s.ws && s.headerAuth && s.batchInput

@@ -1087,6 +1087,7 @@ impl Bridge {
             status
         };
         let mut status = status;
+        status["drive_dashboard"] = Value::Bool(true);
         self.events.write(&mut status);
         status["android_tile"] = json!(reverse::active());
         if reverse::active() {
@@ -3036,6 +3037,7 @@ mod tests {
         let initial = *rx.borrow_and_update();
         let status = bridge.status_json();
         assert_eq!(status["standby_notices"], true);
+        assert_eq!(status["drive_dashboard"], true);
         assert!(status["notice"].is_null());
         assert!(!initial.visible && !initial.viewer);
 
