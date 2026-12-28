@@ -294,3 +294,17 @@ python3 scripts/benchmark/camera_tcp.py --window tcp.csv fold "$start_us" "$end_
 ```
 
 Each row gives the start offset from the recording window, observed hold duration, desktop pictures received during the interval and the change in acknowledged bytes on the other phone. The collector samples both phones from one socket dump. Only endpoints matched within 2 ms are accepted. Check the desktop trace independently for observer stalls. If a window fails validation, retain its clip results, flag missing observations and repeat both policies.
+
+## Driving dashboard speed comparison
+
+The [build 26 driving checks](../../docs/driving.md#live-driving-checks--build-26) use Python 3.10+ and the standard library. Run from the project root.
+
+```sh
+python3 scripts/benchmark/drive_trace.py docs/drive-26-pg.csv.gz
+python3 scripts/benchmark/drive_trace.py docs/drive-26-vod.csv.gz
+python3 scripts/benchmark/drive_trace.py docs/drive-26-pg.csv.gz --intervals
+```
+
+Supply one session per CSV, optionally gzip compressed. Poll the authenticated status endpoint roughly every 100 ms. Use the midpoint of the request on the desktop monotonic clock relative to the start of the session as `t_ms` and the elapsed time as `rtt_ms`. Record `vehicle` as 1 or 0. Copy `remaining_ms`, `vehicle_mps` and `ground_mps` from the drive object and leave missing fields blank. Retain rows with no vehicle. Exclude credentials, device addresses and other status fields such as messages. The example files retain the phone visibility flag and anonymized in-game route measurements for spot checks. Their time origins precede the included windows.
+
+For the current host’s 3,000 ms lifetime, estimate sample time as `t_ms + remaining_ms - 3000`. This has millisecond rounding and network uncertainty. The tool selects the shortest round trip among polls within 30 ms of the same sample. Expired or missing vehicle data and polls over 30 ms break a sequence. Intervals must span 250–1,200 ms with valid native speeds at both ends and a valid displacement estimate at the end. The report keeps intervals with mean endpoint speed at least 3 m/s and uses nearest rank for p95. This comparison cannot establish absolute accuracy or screen latency.

@@ -26,7 +26,7 @@ With at least 540 dp of available panel width, speed and guidance sit on opposit
 
 ## What travels to the phone
 
-The host keeps the player handle, world coordinates and route points local. It sends distances in metres, speeds in metres per second, heading-relative bearing and an optional maneuver from a fixed set of left, right, keep left, keep right or U-turn. Road distance follows the path from the closest point to its road endpoint. A final off-road stretch to a pin may be absent. Straight-line distance and heading remain available to earlier apps. The current host sends the remaining lifetime of each reading, capped at three seconds. Older readings without a lifetime expire after 3.5 seconds. The foreground checks twice a second.
+The host keeps the player handle, world coordinates and route points local. It sends distances in metres, speeds in metres per second, heading-relative bearing and an optional maneuver from a fixed set of left, right, keep left, keep right or U-turn. Road distance follows the path from the closest point to its road endpoint. A final off-road stretch to a pin may be absent. Straight-line distance and heading remain available to earlier apps. The current host sends the remaining lifetime of each reading, capped at three seconds. If the game temporarily disables the in-game phone, fresh timed readings can still update the dashboard. Older readings without a lifetime require the phone to be available and expire after 3.5 seconds. The foreground checks twice a second.
 
 The [road observer](../pengvin/ifruit-companion/src/gps.rs) uses the GPS layout described by [garuspl's GPS HUD](https://github.com/garuspl/gta6-gps-hud) for retail 1.0.2.1. It checks both ends of each candidate path against the pin. It accepts a snap distance up to 15% of direct distance, bounded between 8 and 75 m. It requires the player within 32 m of the path and checks for changes while reading. A visible line on the map can still fail these checks. Unknown junctions suppress the next action. There is no independent route planner, street naming or ETA.
 
@@ -117,3 +117,41 @@ We repeated the PengVIn truck scene with a temporary host that logged distances 
 The original pin measured 575.01 m at a relative bearing of 77.66°. The closest reproduction measured 574.61 m at 77.66°. In the repeat, the endpoint gap exceeded the 75 m cap even though the path passed close to the truck. We kept the cap because the host cannot reliably distinguish a distant endpoint from an older destination. The regression test uses synthetic geometry with the measured endpoint gaps. It also checks the tighter radius on short routes.
 
 With the last pin active, the host reported a right turn in 7.0, 6.2 and 3.1 m, then a left turn in 441.3 m. The truck went off the trail. The approach checks how the host advances the instruction, without validating completion of the turn. The game exited with code zero. This diagnostic run did not use either phone.
+
+## Live driving checks · build 26
+
+**December 28, 2026.** PengVIn continued reporting vehicle speed while it marked the in-game phone unavailable. In the build 25 preview, both handsets lost their dashboard and navigation notification during acceleration. The Android status parser used the availability of phone controls to decide whether to accept vehicle readings. Build 26 accepts a timed vehicle reading while its lifetime is positive, even with controls unavailable. Untimed legacy readings still require phone readiness. The change grants no input access.
+
+### What the phones showed
+
+We used isolated gameplay profiles, the build 25 packaged host plugins and Linux relay, and separate Android preview installations. Both phones connected through the router over Wi-Fi. The Fold7 used wireless ADB for observation, the REDMAGIC used USB, and there were no ADB port mappings. We switched the Fold7 cover to miles and kept the REDMAGIC in kilometres. The checks below use cropped screenshots from the foreground preview and host telemetry. An initial setup prompt after replacing the preview obscured the dashboard. We paired again and excluded the obscured readings.
+
+| Sample | Fold7 cover | REDMAGIC |
+| --- | --- | --- |
+| PengVIn, 19.312 m/s, right in 109.172 m, 425.642 m left | [43 mph, 358 ft, 0.26 mi left](images/drive-26-pg-fold.png) | [70 km/h, 109 m, 426 m left](images/drive-26-pg-rm.png) |
+| Vodka, 17.940 m/s, U-turn in 422.900 m, 542.119 m left | [40 mph, 0.26 mi, 0.34 mi left](images/drive-26-vod-fold.png) | [65 km/h, 423 m, 542 m left](images/drive-26-vod-rm.png) |
+
+The PengVIn screenshot requests ran at 377,623–378,074 ms and 377,561–378,086 ms relative to the observer start. [Independent status polls](drive-26-readiness.csv) recorded phone controls unavailable in five consecutive samples from 377,199 to 378,208 ms. The Vodka captures ran at 132,076–132,587 ms and 132,067–132,569 ms with controls available. These are matching examples. Elsewhere the screens sometimes showed adjacent updates during acceleration. Neither capture timing nor the observer establishes display latency or continuous frame-by-frame agreement.
+
+| Check | PengVIn | Vodka |
+| --- | --- | --- |
+| Pause just the test relay, check after four seconds, resume and check after three seconds | Both dashboards and notifications cleared, then recovered with a right turn in 90 m | Both cleared, then recovered with direct guidance to a pin 272 m away |
+| Replace waypoint in the game | Both changed to a right turn in 185 m, 385 m remaining | Both changed to a right turn in 425 m, 1.6 km remaining |
+| Leave vehicle | Both panels and notifications cleared | Fold7 still showed the previous instruction during the exit animation. Both cleared after the host stopped reporting a vehicle |
+
+The Vodka pause menu also outlasted the vehicle reading. Guidance returned after resuming. Exit and recovery checks used the Android accessibility tree and active notification list. The notification check followed the UI read, so they can straddle an update. Both temporary installations were removed. The original packages remained installed.
+
+### Speed cross-check
+
+The game supplies instantaneous vehicle speed. The estimated speed uses horizontal displacement over an interval. To align them, compare the mean of the two endpoint speeds with the displacement estimate at the end of each interval. The [analysis script](../scripts/benchmark/drive_trace.py) keeps mean speeds of at least 3 m/s. Run it against the [PengVIn trace](drive-26-pg.csv.gz) and [Vodka trace](drive-26-vod.csv.gz).
+
+| Runner | Moving intervals | Median absolute difference | 95th percentile | Maximum |
+| --- | ---: | ---: | ---: | ---: |
+| PengVIn | 22 | 0.134 m/s | 1.322 m/s | 8.967 m/s |
+| Vodka | 61 | 0.121 m/s | 0.646 m/s | 0.839 m/s |
+
+PengVIn’s worst interval ended at 378,699 ms during a collision. The reported speed dropped from 22.70 to 0.88 m/s in about 457 ms. The average of those endpoints was 11.79 m/s while displacement gave 2.82 m/s. We retained that interval. A sudden stop, slope or turn can make these quantities differ. These short runs check consistency between two game-derived readings. Independent calibration, a sustained trip through successive junctions, switching vehicles and folding a physical Fold7 during guidance remain open.
+
+### Signed Android checks
+
+Both emulator commands above passed with the signed build 26 APK served by the relay on Android 16. They reproduced the PengVIn speed and right turn with phone controls disabled, rejected an untimed legacy reading in that state and accepted legacy data when readiness returned. Both tests also checked expiry. The foldable run exercised simulated posture changes. The physical phones ran the separate preview package. These runs did not exercise the new host archives in game after repackaging.

@@ -60,13 +60,14 @@ def exercise(f, port, code, local, apk, *, fold=False):
     stow()
     assert 'driveInfo' not in views()
 
+    hooked = True
     data = dict(vehicle=True, distance=1550, bearing=45, ground_mps=20, remaining_ms=3000)
     stop = threading.Event()
 
     def send():
         while not stop.wait(.45):
             try:
-                push_json(f, dict(t='status', ok=True, game_hooked=True, phone_visible=False,
+                push_json(f, dict(t='status', ok=True, game_hooked=hooked, phone_visible=False,
                                   viewer=False, ws=True, batch_input=True, standby_notices=True,
                                   drive=data))
             except OSError:
@@ -111,6 +112,15 @@ def exercise(f, port, code, local, apk, *, fold=False):
     worker.start()
     try:
         panel('Estimated 72 kilometres per hour. Direct to waypoint, Ahead right, 1.6 km', 'cover')
+        # Losing phone controls on the move must not hide a fresh vehicle fix.
+        hooked = False
+        data = dict(vehicle=True, distance=129, bearing=30, vehicle_mps=19.312,
+                    road_m=426, turn='right', turn_m=109, remaining_ms=2700)
+        panel('70 kilometres per hour. Turn right in 109 m · 426 m remaining', 'moving')
+        data = dict(vehicle=True, vehicle_mps=19.312)
+        wait_for(lambda: '804' not in ids())
+        assert 'driveInfo' not in views()
+        hooked = True
         data = dict(vehicle=True, distance=560, bearing=168, ground_mps=11, vehicle_mps=20,
                     road_m=1718, turn='right', turn_m=494, remaining_ms=3000)
         panel('72 kilometres per hour. Turn right in 494 m · 1.7 km remaining', 'route-cover')

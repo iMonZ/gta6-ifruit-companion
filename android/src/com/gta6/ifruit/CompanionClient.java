@@ -360,7 +360,10 @@ public final class CompanionClient {
             if (single != null && !single.call) s.gameMessages.add(single);
         }
         JSONObject nav = o.optJSONObject("drive");
-        if (nav != null && s.gameHooked && Boolean.TRUE.equals(nav.opt("vehicle"))) {
+        // Phone controls can be unavailable while the car is moving. The vehicle
+        // observer has its own expiry. Keep the readiness gate for untimed legacy data.
+        if (nav != null && Boolean.TRUE.equals(nav.opt("vehicle"))
+                && (s.gameHooked || nav.has("remaining_ms"))) {
             int remaining = nav.has("remaining_ms") ? nav.optInt("remaining_ms", 0) : 3500;
             if (remaining > 0)
                 s.drive = new Handset.Drive(nav.optDouble("distance", -1),

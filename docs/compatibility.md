@@ -6,8 +6,8 @@
 
 | Host | Live controls and Camera | Android tile and streaming | Dashboard and recording | Installation |
 | --- | --- | --- | --- | --- |
-| PengVIn, Linux | Prior physical handset tests | [Router Wi-Fi trials](flight-video.md) on Fold7 and REDMAGIC | [Road guidance](driving.md) in an earlier preview. 46 live Camera Pro clips in builds 20, 21, 22 and 25. | 1.0.0 archive verified. Use the [PengVIn guide](guide.md#pengvin). |
-| Stock Vodka 0.9.0-rc.2, VISE 0.9.8 | Prior physical handset tests | Same Wi-Fi study | [Road guidance](driving.md) in an earlier preview. 50 live Camera Pro clips in builds 20, 21, 22 and 25. | 1.0.0 checked installer exercised on a copy. |
+| PengVIn, Linux | Prior physical handset tests | [Router Wi-Fi trials](flight-video.md) on Fold7 and REDMAGIC | [Moving dashboard](driving.md#live-driving-checks--build-26) on both phones in preview 26. 46 live Camera Pro clips in builds 20, 21, 22 and 25. | 1.0.0 archive verified. Use the [PengVIn guide](guide.md#pengvin). |
+| Stock Vodka 0.9.0-rc.2, VISE 0.9.8 | Prior physical handset tests | Same Wi-Fi study | [Moving dashboard](driving.md#live-driving-checks--build-26) on both phones in preview 26. 50 live Camera Pro clips in builds 20, 21, 22 and 25. | 1.0.0 checked installer exercised on a copy. |
 | Bogdy VIctory AMD fac3da1a, VISE 0.9.8 | 1.0.0 phone, touch, on-foot camera, saved photo, Gallery, reconnect and Back | In-game setup QR displayed and decoded. No handset stream tested. | Untested | Checked installer and standalone relay passed in a copied profile. Experimental. |
 | VIvidia, VISE 0.9.8 | Failed during loading | Untested | Untested | **Unsupported.** Installer rejects `victory.exe`. |
 | Legacy Vodka source kit | Separate forward-view integration | No VISE GameUI Android tile | No new qualification | [Source kit instructions](../vodka/README.md) |
