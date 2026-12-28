@@ -1,0 +1,52 @@
+# Runner compatibility · 1.0.0 preview
+
+**Use stock Vodka or PengVIn for normal play.** The 1.0.0 label identifies a local test build. See [VISE setup and removal](../vodka/asi/INSTALL.md) or the [PengVIn setup guide](guide.md#pengvin). Keep a backup outside the active plugins directory and use a separate profile for testing. An existing manual installation stays under your control.
+
+## What has been tested
+
+| Host | Live controls and Camera | Android tile and streaming | Dashboard and recording | Installation |
+| --- | --- | --- | --- | --- |
+| PengVIn, Linux | Prior physical handset tests | [Router Wi-Fi trials](flight-video.md) on Fold7 and REDMAGIC | [Road guidance](driving.md) and [recording](camera-pro.md) in earlier previews | 1.0.0 archive verified. Use the PengVIn guide. No new in-game run here. |
+| Stock Vodka 0.9.0-rc.2, VISE 0.9.8 | Prior physical handset tests | Same Wi-Fi study | Same earlier previews | 1.0.0 checked installer exercised on a copy. No new stock game run here. |
+| Bogdy VIctory AMD fac3da1a, VISE 0.9.8 | 1.0.0 phone, touch, on-foot camera, saved photo, Gallery, reconnect and Back | In-game setup QR displayed and decoded. No handset stream tested. | Untested | Checked installer and standalone relay passed in a copied profile. Experimental. |
+| VIvidia, VISE 0.9.8 | Failed during loading | Untested | Untested | **Unsupported.** Installer rejects `victory.exe`. |
+| Legacy Vodka source kit | Separate forward-view integration | No VISE GameUI Android tile | No new qualification | [Source kit instructions](../vodka/README.md) |
+
+A test with a previous companion build does not qualify the 1.0.0 release. The studies linked above distinguish preview APKs from signed packages. Physical folding, recording cadence, long sessions, additional hosts and cross-runner parity remain release checks. See the [milestone criteria](roadmap.md).
+
+## Installation evidence · December 28, 2026
+
+The final ZIP includes an optional Python installer. It checks the x64 file headers, the VISE 0.9.8 bundle layout, both retail profiles, common conflicting mods and the packaged plugin digest. Check the ZIP against the distribution checksums before running it. The embedded digest detects mismatched files after extraction. It cannot authenticate the archive itself.
+
+In separate Linux folders for stock Vodka and Bogdy, we used the installer with the previous 0.11.0 ASI as a managed fixture. We installed the 1.0.0 ZIP's plugin, restored 0.11.0 byte for byte, upgraded again, removed the plugin and restored it from backup. Each profile retained the hashes of all 158 checked files in the copied game data and local pairing directories. The 0.11.0 installer fixture was created for this test. An actual older manual install is treated as unmanaged. Native Windows installation and mod-manager upgrades still need testing.
+
+The [installer tests](../vodka/asi/tests/installer.py) cover interrupted swaps, unrecognized plugins, changed files, corruption, symlinks, conflicting mods, unsupported hosts and retail image mismatch. Repeat with `python3 vodka/asi/tests/installer.py`.
+
+## Additional runner results
+
+The private sessions used retail Series X 1.0.2.1, Proton Experimental, a Radeon RX 7900 XTX and copied saves. The installed runners, VISE files and saves were left in place. We used the package's Linux relay on loopback because another service owned the default port. This run did not exercise the embedded relay, a remote handset or Wi-Fi throughput.
+
+### Bogdy
+
+The private profile used a copy of VISE 0.9.8 in place of the installed profile's 0.7.1. Cold starts spent extended time building pipelines. Using the runner's copied shader cache and matching D3D12 libraries restored cache reuse. Frame generation was disabled. The host reported positional touch, the SDL3 virtual controller and the plugin ready.
+
+The first camera tap from the parked truck timed out. On foot, a short tap selected Gallery without opening it. A longer press opened the page. The [live test](../vodka/asi/tests/live.py) now allows 1.5 seconds after wake, holds touch for 180 ms and waits for the Gallery thumbnail. This demonstrates the tested interaction, not the minimum required timing.
+
+The completed run checked browser QR redemption and replay rejection, authenticated WebSocket changes, signed APK bytes, wake, live frames, Camera by touch, controls, a thumbnail, multi-level stow, reconnect and queued buttons. It counted 181 JPEGs before reconnect. Two on-foot camera runs created two new pairs of photo records in the copied save. The Gallery had too few photos to scroll, so we used `IFRUIT_TEST_SMALL_GALLERY=1`. The normal scroll assertion remains enabled by default.
+
+We opened the Android tile by touch, verified active status, decoded its in-game pairing QR and closed it with Back. Separately, the [QR test](../vodka/asi/tests/pair_tile.py) verified pinned TLS, one-time redemption, replay rejection and authenticated status against the packaged Linux relay with a simulated game endpoint. Real game-to-handset redemption on this runner remains open.
+
+### VIvidia
+
+The first profile stayed at player selection while compiling pipelines. A second start with a copy of VIvidia's cache and its matching GE-Proton11-14 D3D12 libraries reached the loading scene. The game logged a successful VISE image match, positional touch and virtual controller registration. It failed before free roam.
+
+At 05:15:56 EST the kernel recorded a graphics ring timeout in the game's `vkd3d_queue` thread. At 05:15:58 the ring reset succeeded and the runner reported device removal (`0x887A0005`). The game exited. The evidence does not isolate the runner, graphics driver or plugin as the cause. Do not retry this combination on a working desktop. Requalification needs an isolated machine and a runner-only baseline.
+
+## Local build identities
+
+| Component | SHA-256 |
+| --- | --- |
+| 1.0.0 ASI tested in both additional runners | `09510d0a09d75eb589f8891cd29af44564c6efd13592f109893aad248781c7a9` |
+| Stock Vodka EXE in installer fixture | `15df4824b8451fc75212da390316c91529d7ffc4aea17f96cdf0367e9f4b7ccb` |
+| Bogdy EXE | `c65f9bd6954e8eb4e6e6829306ce56f2aef4939e7f18e5d30e713796220a34aa` |
+| VIvidia EXE | `21bf5dd21a9e24098bad00b6290ffe647f1ed00cd4fd069efbe147eaac2f8c60` |

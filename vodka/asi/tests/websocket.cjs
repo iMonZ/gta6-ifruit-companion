@@ -2,7 +2,8 @@
 // Credentials arrive over stdin and never appear in the command line.
 const headers = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
 const query = new URLSearchParams({t: headers['X-iFruit-Token'], pin: headers['X-iFruit-Pin']});
-const socket = new WebSocket('ws://127.0.0.1:8768/api/ws?' + query);
+const port = Number(process.env.IFRUIT_TEST_PHONE_PORT || 8768);
+const socket = new WebSocket('ws://127.0.0.1:' + port + '/api/ws?' + query);
 const timer = setTimeout(() => process.exit(1), 5000);
 socket.onopen = () => socket.send(JSON.stringify({t: 'config', fps: 24, quality: 73}));
 socket.onmessage = event => {

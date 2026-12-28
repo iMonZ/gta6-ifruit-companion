@@ -2,7 +2,9 @@
 """Exercise a running ASI with a disposable save and loopback-only relay.
 
 Creates a photo in the test save. Requires Pillow, Node 22+ and zbarimg. Run during
-loading or in free roam with the phone closed and the game focused.
+loading or in free roam on foot with the phone closed and the game focused.
+For a save with too few photos to scroll, use IFRUIT_TEST_SMALL_GALLERY=1.
+The thumbnail check still runs and the skipped scroll is explicitly reported.
 """
 
 import io
@@ -17,8 +19,8 @@ from pathlib import Path
 
 from PIL import Image, ImageChops
 
-ADMIN = "http://127.0.0.1:18767"
-RELAY = "http://127.0.0.1:8768"
+ADMIN = "http://127.0.0.1:%d" % int(os.environ.get("IFRUIT_TEST_DESKTOP_PORT", "18767"))
+RELAY = "http://127.0.0.1:%d" % int(os.environ.get("IFRUIT_TEST_PHONE_PORT", "8768"))
 ROOT = Path(__file__).resolve().parents[3]
 
 
@@ -101,13 +103,13 @@ def main():
     def tap(x, y):
         for down in (1, 0):
             assert post(f"touch?x={x / 512}&y={y / 1024}&down={down}")["touch"]
-            time.sleep(0.09)
+            time.sleep(0.18)
 
     def wake():
         if not status()["phone_visible"]:
             post("unlock")
             wait(lambda: status()["phone_visible"])
-        time.sleep(0.85)
+        time.sleep(1.5)
 
     def stow():
         post("lock")
@@ -155,17 +157,27 @@ def main():
         stow()
         wake()
         tap(410, 493)
-        time.sleep(1.3)
+        # A slow host can still be animating the home screen at 1.3 seconds.
+        def gallery_ready():
+            image = viewer.image
+            lo, hi = image.crop((64, 224, 220, 420)).convert("L").getextrema()
+            return hi - lo > 20 and all(
+                min(image.getpixel(point)) > 230 for point in ((256, 620), (50, 33))
+            )
+
+        wait(gallery_ready, 8)
         before = viewer.image
-        lo, hi = before.crop((64, 164, 444, 445)).convert("L").getextrema()
-        assert hi - lo > 20 and min(before.getpixel((256, 620))) > 230
-        for y in range(80, 19, -5):
-            post(f"touch?x=0.4&y={y / 100}&down={int(y > 20)}")
-            time.sleep(0.03)
-        time.sleep(0.8)
-        delta = ImageChops.difference(before, viewer.image).convert("L")
-        assert sum(delta.histogram()[25:]) > 512 * 1024 // 5
-        print("Gallery photo content and scrolling passed")
+        print("Gallery photo content passed")
+        if os.environ.get("IFRUIT_TEST_SMALL_GALLERY") == "1":
+            print("SKIP Gallery scrolling (small test gallery)")
+        else:
+            for y in range(80, 19, -5):
+                post(f"touch?x=0.4&y={y / 100}&down={int(y > 20)}")
+                time.sleep(0.03)
+            time.sleep(0.8)
+            delta = ImageChops.difference(before, viewer.image).convert("L")
+            assert sum(delta.histogram()[25:]) > 512 * 1024 // 5
+            print("Gallery scrolling passed")
         stow()
         wake()
         stow()

@@ -1,4 +1,4 @@
-# iFruit Companion 0.11.0 for stock Vodka
+# iFruit Companion 1.0.0 for VISE
 
 Use the in-game phone on Android or in a browser. The game stays in third person while you use the phone. Camera opens its own viewfinder.
 
@@ -6,15 +6,38 @@ Use the in-game phone on Android or in a browser. The game stays in third person
 
 1. Close the game. Use the stock Windows x64 `vodka.exe` with SDL3 gamepad support, retail Series X 1.0.2.1 and VISE 0.9.8 or newer. The tested runner is Vodka 0.9.0-rc.2. Keep the normal runner and saves.
 2. If upgrading, disable FruitBowl's companion, Phone2D and other phone camera plugins, including the old `ifruit-thirdperson.asi` and `ifruit_companion_helper.luau`. FruitBowl uses the same ASI filename. Back up manual installations outside the active plugin folder first. Stop old companion relays. Set `VODKA_IFRUIT=0` in the old launcher or select the stock runner in place of any old launch wrapper.
-3. Install the VISE ZIP with the manager or copy only `plugins/ifruit-companion.asi` to VISE's plugins directory. Start Vodka. The ASI runs its own relay in the game process.
-4. Open [desktop setup](http://127.0.0.1:18767/) on your PC if it does not open automatically. Select a trusted private address. Scan the QR to pair in your browser or download the included signed Android 0.11.0 app. Install the signed update over the previous app to retain your pairing. Confirm the address. Return focus to the game.
+3. Choose one method. Use the guided checks below, install with your manager, or copy only `plugins/ifruit-companion.asi` to VISE's plugins directory. Start the game. The ASI runs its own relay in the game process.
+4. Open [desktop setup](http://127.0.0.1:18767/) on your PC if it does not open automatically. Select a trusted private address. Scan the QR to pair in your browser or download the included signed Android 1.0.0 app. Install the signed update over the previous app to retain your pairing. Confirm the address. Return focus to the game.
 5. In Story Mode, wait until the game allows phone use. Tap to wake, drag to scroll, swipe from the edge to go back and use the bottom handle for controls. Use Camera for aiming, zoom, light, selfie and shutter. Wait for the photo to finish saving before you press Back.
 
 Web pairing codes expire after five minutes and work once. The desktop setup listener uses loopback port 18767, the game API uses loopback 8769 and the phone connects on TCP 8768. HTTP is unencrypted. Only use trusted networks. Do not forward those ports or share the QR or credentials. The optional settings `IFRUIT_ADDRESS`, `IFRUIT_NO_BROWSER=1`, `IFRUIT_AUTO_RELAY=0`, `LARP_PHONE_PORT` and `LARP_PHONE_FPS` are supported.
 
+## Runner compatibility
+
+**Stock Vodka** is the recommended VISE host. The following additional runners were tested in separate Proton profiles with copies of the game saves. Do not change a working runner's graphics libraries or overwrite a launcher's mod profile.
+
+- **Bogdy VIctory AMD** (`victory-amd.exe`, fac3da1a) is experimental. With VISE 0.9.8, the live phone, camera on foot, saved photos, reconnect and Android setup screen worked. This check used a separate relay. Automatic startup, physical phone streaming and the driving dashboard still need qualification here. Use a separate profile with the correct VISE version. Leave older VISE 0.7.1 profiles intact.
+- **VIvidia** (`victory.exe`) is unsupported. The tested build hit a GPU queue timeout and device removal on an RX 7900 XTX before free roam. The checked installer refuses this filename. Do not rename the runner to get past this check.
+
+## Checked install, upgrade and removal
+
+Use Python 3.9 or later. Close the game and extract this ZIP **outside** the runner directory. Open a terminal in the extracted folder. Replace the quoted path with the directory that contains the runner EXE, `vise-bundle.json`, `vise_core.dll`, `SDL3.dll`, `xinput1_4.dll` and `plugins`. On Windows use `py -3` in place of `python3`.
+
+```sh
+python3 install.py status "/path/to/runner"
+python3 install.py install "/path/to/runner"
+```
+
+**Status** checks the x64 files, VISE manifest and retail profiles, package checksum, plugin ownership and common phone mod conflicts. It makes no changes. Check that the runner and version match the profile you will launch. The manifest cannot confirm what the game actually loads. After launch check `vise.log` for the host name and startup messages listed below. Under Proton the launcher must load the native XInput proxy.
+
+- **Upgrade** by running the new package's install command. If the script reports an unmanaged plugin, disable it in the original manager or move a manual copy to a safe location outside the plugins directory first. Leave unrelated mods and saves in place.
+- **Undo the last upgrade or removal** with `python3 install.py rollback "/path/to/runner"`. The previous managed plugin is verified before restoration. For the very first install, use **remove**.
+- **Remove** with `python3 install.py remove "/path/to/runner"`. The installer keeps its receipt and checksum-named backups under `.ifruit-companion` next to the EXE. Keep this directory for recovery. Pairing and game data stay in place.
+- **Recover** from an interrupted install by checking status again and repeating the command. If a plugin or backup was changed externally, preserve both files and reconcile the installation manually. Never combine a manager update with an installer update.
+
 ## Share Android with the in-game phone
 
-1. Install the 0.9.0 Android app and the matching desktop build. Open **Android** on the in-game phone. The tile needs PengVIn's phone app API (ABI 1.7 or later) or stock Vodka with the VISE GameUI plugin. The legacy Vodka source kit and browser client can still view the game phone.
+1. Install the Android app included with your desktop build. Open **Android** on the in-game phone. The tile needs PengVIn's phone app API (ABI 1.7 or later) or stock Vodka with the VISE GameUI plugin. The legacy Vodka source kit and browser client can still view the game phone.
 2. Press **Select** again on the controller or keyboard. Scan the QR with a scanner that can open `ifruit://` links. Check the PC address and tap **Pair this phone**. The QR works once for 60 seconds. Alternatively use **Pair Android securely** on the PC setup page. Existing web pairings use a separate code.
 3. Keep **Android** open in-game. Tap **Share to game** in the app. Allow notifications for the Stop action. Choose one app in Android's sharing prompt when available. Earlier Android versions may offer only the entire display, including notifications. The in-game display is visible to anyone watching or recording the game.
 4. Control the app on Android. Press **Back** in the game or tap **Stop** in Android's notification to end sharing. Locking the phone, hiding a shared app, or losing the connection also ends it. A dropped connection can leave the last frame on the tile for up to three seconds. Each session requires fresh Android consent and ends after 30 minutes.
@@ -29,7 +52,7 @@ These settings affect the whole game and may reduce performance. The runner must
 
 ## Troubleshooting and removal
 
-Check `vise.log` for “Positional touch ready”, “iFruit 0.11.0 ready” and “iFruit virtual gamepad ready”. If no gamepad is available, enable SDL3 in Vodka. If the game cannot open the phone, check focus, menu and cutscene state. Check for another app using those ports if pairing is unavailable. Restart the game after changing plugins. Hot reload is unsupported.
+Check `vise.log` for “Positional touch ready”, “iFruit 1.0.0 ready” and “iFruit virtual gamepad ready”. If no gamepad is available, enable SDL3 in Vodka. If the game cannot open the phone, check focus, menu and cutscene state. Check for another app using those ports if pairing is unavailable. Restart the game after changing plugins. Hot reload is unsupported.
 
 Exit the game before disabling or removing this plugin in the manager. For a manual install remove just the ASI. Saved pairing data remains under `%LOCALAPPDATA%\larp\ifruit_companion.json` and its `.paired` and `.address` files. Keep these for upgrades. Removing them resets pairing for every Vodka companion using that configuration.
 
@@ -47,6 +70,6 @@ The call screen closes when the call ends, times out or disconnects. **Silence**
 - **PhoneComms on PengVIn** offers Answer, Decline, Hang up or Cancel while the host confirms a supported call. Scripts can supply a hexadecimal game texture ID in the contact avatar field. A standard incoming script call uses game ringtone 1. Arbitrary script audio paths stay on the PC.
 - **Messages** appear while the app is in the background. The native reader skips existing unread history and only forwards supported text labels. The in-app previews and timed responses remain available.
 - **Driving** shows a prompt to set a waypoint, then an arrow and straight-line distance relative to the player heading. Set the waypoint on the game map. The card clears on exit or loss of status.
-- **Camera** uses adaptive gyro smoothing by default. Tap the camera gear to adjust sensitivity. Clear **Stabilize gyro camera** in Setup for the original response. Touch panning remains available.
+- **Camera** uses adaptive gyro smoothing by default. Tap the camera gear to adjust sensitivity. In Setup, enable volume buttons for photos or use Volume Down to start and stop a silent video. Review clips on Android. Clear **Stabilize gyro camera** in Setup for the original response. Touch panning remains available.
 
 The plugin reads the player's installed game assets on demand. It supports the retail 1.0.2.1 layouts. If automatic discovery fails, set the launcher environment variable `IFRUIT_GAME_DIR` to the directory containing `audio.rpf` and `data/ttdb/ui/ttdb_ui.ttpf` before starting the game. Only the authenticated current call can request its image or tone. Game art and audio stay out of the packages.

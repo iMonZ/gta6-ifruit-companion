@@ -1,6 +1,6 @@
-# iFruit Companion for stock Vodka
+# iFruit Companion for VISE
 
-For installation and upgrading, see [INSTALL.md](INSTALL.md). This is the Windows x64 plugin for stock Vodka. The Android client, relay and PengVIn mod share the version in [VERSION](../../VERSION).
+For installation and upgrading, see [INSTALL.md](INSTALL.md). This Windows x64 plugin targets stock Vodka. See the [runner matrix](../../docs/compatibility.md) for the experimental Bogdy profile and the VIvidia failure. The Android client, relay and PengVIn mod share the version in [VERSION](../../VERSION).
 
 ## Build from a Linux checkout
 
@@ -12,11 +12,11 @@ RUSTUP_TOOLCHAIN=1.98.1 ./vodka/asi/package.sh
 (cd "dist/v$(cat VERSION)" && sha256sum -c SHA256SUMS-vodka.txt)
 ```
 
-The build fetches pinned MinHook, VISE SDK and SDL archives and verifies their checksums. It uses the repository's signed APK and shared web assets. It requires no Vodka source, game files, signing key or Android SDK. The ASI lands in `vodka/asi/target/`. The ZIP in `dist/v<version>/` contains a single installable file plus installation and license documents. The adjacent aVIary entry records the ZIP digest and size. Run the package command after any source or install guide changes.
+The build fetches pinned MinHook, VISE SDK and SDL archives and verifies their checksums. It uses the repository's signed APK and shared web assets. It requires no Vodka source, game files, signing key or Android SDK. The ASI lands in `vodka/asi/target/`. The ZIP in `dist/v<version>/` contains a single plugin, an optional Python installer, installation and license documents. The adjacent aVIary entry records the ZIP digest and size. Run the package command after any source or install guide changes.
 
 ## How the plugin works
 
-- VISE calls [plugin.cpp](plugin.cpp) on the game thread. It checks the runner name and retail profile, uses the host's verified natives for loading and fade state, and sends the shared input queue through an SDL3 virtual controller. [The title adapter](src/title.rs) checks the control table under the game's lock. A script owning D-pad Up blocks wake.
+- VISE calls [plugin.cpp](plugin.cpp) on the game thread. It logs the host name, validates the VISE API and retail image, uses the host's verified natives for loading and fade state, and sends the shared input queue through an SDL3 virtual controller. [The title adapter](src/title.rs) checks the control table under the game's lock. A script owning D-pad Up blocks wake.
 - [The D3D12 adapter](gpu.cpp) observes portrait render target transitions and the viewfinder's presentation transition. Three readback buffers use GPU fences. A worker skips exact RGBA repeats unless the quality changes or a client requests a refresh. After 1.2 seconds of repeats the game phone samples at up to 20 FPS. Input or new pixels restore the requested rate. The viewfinder and VISE app draws keep their existing schedules.
 - The [Android tile](android_tile.hpp) registers through the native VISE GameUI table. [FruitBridge’s LarpCity experiment](https://github.com/f-taj/FruitBridge/blob/4564e277fa6fdce81829040b83947ecef35fdd32/windows/scripts/fruitbridge.luau#L1314-L1345) demonstrated a separate render target on the handset. The script tick binds a private 512×1056 target. The [D3D12 renderer](phone_gpu.inl) verifies the setup artwork on that resource, tags it for the current opening and updates it before sampling. It keeps upload buffers mapped, prefers the last submitted slot when its fence permits reuse and selects the latest revision just before queue submission. See [timing measurements](../../docs/adaptive-video.md). The `picture_rgba` path handles initial draws and fallback. It needs no Luau helper. The [Rust adapter](src/android_tile.rs) disables capture before the first draw and waits out old readbacks after closing. Back, a call screen, a changed handset or loss of focus ends sharing. If another app has taken the target, the plugin leaves the new binding alone.
 - The ASI reuses the standalone view, wake and camera modules, the shared positional touch implementation and the existing HTTP and WebSocket server. It checks title instruction prefixes before installing hooks. The build adjusts MinHook's decoder guard for the first instruction beyond a completed trampoline. All copied instructions must decode successfully.
@@ -24,6 +24,8 @@ The build fetches pinned MinHook, VISE SDK and SDL archives and verifies their c
 - During loading the Android app waits on the video connection with a 3.5-second read timeout. For clients that explicitly request multipart MJPEG, the relay sends a blank line each second until the first JPEG. This keeps wake tied to a connected viewer. After the first frame the normal stream timeout still detects a stall.
 
 ## Verification
+
+Run `python3 vodka/asi/tests/installer.py` for a temporary-folder upgrade, rollback, interruption and conflict check. For a separate loopback relay, set `IFRUIT_TEST_DESKTOP_PORT` and `IFRUIT_TEST_PHONE_PORT` for the live test. Confirm both listeners belong to the disposable test instance first.
 
 After the build downloads the pinned SDK, run the host tests with a native C++20 compiler. They exercise the idle rate limit, full-frame comparison and Android tile lifecycle against a simulated VISE host.
 
@@ -41,6 +43,10 @@ python3 vodka/asi/tests/live.py
 ```
 
 The test checks QR redemption and replay rejection, APK bytes, readiness, authenticated status pushes, 512×1024 JPEGs, camera requests, Gallery image changes, multi-level stow, wake, reconnect and controller input. Check the desktop visually for the camera perspective and inspect the resulting photo. Physical gyro tracking needs a phone.
+
+For a small gallery that cannot scroll, explicitly set `IFRUIT_TEST_SMALL_GALLERY=1`. The test still checks that a thumbnail appears and reports the skipped scroll. Start on foot. A vehicle or a reminder can change what a tap opens.
+
+To exercise the in-game QR separately, keep the **loopback-only test profile** active. Open the Android tile and press Select again. Pipe a PNG screenshot of that private display into `python3 vodka/asi/tests/pair_tile.py` within one minute. Use the same `IFRUIT_TEST_PHONE_PORT` as above. The test consumes the code, validates the pinned certificate, checks replay rejection and reads authenticated tile status. Keep the image private and discard it immediately.
 
 ### Cold-start wake on a paired phone
 

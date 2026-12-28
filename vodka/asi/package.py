@@ -38,6 +38,9 @@ if apk.read_bytes() not in asi:
     raise SystemExit("Plugin does not contain the pinned Android app")
 files = {
     manifest["files"][0]: asi,
+    "install.py": (here / "install.py").read_bytes().replace(
+        b"@ASI_SHA256@", hashlib.sha256(asi).hexdigest().encode()
+    ),
     "INSTALL.md": (here / "INSTALL.md").read_bytes(),
     "LICENSE": (root / "LICENSE").read_bytes(),
 }

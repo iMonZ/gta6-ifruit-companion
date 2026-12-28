@@ -260,6 +260,12 @@ def verify():
             "Stale ASI",
         )
         require(
+            z.read("install.py") == Path("vodka/asi/install.py").read_bytes().replace(
+                b"@ASI_SHA256@", hashlib.sha256(plugin).hexdigest().encode()
+            ),
+            "Stale VISE installer",
+        )
+        require(
             z.read("INSTALL.md") == Path("vodka/asi/INSTALL.md").read_bytes(),
             "Stale VISE docs",
         )

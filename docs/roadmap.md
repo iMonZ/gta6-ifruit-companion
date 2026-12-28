@@ -16,3 +16,5 @@ The [streaming studies](bidirectional-mirroring.md) track the current measuremen
 The [driving dashboard preview](driving.md) covers minimap turns, direct waypoint fallback and vehicle speed. Physical folding and longer route comparisons remain open.
 
 The [Camera Pro preview](camera-pro.md) records the game viewfinder and supports local replay. The physical tests found long frame gaps. The report tracks cadence, stabilization measurements and outstanding qualification.
+
+The [runner matrix](compatibility.md) covers checked upgrades and rollback, the experimental Bogdy profile, and VIvidia's graphics timeout. Additional hosts and parity testing remain open.

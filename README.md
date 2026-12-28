@@ -111,6 +111,8 @@ On PengVIn, open **Apps** to use supported VISE menus, or tap icons on the uprig
 
 ## Get started
 
+For preview builds, check the [runner matrix](docs/compatibility.md) before installing. The [VISE setup guide](vodka/asi/INSTALL.md) covers the optional checked installer, upgrades, rollback and removal.
+
 Choose your PC build. Both packages embed the auto-managed relay and serve the signed Android app straight from your PC.
 
 | Platform | Install |
