@@ -4,7 +4,7 @@ In **Share to game**, choose the required transport before granting screen captu
 
 ## Session feedback in build 40
 
-**Last stream → Session** reports the longest measured acceptance wait and how many exceeded 250 ms for each transport. A slow reply may reflect time spent waiting to read it on the handset. See the [eight Wi-Fi trials](feedback.md) for the first keyframe, regular delivery and the limits of these measurements.
+**Last stream → Session** reports the longest measured acceptance wait and how many exceeded 250 ms for each transport. A slow reply may reflect time spent waiting to read it on the handset. See the [eight Wi-Fi trials](feedback.md) for the first keyframe, regular delivery and the limits of these measurements. The [in-game study](startup.md) compares those replies with observations of the Android tile.
 
 ## Physical device exercise
 

@@ -9,7 +9,8 @@ import numpy as np
 from ram_capture import BOTTOM, FRAME_BYTES, TOP, WIDTH, record_strip, session
 
 
-def decode(color):
+def decode(color, *, leader_tolerance=26):
+    """Locate the clock using a dark leader. Use 5 for the dim Parkrun background."""
     im = color[:, :, 1]
     red, g, _ = color[80 - TOP : 170 - TOP].mean(axis=0).T
     left = (g - red)[:185].argmax()
@@ -19,7 +20,7 @@ def decode(color):
     # Find the dark leader in the upper half of the test player.
     dark = im[70 - TOP : 179 - TOP, left + 16 : left + 41].mean(axis=1)
     mid = dark.min()
-    band = np.flatnonzero(dark < mid + 26)
+    band = np.flatnonzero(dark < mid + leader_tolerance)
     if len(band) < 8:
         return
     y = round(np.median(band)) + 70 - TOP

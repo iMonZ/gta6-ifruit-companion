@@ -1,0 +1,156 @@
+--- a/android/build.sh
++++ b/android/build.sh
+@@ -32,5 +32,5 @@
+ # 1. resources
+ "$BT/aapt2" compile --dir res -o "$OUT/res.zip"
+-"$BT/aapt2" link -o "$OUT/base.apk" -I "$PLATFORM" --manifest AndroidManifest.xml \
++"$BT/aapt2" link -o "$OUT/base.apk" -I "$PLATFORM" --manifest AndroidManifest.xml --debug-mode --rename-manifest-package com.gta6.ifruit.preview \
+     --java "$OUT/gen" --min-sdk-version 29 --target-sdk-version 34 "$OUT/res.zip"
+
+--- a/android/src/com/gta6/ifruit/ProjectionSurface.java
++++ b/android/src/com/gta6/ifruit/ProjectionSurface.java
+@@ -181,4 +181,17 @@
+     }
+
++    private final ByteBuffer sample = ByteBuffer.allocateDirect(W*4);
++    long stripe(int width) {
++        glBindFramebuffer(GL_FRAMEBUFFER,targets[current]);
++        sample.clear();
++        glReadPixels(0,H/2-270*width/512,W,1,GL_RGBA,GL_UNSIGNED_BYTE,sample);
++        glBindFramebuffer(GL_FRAMEBUFFER,0);
++        long stamp=0;
++        for(int bit=0;bit<32;bit++){
++            int x=W/2+(int)((23+15*bit-256)*width/512.);
++            stamp=2*stamp+((sample.get(x*4+2)&255)>128?1:0);
++        }
++        return stamp;
++    }
+     void snapshot(Bitmap output) {
+         if (still == null) still = ByteBuffer.allocateDirect(W * H * 4);
+--- a/android/src/com/gta6/ifruit/ShareDatagram.java
++++ b/android/src/com/gta6/ifruit/ShareDatagram.java
+@@ -127,4 +127,5 @@
+
+     int poll(long now, ShareTransport transport) throws IOException {
++        stats.mark(0, sent, acknowledged);
+         int code = 0;
+         for (int i = 0; i < 32; i++) {
+@@ -139,4 +140,5 @@
+             catch (GeneralSecurityException invalid) { continue; }
+             if (result < 0) continue;
++            stats.mark(3,n,result);
+             long skipped = n - acknowledged - 1;
+             acknowledged = n;
+@@ -148,5 +150,7 @@
+             code = result;
+         }
+-        return recovery.update(now, sent > acknowledged ? now - lastReply : 0, code, sent, acknowledged);
++        int decision = recovery.update(now, sent > acknowledged ? now - lastReply : 0, code, sent, acknowledged);
++        if (decision == 205) stats.mark(4,sent,code);
++        return decision;
+     }
+
+@@ -164,4 +168,5 @@
+         if (sent == acknowledged) lastReply = now;
+         ++sent;
++        stats.mark(1,sent,frame.length);
+         long start = System.nanoTime();
+         for (int i = 0; i * FRAGMENT < frame.length; i++) {
+@@ -172,4 +177,5 @@
+             sendPart(sent, i, captured, frame);
+         }
++        stats.mark(2,sent,captured);
+         starts[(int)(sent % starts.length)] = start;
+         stats.sent(ShareStats.Path.UDP, frame.length, start);
+--- a/android/src/com/gta6/ifruit/ShareService.java
++++ b/android/src/com/gta6/ifruit/ShareService.java
+@@ -30,4 +30,8 @@
+     private static ShareStats report;
+     private ShareStats measurements;
++    private boolean control;
++    private void stamp(int kind) {
++        if (gpu != null) measurements.mark(kind, gpu.stripe(android.os.Build.MODEL.startsWith("SM-") ? 438 : 460), SystemClock.elapsedRealtime());
++    }
+     private final SharePowerMonitor battery = new SharePowerMonitor();
+
+@@ -113,4 +117,6 @@
+             if (projection == null) throw new IllegalStateException("Sharing cancelled");
+             measurements = report;
++            control = new java.io.File(getFilesDir(),"control").exists();
++            measurements.mark(9,control?1:0,0);
+             battery.start(this);
+             thread.start();
+@@ -185,4 +191,5 @@
+         stopping = true;
+         if (measurements != null) measurements.stop(System.nanoTime(), battery.finish(this));
++        if (measurements != null) measurements.save(new java.io.File(getFilesDir(), "timeline"));
+         requested = false;
+         main.removeCallbacks(check);
+@@ -360,10 +367,11 @@
+                         // Return to the worker so queued projection callbacks
+                         // can replace the old image before the first IDR.
+-                        if (motion.deferFirst(SystemClock.elapsedRealtime())) return false;
++                        measurements.mark(10, SystemClock.elapsedRealtime()-now,0);
++                        if (!control && motion.deferFirst(SystemClock.elapsedRealtime())) {measurements.mark(11,1,0);return false;}
+                     } else {
+                         boolean refresh = transport.takeSync();
+                         video.adjust(refresh, transport.behind());
+                     }
+-                    long encoding = System.nanoTime();
++                    stamp(7); long encoding = System.nanoTime();
+                     byte[] encoded = video.encode(output);
+                     measurements.encoded(System.nanoTime() - encoding);
+@@ -395,5 +403,5 @@
+     private boolean sendJpeg(ShareLink transport) throws IOException {
+         if (gpu != null) {
+-            try { gpu.snapshot(output); }
++            try { stamp(8); gpu.snapshot(output); }
+             catch (RuntimeException failed) {
+                 fallbackReader();
+--- a/android/src/com/gta6/ifruit/ShareStats.java
++++ b/android/src/com/gta6/ifruit/ShareStats.java
+@@ -6,4 +6,20 @@
+ /** Numeric measurements from one grant. No frames, endpoints, or credentials. */
+ final class ShareStats {
++    private final long[] trace = new long[100000];
++    private int index;
++    synchronized void mark(int kind, long n, long val) {
++        if (index + 4 > trace.length || stopped) return;
++        trace[index++] = System.nanoTime();
++        trace[index++] = kind;
++        trace[index++] = n;
++        trace[index++] = val;
++    }
++    void save(java.io.File file) {
++        new Thread(() -> {
++            try (java.io.DataOutputStream stream = new java.io.DataOutputStream(new java.io.BufferedOutputStream(new java.io.FileOutputStream(file)))) {
++                for (int i=0;i<index;i++) stream.writeLong(trace[i]);
++            } catch (Exception failure) { throw new RuntimeException(failure); }
++        }).start();
++    }
+     enum Path {
+         JPEG("JPEG over TLS"), TCP("H.264 over TLS"), UDP("H.264 over encrypted UDP");
+--- a/pengvin/ifruit-companion/native/android.go
++++ b/pengvin/ifruit-companion/native/android.go
+@@ -276,4 +276,7 @@
+     }
+     resp, err := a.game(r.Context(), "POST", r.URL.Path[len("/api/share"):], id, pixels)
++	if err == nil && len(pixels) > 0 {
++		println("trace", time.Now().UnixNano(), 8, len(pixels), resp.StatusCode)
++	}
+     if err != nil {
+         w.WriteHeader(503)
+--- a/pengvin/ifruit-companion/native/datagram.go
++++ b/pengvin/ifruit-companion/native/datagram.go
+@@ -134,4 +134,5 @@
+     out := v.tx.Seal(packet[:12], packet[:12], []byte{byte(code >> 8), byte(code)}, nil)
+     _, _ = v.conn.WriteToUDPAddrPort(out, v.peer)
++	println("trace", time.Now().UnixNano(), 6, n, code)
+ }
+
+@@ -257,4 +258,5 @@
+         }
+         _ = v.conn.SetReadDeadline(time.Now().Add(3 * time.Second))
++		println("trace", time.Now().UnixNano(), 5, seq, len(unit))
+         q.push(videoPicture{seq, v.assembly.stamp, unit})
+     }

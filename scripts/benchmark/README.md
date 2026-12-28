@@ -566,3 +566,47 @@ The gzipped JSON contains one object per continuous UDP burst. Each `phone` and 
 The `receiver` rows contain elapsed milliseconds from the start request, request type and body length at the HTTP fixture. Nonempty `frame` requests are decoded stills and `avc` requests carry encoded video. Heartbeats are excluded. No media, addresses, ports, pairing codes or absolute device timestamps are in the input.
 
 For new measurements, buffer the phone events locally until the share stops. Keep the relay trace in RAM. Use a monotonic clock on each endpoint. Replay the same moving clip through single-app projection and obtain **Last stream** after each run. Check that the video counts and the last 256 samples' p95 agree with the joined trace. Build 40 additionally shows the count and maximum across all timed acceptances. Allow for rounding and the small interval between recording each diagnostic event and the corresponding app measurement. Do not combine two sessions or treat a missing final poll as a rejected picture.
+
+## In-game H.264 startup
+
+Reproduce the [build 40 study](../../docs/startup.md) with the standard Python library from the repository root.
+
+```bash
+python3 scripts/benchmark/startup.py docs/startup-40.json.gz | cmp - docs/startup-40.csv
+python3 -m unittest discover -s scripts/benchmark -p 'test_startup*.py'
+```
+
+### Instrumented builds
+
+On Linux, run `bash scripts/benchmark/build-startup.sh /tmp/ifruit-startup-qa` with an unused output directory. This takes the Android and relay files from the current commit, applies [the probes](startup-probes.patch) in a disposable directory and produces a local debug preview and timing relay. The Android SDK, JDK and Go are required. The relay still bundles the regular APK. Install the separate preview only on a test phone with the preview package name free. Use the same preview install for both conditions. Avoid replacing anyone's installed app or changing their game setup.
+
+Use the [RAM workspace](#recording), private game sessions, the timestamped Parkrun replay and the in-game Android tile. The preview reads a pixel row from the GPU before encoding each picture. Its stamp coordinates assume a 438-pixel-wide replay on Fold7 and 460 pixels on REDMAGIC in the 512-pixel-wide encoder input. Verify alignment before using another layout. This debug preview is only for capturing the test player.
+
+- Give each trial a directory named like `pg-redmagic-c1` or `vod-fold7-v2`. The parts identify PengVIn or Vodka, the device, control or build 40, and the repeat number.
+- Between shares, create `files/control` inside the preview's private storage for the control. Remove just that file for build 40. The service reads it once when the share starts. Clear the preceding preview timeline before each run. On the test device use `adb -s "$device" shell run-as com.gta6.ifruit.preview` followed by the file operation. ADB must have no forward or reverse mapping. Check WLAN routes and the active phone connection separately.
+- Select Auto and hardware AVC. Start the desktop recorder before selecting the single test app in Android's capture chooser. Keep recording for at least 17 seconds after the first still. Stop sharing, wait for the timeline to finish writing, then collect it with `adb -s "$device" exec-out run-as com.gta6.ifruit.preview cat files/timeline > "$trial/timeline"`.
+- Save just the relay's `trace` lines for this one share as `relay`. Exclude other clients, setup requests, URLs, device identifiers and credentials. Event 8 records the game's still response. Event 5 records UDP assembly. Event 6 records the reply handed to the socket, including the initial sequence zero negotiation.
+- Use the game recorder's `time` and `symbols` files. Include one `epoch WALL_NS MONOTONIC_NS` pair at the start and another at the end of `time`, using consecutive calls to `time.time_ns()` and `time.monotonic_ns()`. Include three `clock BEGIN_MS END_MS UPTIME_MS` probes before and three after the observation window. Each probe brackets a phone uptime read with desktop monotonic timestamps. Write one `frame INDEX BEGIN_MS END_MS` around every desktop capture. Ignore unrelated HUD and traffic lines during the join.
+- Each line of `symbols` contains the decoded 32-bit timestamp and its contrast margin, with `-1 0` for an unreadable crop. For the dim background, use `read_strip.decode(rgb, leader_tolerance=5)` on each 570 × 130 RGB strip. To compare a second pass with the original reader, store the second pass in `corrected` in the same format. It replaces the corresponding prefix of `symbols` in order. Keep the strips in RAM and discard them after checking the output.
+
+Collect the trial directories in a separate folder, then run the following commands with a new output filename.
+
+```bash
+python3 scripts/benchmark/startup_trace.py runs.json.gz "$BENCH_TMPFS"/trials/*
+python3 scripts/benchmark/startup.py runs.json.gz > runs.csv
+```
+
+### Numeric trace format
+
+The outer JSON keys are the trial names. Desktop times are microseconds relative to the first still response. Phone stamps are milliseconds relative to the first video input, with wraparound handled before export. This gives two independent time origins. Subtracting one directly from the other gives a meaningless interval.
+
+| Field | Contents |
+| --- | --- |
+| control, setup, deferred | Control flag, opening preparation time in ms and whether the old picture was skipped |
+| clocks, epoch_change_ns | Desktop probe start and end plus relative phone time, then change in the desktop wall-to-monotonic offset |
+| jpeg | Replay stamp and game response time for each still |
+| avc | Picture number, replay stamp and encoded byte count |
+| relay | Desktop time, event type, sequence and byte count or reply status |
+| observations | Desktop capture start and end, matching input stamp or null, and contrast margin |
+
+The last included sequence is the highest assembled by second 17. Earlier gaps remain in the counts. The last picture may still be encoding when Android stops capturing. The export never invents a send or a reply for that picture. A byte mismatch, ambiguous sequence, missing time interval or clock shift of at least 1 ms fails the check. The [study](../../docs/startup.md) explains why some desktop fields are empty.

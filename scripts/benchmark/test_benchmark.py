@@ -39,6 +39,16 @@ def clock_crop(stamp):
 
 
 class CaptureTests(unittest.TestCase):
+    def test_clock_on_dark_background_near_bottom_of_crop(self):
+        stamp = 142922692
+        rgb = clock_crop(stamp)
+        shifted = np.roll(rgb, 44, axis=0)
+        shifted[np.all(shifted == 90, axis=2)] = 21
+        shifted[np.all(shifted == 0, axis=2)] = 12
+        value, contrast = decode(shifted[TOP:BOTTOM], leader_tolerance=5)
+        self.assertEqual(value, stamp)
+        self.assertGreaterEqual(contrast, 25)
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory(dir="/dev/shm")
         self.addCleanup(temp.cleanup)

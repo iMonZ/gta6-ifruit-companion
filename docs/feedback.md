@@ -1,5 +1,7 @@
 # Sharing startup and long feedback waits
 
+The [in-game follow-up](startup.md) checks how the first accepted picture relates to what appeared on the desktop in PengVIn and Vodka.
+
 ## What changes in build 40
 
 When motion begins, the phone prepares the hardware encoder and negotiates the video transport. During setup the worker can hold the initiating picture past the relay's 100 ms freshness allowance. If preparation takes at least 66 ms, the worker now keeps the encoder ready and returns to capture. The next changed picture starts the video with an independent keyframe. If the screen has settled, a 66 ms deadline makes a final JPEG eligible at the next check. Subsequent video uses the usual 400 ms idle threshold.
