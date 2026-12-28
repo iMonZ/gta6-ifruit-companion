@@ -471,3 +471,54 @@ The input has two sections. `startup` contains the first 45 seconds of callback 
 For each Android upload, match successive input, encoder output and UDP write records from the preview. Require the same codec presentation timestamp on input and output. Get the full encoded size from the rate record for that timestamp. Use the UDP sequence number, capture stamp and payload size to identify the corresponding relay completion. Only a unique replay stamp can identify which transmission appeared on the desktop. Measure to the first matched desktop observation and omit ambiguous or unobserved pictures. This interval uses the desktop clock at both ends. The first two columns of `epoch` are used to translate desktop monotonic time into the relay's wall time.
 
 The analysis reuses the existing GPU calibration and callback overlap checks. Frame age includes repeat observations. The effects table uses the mean of each pair of run statistics so a faster desktop cannot give one window extra weight. The two runner contrasts hold Proton at three and two frames respectively. The two Proton contrasts hold the runner limit at zero and one respectively. Each difference subtracts the less constrained setting from the more constrained setting.
+
+## Android touch to desktop
+
+[Touch results](../../docs/touch-response.md) use the same crop as the clock strip. Rebuild the CSVs from the archived observations with Python 3.10+ and NumPy.
+
+```sh
+out=$(mktemp -d)
+python3 scripts/benchmark/touch_response.py docs/touch-input.json.gz "$out"
+for file in runs events; do
+    cmp "docs/touch-$file.csv" "$out/touch-$file.csv"
+done
+```
+
+### Make a new trial
+
+1. Build the [test grid](../../android/tests/share-grid/build.sh) with the same local Y4M footage as in the other camera trials. The default build has no permissions. Select a spare device that has no pre-existing grid package. Set `ANDROID_SERIAL` to that device and use a new positive integer for each run.
+
+   ```sh
+   target=$(mktemp -d)
+   GRID_CAMERA_Y4M=/path/to/local.y4m bash android/tests/share-grid/build.sh "$target/grid"
+   adb install --no-incremental "$target/grid/ShareGrid.apk"
+   adb shell am start -W -n com.gta6.ifruit.testgrid/.GridActivity --ei touchRun 101
+   ```
+
+2. Open the in-game Android tile and share **only** the test grid with Auto and hardware H.264. Confirm the marker reads Touch 0. Establish the router route and confirm no ADB tunnel. Use the private RAM session described above. Create the trial directory with `ram_capture.trial("pengvin-fold7-1")`. This checks available space and refuses duplicate trials.
+3. Take 32 clock probes, then record the game strip and timestamp every grab. Wait for at least two baseline samples. Tap the grid 24 times about 0.8 s apart, while the footage continues. A hand tap or a single `adb shell input tap X Y` inside the focused test grid works. Verify focus before **each** injected tap. Do not inject into the consent dialog or another app. This test uses the timestamp from Android, so command launch time is outside the result. The counter stops at 31 and logs overflow. Leave a second of unchanged marker before ending the recording. Take 32 more probes.
+4. Return to iFruit. Confirm the transport and picture count in **Last stream**. Check the complete Touch log for overflow, restarted processes or extra taps. Save the following three files in the trial directory.
+
+| File | Contents |
+| --- | --- |
+| `events` | Filter `adb logcat -d --pid=PID -v raw -s TapProbe:I` for the chosen run. Keep **all** its lines in order. Expect alternating `down run tap event_ms dispatch_ms` and `draw run tap bits draw_ms replay_frame`. Use the PID of the test grid. |
+| `time` | 32 lines of `clock before_ms after_ms phone_ms`, then one `frame index before_ms after_ms` per desktop observation starting at zero, then 32 more clock lines. |
+| `strip.rgb` | One 570 × 130 RGB strip per observation. Use `ram_capture.record_strip` on each private 570 × 240 game crop at (1020, 290) on the 1920 × 1080 desktop. Check the expected game owns the crop before each grab. |
+
+Use desktop monotonic milliseconds immediately before and after each grab or probe. For probes, keep one `adb shell -T` open with the command below. For every line written to its stdin, flush and wait for one response. Convert the seconds to integer milliseconds. Vary the interval by a few milliseconds to sample different positions in the 10 ms tick.
+
+```sh
+while read request; do
+    read u rest < /proc/uptime
+    echo "$u"
+done
+```
+
+5. Convert the traces to relative numbers. Give one `--record` argument per trial, using `pengvin` or `vodka`, then `fold7` or `redmagic`, then the repeat number. The archive must be a new file. Check the results before removing the RAM session. Use `--ei touchRun 0` to restore tap-to-pause in the grid.
+
+   ```sh
+   python3 scripts/benchmark/touch_response.py "$out/new.json.gz" "$out" \
+       --record pengvin-fold7-1=101
+   ```
+
+The archive contains the two probe arrays, each event's three phone times, relative replay frame and marker, and each grab's two desktop times, observed symbol and contrast. Desktop times start at the first clock request. Phone times are relative to the centisecond containing the first touch. The clocks retain their separate origins. Only the initial reduction from pixels needs the raw strips. The scripts reject malformed input, invalid clock intervals, non-advancing replay frames and out-of-order markers. An unconfirmed response has blank timings and stays in the event count.

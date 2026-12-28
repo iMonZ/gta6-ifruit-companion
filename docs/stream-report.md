@@ -15,7 +15,7 @@ Each row is the report read from the Android UI after single-app capture ended. 
 | REDMAGIC | TCP only | H.264 over TLS | 17.2 | 5 | 420 | 1.77 | 17.5 / 21.6 | 23.0 / 37.6 |
 | Fold7 | H.264 disabled | JPEG over TLS | 17.2 | 341 | 0 | 14.09 | — | 31.6 / 43.6 |
 
-The second session on each handset contained no stale UDP row. The JPEG-only report also contained no encoder times. In the forced modes, the desktop replay strip changed in-game, with 30 distinct decoded symbols from 30 observations on REDMAGIC and 26 from 30 on Fold7. These checks confirm changing content. They do not establish display latency. For synchronized measurements see the [frame-age study](flight-video.md).
+The second session on each handset contained no stale UDP row. The JPEG-only report also contained no encoder times. In the forced modes, the desktop replay strip changed in-game, with 30 distinct decoded symbols from 30 observations on REDMAGIC and 26 from 30 on Fold7. These checks confirm changing content. They do not establish display latency. For synchronized measurements see the [frame-age study](flight-video.md) and the separate [Android touch response measurement](touch-response.md).
 
 ## Vodka follow-up with build 31
 
