@@ -329,3 +329,67 @@ func TestCameraCopyUnevenBudget(t *testing.T) {
 		}
 	}
 }
+
+func TestCopyTailCutoffs(t *testing.T) {
+	for _, tc := range []struct {
+		name, anchor, span string
+		want               int
+	}{
+		{"old client", "", "", 4},
+		{"in flight", "200000", "500000", 6},
+		{"unsampled anchor", "290000", "500000", 6},
+		{"stale", "200000", "3500001", 4},
+		{"unknown anchor", "99000", "500000", 4},
+		{"later anchor", "500000", "500000", 4},
+		{"missing elapsed", "200000", "", 4},
+		{"source limit", "200000", "300000", 5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var c cameraCopies
+			viewer := strings.Repeat("a", 32)
+			s, detach := copyViewer(&c, viewer)
+			defer detach()
+			s.observe(copyPart(0), "00000031")
+			if _, code := c.command(copyRequest("start", viewer)); code != 204 {
+				t.Fatal(code)
+			}
+			start := time.Now()
+			for i := 1; i <= 8; i++ {
+				s.observe(copyPart(i*100000), "00000031")
+				// The seventh publication appeared after the relay cutoff despite a
+				// source timestamp inside the requested window.
+				delay := time.Duration(i) * 100 * time.Millisecond
+				if i >= 7 {
+					delay += time.Millisecond
+				}
+				s.recording.frames[i-1].seen = start.Add(delay)
+			}
+			r := copyRequest("finish", viewer)
+			if tc.anchor != "" {
+				r.Header.Set("X-iFruit-Anchor", tc.anchor)
+			}
+			if tc.span != "" {
+				r.Header.Set("X-iFruit-Elapsed-Us", tc.span)
+			}
+			frames, code := c.command(r)
+			if code != 200 || len(frames) != tc.want {
+				t.Fatalf("got %d frames, code %d", len(frames), code)
+			}
+		})
+	}
+}
+
+func TestCopyTailCannotExtendNegotiatedWindow(t *testing.T) {
+	for _, seconds := range []int{30, 60} {
+		end := int64(seconds) * 1_000_000
+		seen := time.Now()
+		rec := sourceRecording{seconds: seconds, frames: []sourcePicture{{seen: seen, stamp: end - 100_000}}}
+		r := copyRequest("finish", strings.Repeat("a", 32))
+		r.Header.Set("X-iFruit-Anchor", fmt.Sprint(end-100_000))
+		r.Header.Set("X-iFruit-Elapsed-Us", "1500000")
+		limit, cutoff := rec.tail(r, 0, end-50_000)
+		if limit != end || cutoff.Sub(seen) != 1500*time.Millisecond {
+			t.Fatalf("window %d limit %d cutoff %v", seconds, limit, cutoff)
+		}
+	}
+}

@@ -532,7 +532,7 @@ printf '17000000 -1000000\n17400000 200000\n18040000 400000\n18080000 410000\n18
   bash scripts/benchmark/replay_clip_clock.sh
 ```
 
-For queues before build 37, omit preview rows. The script loads the compatible build 36 Java harness from local git history when a supplied queue lacks the clock API.
+For queues before build 37, omit preview rows. The script loads a matching build 36 or 37 Java harness from local git history when a supplied queue predates the current clock API.
 
 To compare short, local Camera Pro recordings of the same scene, install NumPy and FFmpeg with ffprobe. First check each file with `clips.py --motion`, then use the original and the optional PC copy in that order.
 

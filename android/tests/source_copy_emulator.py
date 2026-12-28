@@ -15,7 +15,7 @@ from camera_emulator import decode, picture, recording, saved
 from emulator import adb, shell, tap, views, wait_for
 
 
-def exercise(f, port, code, local, apk, *, slow=False, extended=False):
+def exercise(f, port, code, local, apk, *, slow=False, extended=False, hold=None):
     shell('settings put secure immersive_mode_confirmations confirmed')
     shell('wm dismiss-keyguard')
     adb('install', '--no-incremental', '-r', apk)
@@ -74,7 +74,14 @@ def exercise(f, port, code, local, apk, *, slow=False, extended=False):
         tap(button)
         time.sleep(32 if extended else (4 if slow else 2.5))
         assert recording(button)
+        if hold:
+            # The relay still observes all publications. Only the handset's
+            # live stream is silent for the final portion of the recording.
+            hold.touch()
+            time.sleep(1.2)
         tap(button)
+        if hold:
+            hold.unlink()
         if slow:
             # The original has been sealed. Dropping control permission on this
             # same camera route must not discard the already-recorded pictures.
@@ -95,6 +102,8 @@ def exercise(f, port, code, local, apk, *, slow=False, extended=False):
         recovered = decode(copy, 'pc-copy')
         assert recovered[-1] >= stamps[-1] * .8
         assert all(abs(t - round(t / .08) * .08) < .001 for t in recovered)
+        if hold:
+            assert .8 <= recovered[-1] - stamps[-1] <= 1.6, (stamps[-1], recovered[-1])
         if extended:
             assert recovered[-1] > 30
         assert not f.bad_auth
@@ -142,13 +151,34 @@ def exercise(f, port, code, local, apk, *, slow=False, extended=False):
         worker.join(2)
 
 
+def tail_overlay(temp, hold):
+    source = emulator.ROOT / 'pengvin/ifruit-companion/native/stream.go'
+    text = source.read_text()
+    marker = 'flow.capture.observe(part, route)'
+    assert text.count(marker) == 1 and text.count('import (') == 1
+    text = text.replace('import (', 'import (\n    "os"')
+    path = json.dumps(str(hold.resolve()))
+    text = text.replace(marker, marker + f'\n if _, err := os.Stat({path}); err == nil {{ continue }}')
+    helper = temp / source.name
+    helper.write_text(text)
+    overlay = temp / 'overlay.json'
+    overlay.write_text(json.dumps({'Replace': {str(source): str(helper)}}))
+    return overlay
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--long', action='store_true', help='verify a PC copy past the default 30 seconds')
     mode.add_argument('--slow', action='store_true', help='delay the test relay to exercise Skip copy')
+    mode.add_argument('--tail', action='store_true', help='withhold the last 1.2 seconds of live delivery')
     args = parser.parse_args()
-    if not args.slow:
+    if args.tail:
+        with tempfile.TemporaryDirectory() as tmp:
+            hold = Path(tmp) / 'hold'
+            os.environ['GOFLAGS'] = f'-overlay={tail_overlay(Path(tmp), hold)}'
+            emulator.main(lambda *values: exercise(*values, hold=hold))
+    elif not args.slow:
         emulator.main(lambda *values: exercise(*values, extended=args.long))
     else:
         # Apply only to the disposable test helper. Leave the signed app unchanged.

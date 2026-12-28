@@ -1,5 +1,7 @@
 # Camera Pro recording start · build 37
 
+This report covers build 37. [Build 38](camera-stop.md) addresses missing pictures near Stop.
+
 A JPEG can arrive after Record even when the game published it before Record. Build 36 used the first timed arrival to place every subsequent picture. A backlog across the tap could make a recording run long.
 
 ## What the earlier movies show

@@ -570,6 +570,51 @@ public final class TransportTest {
         assert q.timed == 3;
     }
 
+    private static void cameraStopClock() throws Exception {
+        ClipQueue q = new ClipQueue(49);
+        q.offer(cameraFrame(10_000), 30_000);
+        q.offer(cameraFrame(410_000), 420_000);
+        q.offer(cameraFrame(810_000), 1_500_000);
+        q.offer(cameraFrame(810_000), 1_900_000);
+        q.wallUs = 2_000_000;
+        ClipQueue.Anchor anchor = q.anchor();
+        assert anchor.source == 410_000 && anchor.elapsed == 1_546_667;
+        assert anchor.limit(10_000, 810_000, 30) == 1_956_667;
+        assert anchor.limit(10_000, 810_000, 1) == 1_010_000;
+        q.wallUs = 6_000_000;
+        assert q.anchor() == null;
+        q.wallUs = 2_000_000;
+        q.offer(cameraFrame(650_000), 1_920_000);
+        assert q.anchor() == null;
+
+        q = new ClipQueue(49);
+        for (int i = 0; i < 320; i++) q.offer(cameraFrame(i * 40_000), i * 40_000 + 10_000);
+        q.wallUs = 13_800_000;
+        anchor = q.anchor();
+        assert anchor.source >= 10_290_000;
+        assert anchor.limit(0, q.lastSource, 30) == 13_756_667;
+        q.offer(cameraFrame(-1), 13_790_000);
+        assert q.anchor() == null;
+
+        // A possible extension never becomes mandatory on an older relay or
+        // when the game stopped publishing. Extra frames cannot mask a short copy.
+        for (long end : new long[]{810_000, 1_210_000}) {
+            SourceCopy.Frames frames = new SourceCopy.Frames(new java.io.DataInputStream(
+                    new ByteArrayInputStream(sourceMovie(10_000, 410_000, end))),
+                    49, 10_000, 810_000, 30, 1_210_000);
+            while (frames.next() != null) { }
+            assert frames.recoveredUs() == end - 810_000;
+        }
+        for (long[] times : new long[][]{{10_000, 1_210_001}, {210_000, 1_210_000}}) {
+            try {
+                SourceCopy.Frames frames = new SourceCopy.Frames(new java.io.DataInputStream(
+                        new ByteArrayInputStream(sourceMovie(times))), 49, 10_000, 810_000, 30, 1_210_000);
+                while (frames.next() != null) { }
+                throw new AssertionError("Accepted unbounded or incomplete tail");
+            } catch (IOException expected) { }
+        }
+    }
+
     private static void cameraStartClock() throws Exception {
         ClipQueue.Clock clock = new ClipQueue.Clock();
         // Lowest transit delay was 10 ms. Backlog starts before Record.
@@ -1408,6 +1453,7 @@ public final class TransportTest {
         sourceMovieChecks();
         delayedCameraPictures();
         cameraStartClock();
+        cameraStopClock();
         clipBurst();
         assert body(CHUNKED + "2;ext=1\r\n{}\r\n0\r\nTrailer: ok\r\n\r\n").equals("{}");
         reject(() -> body("HTTP/1.1 200 OK\r\nContent-Length: 100000\r\n\r\n" + "a".repeat(100000)));

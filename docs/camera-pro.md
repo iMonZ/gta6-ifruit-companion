@@ -19,7 +19,7 @@ If a moving shot freezes in the saved movie, try **Also save a copy from the PC*
 2. Start recording in the game camera. Check the limit shown on the phone. The default is 30 seconds. Extending to 60 seconds requires build 35 or newer on both the phone and PC.
 3. Tap **Stop** or use the configured volume shortcut before the limit. If you keep recording past it, the phone continues saving the original and skips the extra copy.
 4. Stay in the camera while the second copy downloads. **Skip copy** cancels the transfer. The original is already saved at this stage.
-5. If both videos save, **Last clip** plays the PC copy. Find both videos in **Movies/iFruit**. The earlier file is the phone recording. The PC copy can start later and end earlier, so keep the original until you have reviewed both.
+5. If both videos save, **Last clip** plays the PC copy. Find both videos in **Movies/iFruit**. The earlier file is the phone recording. The PC copy can start later and end earlier, so keep the original until you have reviewed both. With [build 38](camera-stop.md) on both devices, the PC can include pictures that were still on their way to your phone when you pressed Stop. This uses the same setting and recording limit.
 
 The PC keeps up to 24 MiB of pictures per recording in memory. Build 35 makes room by keeping fewer pictures in closely spaced sequences. Long, detailed shots may look less smooth. The PC releases an unclaimed recording five seconds after its 30 or 60 second window. The download can take up to another minute and uses the same Wi-Fi connection as the live view. Allow space on your phone for both videos. Neither the microphone nor the handset camera is used.
 

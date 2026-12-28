@@ -48,6 +48,39 @@ final class ClipQueue {
         }
     }
 
+    // Track only timing pairs. Pick a recent picture with little queueing
+    // delay, even if the last read before Stop was part of a delayed burst.
+    private final long[] stamps = new long[128], arrivals = new long[128];
+    private int nextStamp, history;
+    private boolean continuous = true;
+
+    static final class Anchor {
+        final long source, elapsed;
+
+        Anchor(long source, long elapsed) {
+            this.source = source;
+            this.elapsed = elapsed;
+        }
+
+        long limit(long first, long last, int seconds) {
+            return Math.max(last, Math.min(source + elapsed, first + seconds * 1_000_000L));
+        }
+    }
+
+    synchronized Anchor anchor() {
+        if (!continuous || wallUs < 0 || lastSource - firstSource < 250_000) return null;
+        int best = -1;
+        for (int i = 0; i < history; i++) {
+            long age = wallUs - arrivals[i];
+            if (age > PERIOD_US && age <= MAX_LATE_US && stamps[i] + age > lastSource + PERIOD_US
+                    && (best < 0 || stamps[i] - arrivals[i] > stamps[best] - arrivals[best]))
+                best = i;
+        }
+        // Leave one sample period for timer granularity and clock drift.
+        if (best < 0) return null;
+        return new Anchor(stamps[best], wallUs - arrivals[best] - PERIOD_US);
+    }
+
     static final class Sample {
         byte[] bytes = new byte[0];
         int length;
@@ -131,12 +164,21 @@ final class ClipQueue {
                 timed++;
             } else {
                 baseUs = -1;
+                continuous = false;
                 calibrated = false;
             }
             if (firstSource < 0) firstSource = source;
+            if (source < lastSource) continuous = false;
+            if (continuous && source > lastSource) {
+                stamps[nextStamp] = source;
+                arrivals[nextStamp] = elapsedUs;
+                nextStamp = (nextStamp + 1) % stamps.length;
+                history = Math.min(history + 1, stamps.length);
+            }
             lastSource = source;
         } else {
             baseUs = -1;
+            continuous = false;
             calibrated = false;
         }
         // Keep the 30 Hz phase through minor scheduling jitter. A slightly early

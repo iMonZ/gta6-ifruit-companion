@@ -178,7 +178,7 @@ final class CameraClip {
         String stage = "request";
         try {
             if (!store.space()) return Outcome.ORIGINAL;
-            SourceCopy.Frames frames = copy.open(queue.firstSource, queue.lastSource);
+            SourceCopy.Frames frames = copy.open(queue.firstSource, queue.lastSource, queue.anchor());
             stage = "draft";
             store.create();
             created = true;
@@ -189,6 +189,7 @@ final class CameraClip {
             if (copy.cancelled()) throw new IOException("Cancelled");
             stage = "publish";
             store.publish(encoded);
+            android.util.Log.i("iFruit", "Camera copy recoveredUs=" + frames.recoveredUs());
             return Outcome.COPIED;
         } catch (Exception unavailable) {
             if (created) {

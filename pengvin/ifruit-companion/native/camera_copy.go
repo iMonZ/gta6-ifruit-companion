@@ -44,6 +44,7 @@ type sourceRecording struct {
 }
 
 type sourcePicture struct {
+	seen  time.Time
 	jpg   []byte
 	stamp int64
 	bytes int
@@ -149,10 +150,34 @@ func (s *captureStream) observe(part []byte, route string) {
 		s.clear()
 		return
 	}
-	rec.frames = append(rec.frames, sourcePicture{jpg, stamp, len(part)})
+	rec.frames = append(rec.frames, sourcePicture{time.Now(), jpg, stamp, len(part)})
 	rec.size += len(part)
 	rec.last = stamp
 	rec.due = max(rec.due+33333, stamp+33333-5000)
+}
+
+// An anchor reached this relay before it reached the handset. Adding the
+// handset's remaining recording time to our monotonic observation gives a
+// conservative Stop boundary, independent of request latency and clock epochs.
+// If sampling removed the anchor, use the preceding picture, never a later one.
+func (rec *sourceRecording) tail(r *http.Request, start, stop int64) (int64, time.Time) {
+	var none time.Time
+	anchor, e1 := strconv.ParseInt(r.Header.Get("X-iFruit-Anchor"), 10, 64)
+	elapsed, e2 := strconv.ParseInt(r.Header.Get("X-iFruit-Elapsed-Us"), 10, 64)
+	if e1 != nil || e2 != nil || anchor < start || anchor > stop ||
+		anchor >= 1<<48 || elapsed <= 0 || elapsed > 3500000 {
+		return stop, none
+	}
+	limit := min(anchor+elapsed, start+int64(rec.seconds)*1000000)
+	if limit > stop {
+		for i := len(rec.frames) - 1; i >= 0; i-- {
+			frame := rec.frames[i]
+			if frame.stamp <= anchor {
+				return limit, frame.seen.Add(time.Duration(elapsed) * time.Microsecond)
+			}
+		}
+	}
+	return stop, none
 }
 
 func (c *cameraCopies) command(r *http.Request) ([][]byte, int) {
@@ -204,9 +229,13 @@ func (c *cameraCopies) command(r *http.Request) ([][]byte, int) {
 		return nil, 400
 	}
 	// Trim both edges, including pictures observed while Stop was in transit.
+	limit, cutoff := rec.tail(r, start, stop)
 	var selected [][]byte
 	for _, frame := range rec.frames {
-		if start <= frame.stamp && frame.stamp <= stop {
+		if frame.stamp > limit || (frame.stamp > stop && frame.seen.After(cutoff)) {
+			break
+		}
+		if start <= frame.stamp {
 			selected = append(selected, frame.jpg)
 		}
 	}

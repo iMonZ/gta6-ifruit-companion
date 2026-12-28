@@ -73,20 +73,27 @@ final class SourceCopy implements AutoCloseable {
         if (raw != null) try { raw.close(); } catch (IOException ignored) {}
     }
 
-    Frames open(long first, long last) throws Exception {
+    Frames open(long first, long last, ClipQueue.Anchor anchor) throws Exception {
         if (first < 0 || last - first < 250_000 || !start.get(4, TimeUnit.SECONDS)
                 || recordedMs > seconds * 1000L) throw new IOException("Outside capture window");
         // The first network read can predate Record. Trim a stale leading
         // picture instead of losing an on-time Stop near the limit.
         long from = Math.max(first, last - seconds * 1_000_000L);
         if (last - from < (last - first) * 9 / 10) throw new IOException("Camera clock changed");
+        long limit = last;
+        String tail = "";
+        if (anchor != null && anchor.source >= from) {
+            limit = anchor.limit(from, last, seconds);
+            if (limit > last) tail = "X-iFruit-Anchor: " + anchor.source + "\r\n"
+                    + "X-iFruit-Elapsed-Us: " + anchor.elapsed + "\r\n";
+        }
         Socket raw = new Socket();
         active = raw;
         if (cancelled) throw new IOException("Cancelled");
         DataInputStream in = request(raw, "finish",
-                "X-iFruit-First: " + from + "\r\nX-iFruit-Last: " + last + "\r\n");
+                "X-iFruit-First: " + from + "\r\nX-iFruit-Last: " + last + "\r\n" + tail);
         consumed = true;
-        return new Frames(in, route, from, last, seconds);
+        return new Frames(in, route, from, last, seconds, limit);
     }
 
     @Override public void close() {
@@ -102,7 +109,7 @@ final class SourceCopy implements AutoCloseable {
 
     static final class Frames {
         private final DataInputStream input;
-        private final long route, first, last;
+        private final long route, first, last, limit;
         private final long began = System.nanoTime();
         private int remaining, budget = 24 << 20;
         private long base = -1, prior = -1;
@@ -114,6 +121,12 @@ final class SourceCopy implements AutoCloseable {
         }
 
         Frames(DataInputStream input, long route, long first, long last, int seconds) throws IOException {
+            this(input, route, first, last, seconds, last);
+        }
+
+        Frames(DataInputStream input, long route, long first, long last, int seconds, long limit)
+                throws IOException {
+            this.limit = limit;
             this.input = input;
             this.route = route;
             this.first = first;
@@ -121,6 +134,8 @@ final class SourceCopy implements AutoCloseable {
             remaining = input.readInt();
             if (remaining < 2 || remaining > (seconds == 60 ? 1810 : 910)) throw new IOException("Invalid picture count");
         }
+
+        long recoveredUs() { return Math.max(0, prior - last); }
 
         ClipQueue.Sample next() throws IOException {
             if (remaining == 0) return null;
@@ -134,13 +149,15 @@ final class SourceCopy implements AutoCloseable {
             jpeg.length = length;
             long time = jpeg.publishedUs();
             int[] dims = MjpegStream.readJpegDimensions(jpeg.bytes, length);
-            if (jpeg.routeId() != route || time < first || time > last || time <= prior
+            if (jpeg.routeId() != route || time < first || time > limit || time <= prior
                     || dims == null || dims[0] != ClipPolicy.SIDE || dims[1] != ClipPolicy.SIDE * 2
                     || jpeg.bytes[length-2] != (byte)0xff || jpeg.bytes[length-1] != (byte)0xd9)
                 throw new IOException("Unexpected camera picture");
             if (base < 0) base = time;
             prior = time;
-            if (--remaining == 0 && (time - base < 250_000 || time - base < (last - first) * 9 / 10))
+            // An optional tail cannot compensate for missing original coverage.
+            long overlap = Math.min(time, last) - base;
+            if (--remaining == 0 && (overlap < 250_000 || overlap < (last - first) * 9 / 10))
                 throw new IOException("Incomplete camera span");
             sample.bytes = jpeg.bytes;
             sample.length = length;
