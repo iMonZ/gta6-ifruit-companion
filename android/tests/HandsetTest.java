@@ -25,6 +25,46 @@ public class HandsetTest {
         g.step(.01f, dt);
         check(g.step(.2f, .25f) == 0 && g.step(0, dt) == 0);
     }
+    static void checkPanTransitions(int hz) {
+        float dt = 1f / hz;
+        Handset.Gyro gyro = new Handset.Gyro();
+        // Crossing the old .75 rad/s cutoff must not amplify speed changes.
+        for (int i = 0; i < hz * 2; i++) {
+            float delta = (i % 2 == 0 ? .77f : .73f) * dt;
+            float speed = gyro.step(delta, dt) / dt;
+            if (i >= hz) check(Math.abs(speed - .75f) < .025f);
+        }
+        gyro.reset();
+        double position = 0;
+        for (int i = 0; i < hz; i++) position += gyro.step(.5f * dt, dt);
+        check(position > .5 - .5 * .050 && position <= .50001);
+        for (int i = 0; i < hz; i++) position += gyro.step(0, dt);
+        check(Math.abs(position - .5) < .00001);
+        for (float rate : new float[] {.5f, -.5f, .65f, -.65f, .75f, -.75f}) {
+            gyro.reset();
+            double total = 0;
+            for (int i = 0; i < hz; ++i) {
+                float move = gyro.step(rate * dt, dt);
+                check(move / (rate * dt) >= 0 && move / (rate * dt) <= 1.061f);
+                total += move;
+            }
+            for (int i = 0; i < hz; ++i) total += gyro.step(0, dt);
+            check(Math.abs(total - rate) < .00001);
+        }
+        gyro.reset();
+        double squared = 0;
+        for (int i = 0; i < hz * 2; ++i) {
+            double rate = .3 + .19 * Math.cos(20 * Math.PI * i / hz);
+            double error = gyro.step((float) rate * dt, dt) / dt - .3;
+            if (i >= hz) squared += error * error;
+        }
+        check(Math.sqrt(squared / hz) < .024);
+        // A pause drops both paths and the velocity estimate.
+        gyro.step(1.2f * dt, dt);
+        gyro.step(.2f * dt, dt);
+        check(gyro.step(.1f, .3f) == 0 && gyro.step(0, dt) == 0);
+        check(gyro.step(.3f * dt, dt) == new Handset.Gyro().step(.3f * dt, dt));
+    }
     public static void main(String[] args) {
         Handset.Drive.Display direct = new Handset.Drive.Display(new Handset.Drive(1550, -90, 20, 3000), false);
         check(direct.distance.equals("1.6 km") && direct.detail.equals("Left")
@@ -74,7 +114,10 @@ public class HandsetTest {
         check(Handset.yawWeight(1f) == 0 && Handset.yawWeight(-1f) == 0);
         check(Handset.yawWeight(0f) == 1 && Handset.yawWeight(.9f) == 1);
         check(Handset.yawWeight(.98f) > 0 && Handset.yawWeight(.98f) < 1);
-        for (int hz : new int[] {50, 60, 90, 120, 200}) checkGyroRate(hz);
+        for (int hz : new int[] {50, 60, 90, 120, 200}) {
+            checkGyroRate(hz);
+            checkPanTransitions(hz);
+        }
         Handset.Gyro g = new Handset.Gyro();
         float sum = 0, shake = 0;
         for (int i = 0; i < 100; i++) {

@@ -124,21 +124,51 @@ final class Handset {
     }
 
     static final class Gyro {
-        private float pending;
+        private float velocity, trend;
+        private float pan, fine, follow;
+
         void reset() {
-            pending = 0;
+            velocity = trend = pan = fine = follow = 0;
         }
+
         float step(float delta, float seconds) {
             if (!Float.isFinite(delta) || !(seconds > 0 && seconds < .2f)) {
                 reset();
                 return 0;
             }
-            // Keep unspent rotation. Smooth hand tremor more heavily than a pan.
-            float tau = Math.abs(delta / seconds) > .75f ? .021f : .073f;
-            pending += delta;
-            float out = pending * (float) -Math.expm1(-seconds / tau);
-            pending -= out;
-            return out;
+            float quick = (float) -Math.expm1(-seconds / .021f);
+            float smooth = (float) -Math.expm1(-seconds / .038f);
+            // Signed velocity cancels alternating tremor. Give a fast turn
+            // some immediate response before the trend catches up.
+            float rate = delta / seconds;
+            velocity += quick * (rate - velocity);
+            trend += smooth * (velocity - trend);
+            float speed = Math.max(Math.abs(trend), .72f * Math.abs(rate));
+            float mix = Math.min(1, Math.max(0, (speed - .37f) / .28f));
+            mix *= mix * (3 - 2 * mix);
+
+            // Split only new motion. Changing speed must not release an old
+            // backlog at the fast rate. Two passes smooth small corrections.
+            float turn = delta * mix;
+            pan += turn;
+            fine += delta - turn;
+            float direct = quick * pan;
+            pan -= direct;
+            float first = smooth * fine;
+            fine -= first;
+            follow += first;
+            float second = smooth * follow;
+            follow -= second;
+            // At the start of a pan the two paths can briefly add up to
+            // more than the input speed. Defer only the overlap, so either
+            // path can still finish after a stop or a direction change.
+            float total = direct + second;
+            float recent = Math.max(Math.abs(rate), Math.max(Math.abs(velocity), Math.abs(trend)));
+            float limit = Math.max(1.06f * recent * seconds, Math.max(Math.abs(direct), Math.abs(second)));
+            if (Math.abs(total) <= limit) return total;
+            float output = Math.copySign(limit, total);
+            follow += total - output;
+            return output;
         }
     }
 

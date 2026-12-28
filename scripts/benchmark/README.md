@@ -392,3 +392,22 @@ ffmpeg -v error -threads 2 -i "$clip" -frames:v 200 -enc_time_base demux -fps_mo
 The input is tightly packed RGBA. The tool restores each runner’s flat lower panel and alternates which encoder configuration goes first. It times both JPEG encodes of each frame, then sends a flag, elapsed nanoseconds, size and JPEG bytes to the verifier. It excludes the capture, route and time markers, network and Android decode. A byte-identical decode is required for each pair. The source itself has already passed through the game and phone codecs. Compare only the two encodes of the same frame.
 
 Use `/usr/bin/python3 -m unittest discover -s scripts/benchmark -p 'test_camera_entropy.py'` for stream corruption, image mismatch and host encoder checks. The last checks need Cargo and Pillow. The PengVIn case needs Linux with system TurboJPEG.
+
+## Gyro filter response
+
+[GyroResponse.java](GyroResponse.java) runs known motion through the Android camera filter. It measures the filter in isolation. It needs a JDK with Java 11 support and runs without phones, a game or Android tooling. Run from the repository root.
+
+```sh
+lab=$(mktemp -d)
+source_file=android/src/com/gta6/ifruit/Handset.java
+git show "7386ba1:$source_file" > "$lab/Handset28.java"
+for build in 28 29
+do
+    src="$source_file"
+    if [ "$build" = 28 ]; then src="$lab/Handset28.java"; fi
+    javac --release 11 -d "$lab/$build" "$src" scripts/benchmark/GyroResponse.java
+    java -cp "$lab/$build" com.gta6.ifruit.GyroResponse > "$lab/$build.csv"
+done
+```
+
+For an exact reproduction, use the build 29 source revision for the second run. Each output file contains 145 trials. The [measurement notes](../../docs/camera-gyro.md) describe the CSV columns and handset checks.
