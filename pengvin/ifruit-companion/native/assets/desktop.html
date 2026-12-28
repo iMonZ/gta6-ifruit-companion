@@ -25,7 +25,7 @@ Android app · <code id="android-address">ANDROID_ADDRESS</code></p>
 <img id="qr" alt="Single-use pairing QR" hidden></main>
 <script>
 const qr=document.querySelector('#qr'),info=document.querySelector('#status');
-let active=false,secure=false;
+let active=false,secure=false,generation=0;
 const network=document.querySelector('#network');
 const tlsSel=document.querySelector('#tls-mode');
 const customIP=document.querySelector('#custom-ip');
@@ -57,34 +57,47 @@ tlsSel.onchange=async()=>{
  if(!r.ok){info.textContent='Could not change security mode.';tlsSel.disabled=false;}
  }catch{/* Helper restarts on TLS change. */}
 };
-document.querySelector('#unpair').onclick=async()=>{
+const unpair=document.querySelector('#unpair');
+unpair.onclick=async()=>{
+ if(unpair.disabled||!window.confirm('Unpair all devices from this PC? Every device will need to pair again.'))return;
+ generation++;
  active=false;qr.hidden=true;
- info.textContent='Rotating pairing credentials and disconnecting devices…';
+ const buttons=[unpair,document.querySelector('#secure'),document.querySelector('#new')].filter(button=>!button.disabled);
+ for(const button of buttons)button.disabled=true;
+ info.textContent='Waiting for the game to confirm…';
  try{
- const r=await fetch('/unpair',{method:'POST',headers:{'X-iFruit-Setup':'1'}});
- if(!r.ok){info.textContent='Could not unpair right now. Ensure the game is running.';return;}
- info.textContent='All devices unpaired. Refresh setup after restart for a new code.';
- }catch{info.textContent='Relay restarting with new credentials…';}
+ const r=await fetch('/unpair',{method:'POST',headers:{'X-iFruit-Setup':'1'},redirect:'error'});
+ if(r.status!==200||(await r.json()).ok!==true)throw Error();
+ info.textContent='All devices unpaired. Reopen setup after restart for a new code.';
+ }catch{
+ info.textContent='Could not confirm unpairing. Other devices may still have access. Check the game and reopen setup before trying again.';
+ for(const button of buttons)button.disabled=false;
+ }
 };
 async function issue(android=false){
+ const request=++generation;
  secure=android;
  active=false;qr.hidden=true;
  try{
  const res=await fetch(secure?'/secure-qr':'/qr',{method:'POST',headers:{'X-iFruit-Setup':'1'}});
  if(!res.ok)throw Error();
- URL.revokeObjectURL(qr.src);qr.src=URL.createObjectURL(await res.blob());
+ const image=await res.blob();
+ if(request!==generation)return;
+ URL.revokeObjectURL(qr.src);qr.src=URL.createObjectURL(image);
  qr.hidden=false;active=true;await check();
- }catch{info.textContent='Start the game and open the setup page again.'}
+ }catch{if(request===generation)info.textContent='Start the game and open the setup page again.'}
 }
 async function check(){
  if(!active)return;
+ const request=generation;
  try{
  const state=await (await fetch(secure?'/state?android=1':'/state')).json();
+ if(request!==generation||!active)return;
  if(!state.seconds||state.paired){
  qr.hidden=true;active=false;
  info.textContent=state.paired?'Code accepted. Finish connecting on your phone.':'Code expired. Create a new one.';
  }else info.textContent=(secure?'Use iFruit Companion 0.9 or later · Encrypted · ':'')+'Expires in '+Math.floor(state.seconds/60)+':'+String(state.seconds%60).padStart(2,'0')+' · Single use';
- }catch{qr.hidden=true;active=false;info.textContent='Relay disconnected. Reopen setup after the game starts.'}
+ }catch{if(request!==generation||!active)return;qr.hidden=true;active=false;info.textContent='Relay disconnected. Reopen setup after the game starts.'}
 }
 document.querySelector('#secure').onclick=()=>issue(true);
 document.querySelector('#new').onclick=()=>issue(false);issue();setInterval(check,1500);

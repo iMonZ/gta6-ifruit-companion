@@ -8,6 +8,7 @@ const html = readFileSync(__dirname + '/ifruit-relay.py', 'utf8');
 const source = html.split('<script>')[1].split('</script>')[0];
 
 function page(onRequest) {
+  const storage = new Map([['ifruit_t','fixture'],['ifruit_pin','fixture']]);
   const ids = {}, timers = new Map(), sent = [], requests = [], streams = [];
   let ws, now = 0, seq = 0;
   function element() {
@@ -22,6 +23,7 @@ function page(onRequest) {
       set src(value) { streams.push(value); },
       addEventListener(type, fn) { this[type] = fn; },
       setPointerCapture() {},
+      removeAttribute(name) { if (name === "src") streams.push(null); },
       getBoundingClientRect() { return {left:0, top:0, width:360, height:720}; }
     };
   }
@@ -41,6 +43,7 @@ function page(onRequest) {
     now = end;
   }
   const buttons = {}, cameras = {}, window = element();
+  window.confirm = () => true;
   for (const [, btn] of html.matchAll(/<button data-btn="([A-Z]+)">/g)) {
     buttons[btn] = {...element(), dataset:{btn}};
   }
@@ -52,7 +55,7 @@ function page(onRequest) {
       querySelectorAll:selector => selector === '[data-btn]' ? Object.values(buttons)
         : selector === '[data-cam]' ? Object.values(cameras) : []},
     window, location:{hash:'', protocol:'http:', host:'localhost'},
-    localStorage:{getItem:() => 'fixture', setItem() {}},
+    localStorage:{getItem:key => storage.get(key) ?? 'fixture', setItem:(key,value) => storage.set(key,value)},
     WebSocket:class {
       constructor() { ws = this; }
       close() { this.readyState = 3; this.onclose?.(); }
@@ -74,7 +77,7 @@ function page(onRequest) {
     message({t:'status', phone_visible:true});
     ids.screen.onload();
   }
-  return {ids, buttons, cameras, window, advance, open, close:() => ws.close(), message, sent, requests, streams};
+  return {ids, storage, buttons, cameras, window, advance, open, close:() => ws.close(), message, sent, requests, streams};
 }
 
 test('fast socket failures cannot postpone HTTP polling or churn a pending stream', async () => {
@@ -885,7 +888,7 @@ test('capture toast appears on photo, dispatches Save/Retake, and hides on camer
 test('quick messages, live FPS/RTT stats, gallery auth, unpair, and pill nav', async () => {
   const p = page(async url => {
     if (url === '/api/gallery') return {ok:true, json:async () => ({photos:[{name:'GA8_12'}, {name:'../bad'}]})};
-    if (url === '/api/unpair') return {ok:true, json:async () => ({ok:true})};
+    if (url === '/api/unpair') return {ok:true,status:200,json:async () => ({ok:true,unpaired:true})};
     return null;
   });
   p.open();
@@ -925,4 +928,125 @@ test('quick messages, live FPS/RTT stats, gallery auth, unpair, and pill nav', a
   await p.ids['btn-unpair'].click();
   assert.ok(p.requests.some(r => r.url === '/api/unpair' && r.options.method === 'POST'));
   assert.ok(!p.ids.setup.hidden);
+});
+
+test('unpair needs an affirmative rotation reply and remains retryable', async () => {
+  for (const bad of [
+    () => { throw Error('offline'); },
+    () => ({ok:false,status:503}),
+    () => ({ok:true,status:202,json:async () => ({ok:true,unpaired:true})}),
+    () => ({ok:true,status:200,json:async () => { throw Error('invalid JSON'); }}),
+    ...[{ok:true},{ok:true,unpaired:false},{ok:'true',unpaired:true}].map(body =>
+      () => ({ok:true,status:200,json:async () => body}))
+  ]) {
+    let attempt = 0;
+    const p = page(url => {
+      if (url === '/api/unpair') return ++attempt === 1 ? bad()
+        : {ok:true,status:200,json:async () => ({ok:true,unpaired:true})};
+    });
+    p.open();
+    await p.ids['btn-unpair'].click();
+    assert.equal(p.storage.get('ifruit_t'), 'fixture');
+    assert.match(p.ids['setup-msg'].textContent, /could not confirm/i);
+    await p.ids['btn-unpair'].click();
+    assert.equal(attempt, 2);
+    assert.equal(p.storage.get('ifruit_t'), '');
+    assert.equal(p.storage.get('ifruit_pin'), '');
+    assert.match(p.ids['setup-msg'].textContent, /All devices unpaired/);
+  }
+});
+
+test('reconnecting keeps setup open and forgetting is local and cancellable', async () => {
+  const p = page();
+  p.open();
+  p.ids['btn-setup'].click();
+  p.close();
+  await p.advance(1000);
+  assert.equal(p.ids.setup.hidden, false);
+  p.window.confirm = () => false;
+  await p.ids['btn-unpair'].click();
+  p.ids['btn-forget'].click();
+  assert.equal(p.storage.get('ifruit_t'), 'fixture');
+  p.window.confirm = () => true;
+  p.ids['btn-forget'].click();
+  const count = p.requests.length;
+  await p.advance(5000);
+  assert.equal(p.requests.length, count);
+  assert.ok(!p.requests.some(r => r.url === '/api/unpair'));
+  assert.equal(p.storage.get('ifruit_t'), '');
+  assert.equal(p.storage.get('ifruit_pin'), '');
+  assert.equal(p.streams.at(-1), null);
+  assert.equal(p.ids.setup.hidden, false);
+});
+
+test('only one unpair can run and late replies preserve another tab’s new credentials', async () => {
+  let finish;
+  const p = page(url => url === '/api/unpair' ? new Promise(resolve => { finish = resolve; }) : null);
+  p.open();
+  const pending = p.ids['btn-unpair'].click();
+  await p.ids['btn-unpair'].click();
+  p.ids['btn-forget'].click();
+  assert.equal(p.storage.get('ifruit_t'), 'fixture');
+  assert.equal(p.requests.filter(r => r.url === '/api/unpair').length, 1);
+  p.storage.set('ifruit_t', 'new');
+  finish({status:200,json:async () => ({ok:true,unpaired:true})});
+  await pending;
+  assert.equal(p.storage.get('ifruit_t'), 'new');
+  assert.equal(p.storage.get('ifruit_pin'), 'fixture');
+  assert.equal(p.streams.at(-1), null);
+});
+
+test('desktop unpair confirms the action and ignores stale QR responses', async () => {
+  const desktop = readFileSync(__dirname + '/../pengvin/ifruit-companion/native/assets/desktop.html','utf8');
+  const fields = {}, calls = [];
+  let allow = false, finishQR, response;
+  vm.runInNewContext(desktop.split('<script>')[1].split('</script>')[0], {
+    document:{querySelector:key => fields[key] ??= {}},
+    window:{confirm:() => allow},
+    URL:{revokeObjectURL(){},createObjectURL:() => 'qr'},
+    setInterval(){},
+    fetch: async url => {
+      calls.push(url);
+      if (url === '/qr') return new Promise(resolve => { finishQR = resolve; });
+      if (url === '/unpair') return response;
+      return {ok:true,json:async () => null};
+    }
+  });
+  const click = fields['#unpair'].onclick;
+  await click();
+  assert.ok(!calls.includes('/unpair'));
+  allow = true;
+  response = {ok:true,status:200,json:async () => ({})};
+  const pending = click();
+  await click();
+  await pending;
+  assert.equal(calls.filter(c => c === '/unpair').length, 1);
+  assert.match(fields['#status'].textContent, /could not confirm/i);
+  finishQR({ok:true,blob:async () => ({})});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(fields['#qr'].hidden);
+  response = {ok:true,status:200,json:async () => ({ok:true})};
+  await click();
+  assert.match(fields['#status'].textContent, /all devices unpaired/i);
+});
+
+test('forget invalidates a pending save even while its status body is being read', async () => {
+  let finish, ready;
+  const reading = new Promise(resolve => { ready = resolve; });
+  const p = page(url => url === '/api/status' ? {
+    ok:true, status:200, json:() => new Promise(resolve => { finish = resolve; ready(); })
+  } : null);
+  p.open();
+  p.ids['btn-setup'].click();
+  p.ids['in-token'].value = 'replacement';
+  p.ids['in-pin'].value = '1234';
+  const pending = p.ids['setup-form'].submit({preventDefault() {}});
+  await reading;
+  p.ids['btn-forget'].click();
+  finish({phone_visible:true});
+  await pending;
+  assert.equal(p.storage.get('ifruit_t'), '');
+  assert.equal(p.storage.get('ifruit_pin'), '');
+  assert.equal(p.ids.setup.hidden, false);
+  assert.equal(p.streams.at(-1), null);
 });

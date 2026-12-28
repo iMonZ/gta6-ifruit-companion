@@ -163,11 +163,12 @@ button.close{flex:0 0 42px;min-height:42px;background:transparent;font-size:22px
 #lightbox{background:rgba(5,5,12,.96);z-index:45;padding:12px;justify-content:space-between}
 #lb-img{max-width:100%;max-height:74vh;object-fit:contain;border-radius:10px;transition:transform .12s ease}
 #lb-bar{width:min(520px,100%);display:flex;gap:8px;flex-wrap:wrap}
-#setup{background:var(--bg);padding:24px;z-index:40}
-#setup form{width:min(420px,100%);display:flex;flex-direction:column;gap:10px}
+#setup{background:var(--bg);padding:24px;z-index:40;justify-content:flex-start;overflow-y:auto;touch-action:pan-y;overscroll-behavior:contain}
+#setup form{flex:none;margin-block:auto;width:min(420px,100%);display:flex;flex-direction:column;gap:10px}
 #setup h2{margin:0 0 4px;font-size:26px}
 input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--border);background:var(--card);color:var(--fg);padding:0 14px;font-size:15px}
-.msg{color:#ffb8ac;font-size:13px;min-height:18px}
+#setup input{user-select:text;font-size:16px}
+.msg{color:var(--fg);font-size:14px;min-height:18px;scroll-margin-block:12px}
 </style>
 </head>
 <body>
@@ -255,8 +256,9 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
     <p class="stats" style="margin:0 0 8px">Enter your pairing token and PIN (or scan the relay QR code).</p>
     <input id="in-token" placeholder="Token" autocomplete="off" required>
     <input id="in-pin" placeholder="PIN" inputmode="numeric" autocomplete="off">
-    <div class="msg" id="setup-msg"></div>
-    <button class="primary" type="submit">Save and connect</button>
+    <div class="msg" id="setup-msg" role="status"></div>
+    <button class="primary" id="save-pairing" type="submit">Save and connect</button>
+    <button type="button" id="btn-forget">Forget this browser</button>
     <button class="danger" type="button" id="btn-unpair">Unpair all devices</button>
   </form>
 </div>
@@ -468,9 +470,9 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
     $('setup-msg').textContent = '';
     setup.classList.add('hidden');
     applyPrefs();
-  registerSW();
-  if (wallpaperName && creds.t) loadWallpaper(wallpaperName);
-  connect();
+    registerSW();
+    if (wallpaperName && creds.t) loadWallpaper(wallpaperName);
+    connect();
   }
   function updateConfigUI() {
     const f = st.stream_fps || 60, q = st.jpeg_quality || 62;
@@ -575,9 +577,10 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
       }
     }, 1500);
   }
-  function connect() {
+  function connect(retrying = false) {
+    $('btn-unpair').disabled = $('btn-forget').disabled = !creds.t || unpairing;
     if (!creds.t) { setup.classList.remove('hidden'); return; }
-    setup.classList.add('hidden');
+    if (!retrying) setup.classList.add('hidden');
     ensureStream();
     if (ws) {
       ws.onopen = ws.onmessage = ws.onclose = null;
@@ -587,7 +590,7 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
     const retry = () => {
       schedulePoll();
       clearTimeout(wsTimer);
-      wsTimer = setTimeout(connect, 1000);
+      wsTimer = setTimeout(() => connect(true), 1000);
     };
     try { ws = new WebSocket(`${proto}//${location.host}/api/ws?${qs()}`); }
     catch { ws = null; retry(); return; }
@@ -1003,11 +1006,19 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
     lbSwipeX = null;
     if (Math.abs(dx) > 48) showLightbox(galleryIndex + (dx < 0 ? 1 : -1));
   });
-  $('btn-unpair').addEventListener('click', async () => {
-    $('setup-msg').textContent = 'Unpairing…';
-    try {
-      await fetch('/api/unpair', {method:'POST', headers:authHeaders()});
-    } catch {}
+  function setupMessage(message) {
+    const status = $('setup-msg');
+    status.textContent = message;
+    status.scrollIntoView?.({block:'nearest'});
+  }
+  let unpairing = false, pairingAttempt = 0;
+  function forgetPairing(message) {
+    pairingAttempt++;
+    // Another tab may have paired with new credentials while this request ran.
+    if (localStorage.getItem('ifruit_t') === creds.t && (localStorage.getItem('ifruit_pin') || '') === creds.pin) {
+      localStorage.setItem('ifruit_t', '');
+      localStorage.setItem('ifruit_pin', '');
+    }
     cancelTouches();
     stopPoll();
     clearTimeout(wsTimer);
@@ -1016,14 +1027,39 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
     streaming = streamLive = false;
     if (ws) { ws.onopen = ws.onmessage = ws.onclose = null; ws.close(); ws = null; }
     creds = {t:'', pin:''};
-    localStorage.setItem('ifruit_t', '');
-    localStorage.setItem('ifruit_pin', '');
+    screen.onload = screen.onerror = null;
+    screen.removeAttribute('src');
+    $('btn-unpair').disabled = $('btn-forget').disabled = true;
     $('in-token').value = '';
     $('in-pin').value = '';
-    $('setup-msg').textContent = 'All devices unpaired. Pair again to reconnect.';
     st = {phone_visible:false, camera:false, stream_fps:60, jpeg_quality:62};
     renderStatus();
     setup.classList.remove('hidden');
+    setupMessage(message);
+  }
+  $('btn-forget').addEventListener('click', () => {
+    if (!creds.t || unpairing || !window.confirm('Forget this pairing in this browser only? Other devices keep their access.')) return;
+    forgetPairing('Forgot this pairing in this browser only.');
+  });
+  $('btn-unpair').addEventListener('click', async () => {
+    if (!creds.t || unpairing || !window.confirm('Unpair all devices from this PC? Every device will need to pair again.')) return;
+    unpairing = true;
+    pairingAttempt++;
+    $('save-pairing').disabled = $('btn-unpair').disabled = $('btn-forget').disabled = true;
+    setupMessage('Waiting for the PC to confirm…');
+    try {
+      const response = await fetch('/api/unpair', {method:'POST', headers:authHeaders(),
+        redirect:'error', signal:AbortSignal.timeout?.(6000)});
+      const reply = response.status === 200 && await response.json();
+      if (reply.ok !== true || reply.unpaired !== true) throw Error();
+      forgetPairing('All devices unpaired. Pair again to reconnect.');
+    } catch {
+      setupMessage('Could not confirm unpairing. Other devices may still have access. Check the game and network, then try again or unpair from the PC.');
+    } finally {
+      unpairing = false;
+      $('save-pairing').disabled = false;
+      $('btn-unpair').disabled = $('btn-forget').disabled = !creds.t;
+    }
   });
   btnFps.addEventListener('click', () => {
     const next = FPS_STEPS[(FPS_STEPS.indexOf(st.stream_fps || 60) + 1) % FPS_STEPS.length];
@@ -1057,17 +1093,21 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
   });
   $('setup-form').addEventListener('submit', async ev => {
     ev.preventDefault();
+    if (unpairing) return;
+    const attempt = ++pairingAttempt;
     const t = $('in-token').value.trim(), pin = $('in-pin').value.trim();
     if (!t) return;
-    $('setup-msg').textContent = 'Connecting…';
+    setupMessage('Connecting…');
     try {
       const r = await fetch('/api/status', {headers:{'Authorization':`Bearer ${t}:${pin}`}});
-      if (r.status === 401 || r.status === 403) { $('setup-msg').textContent = 'Invalid token or PIN.'; return; }
-      if (!r.ok && r.status !== 503) { $('setup-msg').textContent = `HTTP ${r.status}`; return; }
+      if (attempt !== pairingAttempt) return;
+      if (r.status === 401 || r.status === 403) { setupMessage('Invalid token or PIN.'); return; }
+      if (!r.ok && r.status !== 503) { setupMessage(`HTTP ${r.status}`); return; }
       const next = r.ok ? await r.json() : {phone_visible:false, game_hooked:false};
+      if (attempt !== pairingAttempt) return;
       changePairing(t, pin);
       applyStatus(next);
-    } catch { $('setup-msg').textContent = 'Cannot reach PC relay.'; }
+    } catch { if (attempt === pairingAttempt) setupMessage('Cannot reach PC relay.'); }
   });
   applyPrefs();
   registerSW();

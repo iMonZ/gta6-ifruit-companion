@@ -344,6 +344,25 @@ func (s *relay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// Both supported games confirm rotation only after replacing the saved
+// credentials. A status object, an empty 200 or an error page proves nothing.
+func checkUnpair(resp *http.Response) error {
+	if resp.StatusCode != http.StatusOK {
+		return errors.New("game did not confirm unpair")
+	}
+	const limit = 4096
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	_ = resp.Body.Close()
+	var result map[string]json.RawMessage
+	if err != nil || len(body) > limit || json.Unmarshal(body, &result) != nil ||
+		string(result["ok"]) != "true" || string(result["unpaired"]) != "true" {
+		return errors.New("invalid unpair reply")
+	}
+	// The public proxy still needs to forward the acknowledgement.
+	resp.Body = io.NopCloser(bytes.NewReader(body))
+	return nil
+}
+
 func (s *relay) connect(network, address string) {
 	dial := net.Dialer{Timeout: 2 * time.Second}
 	transport := &http.Transport{
@@ -385,7 +404,10 @@ func (s *relay) connect(network, address string) {
 			if resp.StatusCode == 200 && resp.Request.URL.Path == "/api/status" && s.paired != nil {
 				s.paired()
 			}
-			if resp.StatusCode == 200 && resp.Request.URL.Path == "/api/unpair" {
+			if resp.Request.URL.Path == "/api/unpair" && resp.StatusCode >= 200 && resp.StatusCode < 300 {
+				if err := checkUnpair(resp); err != nil {
+					return err
+				}
 				s.qr.invalidate()
 				if s.onUnpair != nil {
 					fn := s.onUnpair

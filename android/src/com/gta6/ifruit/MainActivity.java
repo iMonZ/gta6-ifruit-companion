@@ -86,6 +86,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     private Button connect;
     private boolean resumed, editing, sleeping, hapticsEnabled;
     private int pairingAttempt;
+    private boolean unpairing;
     private String pairingCode = "", pairingCert = "";
     private PhoneSession session;
     private volatile MjpegStream stream;
@@ -357,7 +358,8 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
             if (standbyWallpaper != null) standbyWallpaper.setPhoto(null);
             Toast.makeText(this, "Standby wallpaper reset", Toast.LENGTH_SHORT).show();
         });
-        findViewById(R.id.btnUnpair).setOnClickListener(v -> confirmUnpair());
+        findViewById(R.id.btnUnpair).setOnClickListener(v -> confirmRemoval(true));
+        findViewById(R.id.btnForget).setOnClickListener(v -> confirmRemoval(false));
         handle.setOnClickListener(v -> openControls());
         handle.setOnTouchListener((v, e) -> {
             if (e.getActionMasked() == MotionEvent.ACTION_DOWN) handleY = e.getY();
@@ -572,7 +574,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        if (requestingShare || ShareService.sharing()) return;
+        if (unpairing || requestingShare || ShareService.sharing()) return;
         applyExtras(intent);
     }
 
@@ -643,7 +645,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         stopGyro();
         stopWeaponSensors();
         pairingAttempt++;
-        connect.setEnabled(true);
+        setupBusy(unpairing);
         // A controller-opened phone belongs to the game. Backgrounding Android
         // must neither stow it now nor issue an unlock when we come back.
         if (requestingShare || ShareService.sharing()) {
@@ -670,6 +672,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     }
 
     @Override public void onBackPressed() {
+        if (unpairing) return;
         if (ShareService.sharing()) {
             moveTaskToBack(true);
             return;
@@ -787,12 +790,22 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         phoneWeaponChk.setChecked(Config.phoneWeaponEnabled(this));
         stopWeaponSensors();
         setupMsg.setVisibility(View.GONE);
-        connect.setEnabled(true);
+        int saved = Config.configured(this) ? View.VISIBLE : View.GONE;
+        findViewById(R.id.btnUnpair).setVisibility(saved);
+        findViewById(R.id.btnForget).setVisibility(saved);
+        setupBusy(unpairing);
         setup.setVisibility(View.VISIBLE);
         setup.scrollTo(0, 0);
     }
 
+    private void setupBusy(boolean busy) {
+        connect.setEnabled(!busy);
+        findViewById(R.id.btnUnpair).setEnabled(!busy);
+        findViewById(R.id.btnForget).setEnabled(!busy);
+    }
+
     private void pair() {
+        if (unpairing) return;
         Config.Parsed p = Config.parseInput(host.getText().toString(), token.getText().toString(),
                 pin.getText().toString());
         setupMsg.setVisibility(View.VISIBLE);
@@ -808,7 +821,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         }
         boolean legacyQuery = cert.isEmpty() && legacy.isChecked();
         setupMsg.setText("Connecting…");
-        connect.setEnabled(false);
+        setupBusy(true);
         int attempt = ++pairingAttempt;
         hideKeyboard();
         // A previous session may still be completing stow and closing its sockets.
@@ -851,7 +864,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
             } catch (Exception e) {
                 main.post(() -> {
                     if (attempt != pairingAttempt || !editing) return;
-                    connect.setEnabled(true);
+                    setupBusy(false);
                     setupMsg.setText(code.isEmpty() ? errorMessage(e)
                             : "Pairing failed. Check the network and request a new QR on your PC.");
                 });
@@ -2243,34 +2256,70 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         }
     }
 
-    private void confirmUnpair() {
+    private void confirmRemoval(boolean allDevices) {
+        if (unpairing || !Config.configured(this)) return;
+        // Always identify the saved PC, even when a new QR is awaiting review.
+        CompanionClient saved = activeOrSavedClient();
+        if (saved == null) return;
         new AlertDialog.Builder(this)
-                .setTitle("Unpair all devices?")
-                .setMessage("This rotates pairing credentials on your PC and disconnects every phone.")
-                .setPositiveButton("Unpair", (d, w) -> {
-                    CompanionClient client = activeOrSavedClient();
-                    setupMsg.setVisibility(View.VISIBLE);
-                    setupMsg.setText("Unpairing…");
+                .setTitle(allDevices ? "Unpair all devices?" : "Forget this PC?")
+                .setMessage(saved.base + "\n\n" + (allDevices
+                        ? "This changes the pairing on the PC and disconnects every device. The game must be running."
+                        : "Remove this pairing from this phone only. Other devices will keep their access."))
+                .setPositiveButton(allDevices ? "Unpair" : "Forget", (dialog, which) -> {
+                    if (!samePairing(saved) || unpairing) return;
+                    pairingAttempt++;
+                    if (!allDevices) {
+                        forgetPairing("Forgot this PC on this phone only.");
+                        return;
+                    }
+                    unpairing = true;
+                    setupBusy(true);
+                    setupMessage("Waiting for the PC to confirm…");
                     commands.execute(() -> {
+                        boolean confirmed;
                         try {
-                            if (client != null) client.unpair();
-                        } catch (Exception ignored) {}
-                        main.post(() -> {
-                            stopService(new Intent(this, HandsetService.class));
-                            prefs.edit().putBoolean("handset", false).apply();
-                            ShareService.clearReport();
-                            Config.clearCredentials(this);
-                            token.setText("");
-                            pin.setText("");
-                            endSession(false);
-                            setupMsg.setText("All devices unpaired. Pair again to reconnect.");
-                            showSetup();
-                            setupMsg.setVisibility(View.VISIBLE);
+                            confirmed = saved.unpair();
+                        } catch (Exception unavailable) {
+                            confirmed = false;
+                        }
+                        final boolean rotated = confirmed;
+                        runOnUiThread(() -> {
+                            unpairing = false;
+                            if (isDestroyed() || !samePairing(saved)) return;
+                            setupBusy(false);
+                            if (rotated) {
+                                forgetPairing("All devices unpaired. Pair again to reconnect.");
+                            } else {
+                                setupMessage("Could not confirm unpairing. Other devices may still have access. "
+                                        + "Check the game and network, then try again or unpair from the PC.");
+                            }
                         });
                     });
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
+    }
+
+    private boolean samePairing(CompanionClient saved) {
+        return saved.base.equals(Config.host(this)) && saved.token.equals(Config.token(this))
+                && saved.pin.equals(Config.pin(this));
+    }
+
+    private void setupMessage(String text) {
+        setupMsg.setText(text);
+        setupMsg.setVisibility(View.VISIBLE);
+        setupMsg.post(() -> setupMsg.requestRectangleOnScreen(
+                new android.graphics.Rect(0, 0, setupMsg.getWidth(), setupMsg.getHeight()), true));
+    }
+
+    private void forgetPairing(String message) {
+        stopService(new Intent(this, HandsetService.class));
+        ShareService.clearReport();
+        Config.clearCredentials(this);
+        endSession(false);
+        showSetup();
+        setupMessage(message);
     }
 
     private void startGyro() {

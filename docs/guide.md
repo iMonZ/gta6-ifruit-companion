@@ -173,6 +173,15 @@ Pairing links and [ADB extras](../android/README.md#install-and-prefill-via-adb)
 
 </details>
 
+### Remove a pairing
+
+Open **Setup** from standby or the bottom controls. On Android, check the PC address in the confirmation dialog. It shows the saved PC even if you just opened a different QR link.
+
+- **Forget this PC** on Android or **Forget this browser** on the web removes the local pairing. You can do this offline. Other devices keep their access. Close any other open companion tabs.
+- **Unpair all devices** changes the credentials on the PC and disconnects everyone. Keep the game running. If a phone is lost, use this option on the desktop setup page. Confirm the action, then reopen setup after the relay restarts. Generate and redeem one new code at a time for each device you still trust.
+
+If the app cannot confirm unpairing, **other devices may still have access**. A lost reply can also mean the PC already changed its credentials. Check the game and Wi-Fi. Retry if the saved pairing still works. Otherwise open setup on the PC and unpair there before reconnecting.
+
 ## Controls
 
 Open the paired app or tap the standby wallpaper to wake iFruit. Keep the game focused. **Tap or swipe up on the bottom handle** to open the controls sheet. It shows the actions available on the current page, stream presets and **Setup**.

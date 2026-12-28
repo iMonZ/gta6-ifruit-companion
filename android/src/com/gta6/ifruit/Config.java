@@ -43,7 +43,9 @@ public final class Config {
     }
 
     public static void clearCredentials(Context c) {
-        prefs(c).edit().remove("token").remove("pin").apply();
+        HttpWire.paired("", "");
+        prefs(c).edit().remove("token").remove("pin").remove("cert").remove("host")
+                .remove("legacy_query").putBoolean("handset", false).apply();
     }
 
     public static boolean configured(Context c) {

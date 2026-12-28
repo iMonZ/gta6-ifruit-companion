@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
 from contextlib import ExitStack
 from http.client import HTTPConnection, HTTPSConnection
@@ -29,6 +30,14 @@ class Game(BaseHTTPRequestHandler):
         self.send_response(200)
         self.end_headers()
         self.wfile.write(b'{}')
+
+    def do_POST(self):
+        if self.path != '/api/unpair' or self.headers.get('Authorization') != 'Bearer fixture-0123456789:0123':
+            self.send_error(401)
+            return
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(self.server.unpair_reply)
 
     def log_message(self, *args):
         pass
@@ -121,6 +130,7 @@ def run(packaged):
         for endpoint, expected, pair in (
                 ('default', True, True), ('default', False, False),
                 ('custom', True, True), ('custom', False, False),
+                ('default', True, True), ('unpair', False, False),
                 ('default', True, True), ('rotated', True, False),
                 ('invalid', True, False)):
             env.pop('IFRUIT_ANDROID_PORT', None)
@@ -159,6 +169,24 @@ def run(packaged):
                     while time.monotonic() < deadline and not (output.exists() and output.stat().st_size):
                         time.sleep(.01)
                     assert (output.read_text() if output.exists() else None) == (url if expected else None)
+                    if endpoint == 'unpair':
+                        marker = Path(str(config) + '.paired')
+                        req = urllib.request.Request(url + 'unpair', data=b'', headers={
+                            'X-iFruit-Setup': '1', 'Origin': url.rstrip('/')})
+                        game.unpair_reply = b'{"ok":true}'
+                        try:
+                            with http.open(req, timeout=3):
+                                raise AssertionError('ordinary status accepted as an unpair')
+                        except urllib.error.HTTPError as error:
+                            assert error.code == 503
+                            error.close()
+                        assert marker.is_file()
+                        game.unpair_reply = b'{"ok":true,"unpaired":true}'
+                        with http.open(req, timeout=3) as response:
+                            assert response.status == 200 and json.load(response)['ok'] is True
+                        assert proc.wait(timeout=4) == 0
+                        assert not marker.exists()
+                        print('Desktop unpair rejected ordinary status and restarted only after confirmation')
                     if pair:
                         status = urllib.request.Request(f'http://127.0.0.1:{port}/api/status',
                                                         headers={'Authorization': 'Bearer fixture-0123456789:0123'})

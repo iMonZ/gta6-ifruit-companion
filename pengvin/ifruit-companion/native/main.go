@@ -438,8 +438,8 @@ func runRelayWithTLS(ctx context.Context, path, socket string, vodka int, addres
 			return err
 		}
 		defer resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			return fmt.Errorf("upstream returned %d", resp.StatusCode)
+		if err := checkUnpair(resp); err != nil {
+			return err
 		}
 		s.qr.invalidate()
 		_ = os.Remove(marker)
