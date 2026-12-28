@@ -633,6 +633,9 @@ fn call(invoke: &Native<'_>) -> Option<Call> {
         tone,
     })
 }
+#[path = "gps.rs"]
+mod gps;
+
 type Native<'a> = dyn Fn(u64, &[u64]) -> Option<[u64; 2]> + 'a;
 fn drive(invoke: &Native<'_>) -> Drive {
     let [a, b] = invoke(0x6471f11ff69d8a77, &[])?;
@@ -650,12 +653,20 @@ fn drive(invoke: &Native<'_>) -> Drive {
         }
         let goal = xy(invoke(0x3c0878c4d64cf2f8, &[])?[0]);
         let heading_radians = f32::from_bits(invoke(0x91d0aaf83dcf226a, &[a, b])?[0] as u32);
-        directions(here, goal, heading_radians)
+        Some((directions(here, goal, heading_radians)?, goal))
     };
+    let target = target();
+    let speed = invoke(0xe5d157829f6b52fe, &[a, b, 0])
+        .filter(|v| *v != [0, 0])
+        .and_then(|v| invoke(0x5acc207e04945aef, &v))
+        .map(|v| f32::from_bits(v[0] as u32))
+        .filter(|mps| (0.0..=150.0).contains(mps));
     Some(Vehicle {
         player: [a, b],
         position,
-        waypoint: target(),
+        waypoint: target.map(|t| t.0),
+        road: target.and_then(|(_, goal)| gps::route(position?, goal)),
+        speed,
     })
 }
 pub(crate) fn sample(bridge: &Bridge, playing: bool, ring_transition: bool, invoke: &Native<'_>) {
@@ -876,6 +887,14 @@ mod tests {
                         assert_eq!(args, [77, 8, 0, 0, 0]);
                         [car, 0]
                     }
+                    0xe5d157829f6b52fe => {
+                        assert_eq!(args, [77, 8, 0]);
+                        [11, 22]
+                    }
+                    0x5acc207e04945aef => {
+                        assert_eq!(args, [11, 22]);
+                        [14f32.to_bits() as u64, 0]
+                    }
                     0x3954a11bdfd4e440 => [map, 0],
                     0x3c0878c4d64cf2f8 => [xy(80., -1.), 0],
                     0x6c660bb25792a0f9 => [xy(30., -1.), 0],
@@ -888,6 +907,7 @@ mod tests {
             if let Some(car) = observation {
                 assert_eq!(car.position, Some((30., -1.)));
                 assert_eq!(car.player, [77, 8]);
+                assert_eq!(car.speed, Some(14.0));
             }
         }
     }

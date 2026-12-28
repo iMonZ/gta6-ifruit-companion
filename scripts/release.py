@@ -265,9 +265,15 @@ def verify():
         )
     with zipfile.ZipFile(OUT / KIT) as z:
         require(z.read(str(NATIVE / "assets" / APK)) == signed, "Stale legacy APK")
+        for name in ("server.rs", "handset.rs", "handset_observer.rs", "gps.rs"):
+            path = MOD / "src" / name
+            require(
+                str(path) in z.namelist() and z.read(str(path)) == path.read_bytes(),
+                f"Missing or stale standalone source: {name}",
+            )
         require(
-            z.read(str(MOD / "src/server.rs")) == (MOD / "src/server.rs").read_bytes(),
-            "Stale kit",
+            z.read("vodka/build.sh") == Path("vodka/build.sh").read_bytes(),
+            "Stale standalone build script",
         )
     with zipfile.ZipFile(OUT / "ifruit-companion-relay.zip") as z:
         require(

@@ -13,33 +13,88 @@ final class Handset {
         return ARROWS[(int) Math.round((degrees % 360) / 45) & 7];
     }
 
-    // A waypoint points straight to a map pin. Never imply a road turn or ETA.
     static final class Drive {
         private static final String[] COMPASS = {"Ahead", "Ahead right", "Right", "Behind right",
                 "Behind", "Behind left", "Left", "Ahead left"};
-        final String speed, distance, direction, notice;
-        final double bearing;
         final int lifetime;
+        private final double direct, angle, speed, road, ahead;
+        private final String action;
+        private final boolean measured;
 
-        Drive(double metres, double angle, double mps, int remaining) {
-            lifetime = Math.min(3500, Math.max(0, remaining));
-            speed = mps >= 0 && mps <= 120 ? Long.toString(Math.round(mps * 3.6)) : "—";
-            boolean pin = metres >= 0 && metres < 100000 && Double.isFinite(angle);
-            boolean arrived = pin && metres < 35;
-            bearing = pin && !arrived ? angle % 360 : Double.NaN;
-            direction = !pin ? "Game map" : arrived ? "Within 35 m"
-                    : COMPASS[(int) Math.round(bearing / 45) & 7];
-            distance = !pin ? "Set a waypoint" : arrived ? "At waypoint" : metres < 1000
-                    ? Math.round(metres) + " m"
-                    : String.format(java.util.Locale.US, "%.1f km", metres / 1000);
-            notice = !pin ? "Driving · Set a waypoint on the game map"
-                    : arrived ? "Waypoint reached" : direction(bearing) + "  Waypoint · " + distance;
+        Drive(double metres, double angle, double estimate, int remaining) {
+            this(metres, angle, estimate, remaining, -1, -1, "", -1);
         }
 
-        String description() {
-            return (speed.equals("—") ? "Speed unavailable" : "Estimated " + speed + " kilometres per hour")
-                    + ". " + (Double.isFinite(bearing) ? "Direct to waypoint, " + direction + ", " : "")
-                    + distance;
+        Drive(double metres, double angle, double estimate, int remaining, double vehicle,
+              double road, String turn, double ahead) {
+            lifetime = Math.min(3500, Math.max(0, remaining));
+            direct = metres >= 0 && metres < 100000 && Double.isFinite(angle) ? metres : -1;
+            this.angle = angle % 360;
+            measured = vehicle >= 0 && vehicle <= 150;
+            speed = measured ? vehicle : estimate >= 0 && estimate <= 120 ? estimate : -1;
+            this.road = direct >= 0 && road >= 5 && road < 100000 ? road : -1;
+            this.ahead = ahead;
+            action = ahead >= 0 && ahead <= this.road ? turn : "";
+        }
+
+        private static String range(double metres, boolean miles) {
+            if (miles) return metres < 160.9344 ? Math.round(metres / .3048) + " ft"
+                    : String.format(java.util.Locale.US, "%.2f mi", metres / 1609.344);
+            return metres < 1000 ? Math.round(metres) + " m"
+                    : String.format(java.util.Locale.US, "%.1f km", metres / 1000);
+        }
+
+        static final class Display {
+            final String speed, units, distance, caption, notice, description;
+            final double bearing;
+            Display(Drive d, boolean miles) {
+                speed = d.speed < 0 ? "—" : Long.toString(Math.round(d.speed * (miles ? 3600 / 1609.344 : 3.6)));
+                units = (d.measured ? "" : "Est. ") + (miles ? "mph" : "km/h");
+                String spoken = d.speed < 0 ? "Speed unavailable" : (d.measured ? "" : "Estimated ")
+                        + speed + (miles ? " miles per hour" : " kilometres per hour");
+                String instruction = "";
+                double arrow = Double.NaN;
+                switch (d.action) {
+                    case "left": instruction = "Turn left"; arrow = -90; break;
+                    case "right": instruction = "Turn right"; arrow = 90; break;
+                    case "keep_left": instruction = "Keep left"; arrow = -45; break;
+                    case "keep_right": instruction = "Keep right"; arrow = 45; break;
+                    case "u_turn": instruction = "U-turn"; arrow = 180; break;
+                }
+                if (d.direct < 0) {
+                    distance = "Set a waypoint";
+                    caption = "Game map";
+                    bearing = Double.NaN;
+                    notice = "Driving · Set a waypoint on the game map";
+                    description = spoken + ". Set a waypoint";
+                } else if (d.direct < 35 && d.road < 35) {
+                    distance = "At waypoint";
+                    caption = "Within " + range(35, miles);
+                    bearing = Double.NaN;
+                    notice = "Waypoint reached";
+                    description = spoken + ". At waypoint";
+                } else if (d.road > 0) {
+                    String total = range(d.road, miles);
+                    bearing = arrow;
+                    if (instruction.isEmpty()) {
+                        distance = total;
+                        caption = "Follow route";
+                        notice = "Follow route · " + total + " remaining";
+                    } else {
+                        distance = range(d.ahead, miles);
+                        caption = instruction + " · " + total + " route";
+                        notice = instruction + " in " + distance + " · " + total + " remaining";
+                    }
+                    description = spoken + ". " + notice;
+                } else {
+                    bearing = d.angle;
+                    String side = COMPASS[(int) Math.round(bearing / 45) & 7];
+                    distance = range(d.direct, miles);
+                    caption = "Direct · " + side;
+                    notice = direction(bearing) + "  Direct to pin · " + distance;
+                    description = spoken + ". Direct to waypoint, " + side + ", " + distance;
+                }
+            }
         }
     }
 

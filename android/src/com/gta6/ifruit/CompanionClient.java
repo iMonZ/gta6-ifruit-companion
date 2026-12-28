@@ -364,7 +364,9 @@ public final class CompanionClient {
             int remaining = nav.has("remaining_ms") ? nav.optInt("remaining_ms", 0) : 3500;
             if (remaining > 0)
                 s.drive = new Handset.Drive(nav.optDouble("distance", -1),
-                        nav.optDouble("bearing", Double.NaN), nav.optDouble("ground_mps", -1), remaining);
+                        nav.optDouble("bearing", Double.NaN), nav.optDouble("ground_mps", -1), remaining,
+                        nav.optDouble("vehicle_mps", -1), nav.optDouble("road_m", -1),
+                        nav.optString("turn", ""), nav.optDouble("turn_m", -1));
         }
         s.callHandoff = Boolean.TRUE.equals(o.opt("call_handoff"));
         if (s.standbyNotices) {

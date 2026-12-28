@@ -13,4 +13,4 @@ For every milestone, check the signed or packaged artifacts separately from inst
 
 The [streaming studies](bidirectional-mirroring.md) track the current measurements. The [Android stream report](stream-report.md) explains the on-device measurements and their limits.
 
-The [driving dashboard preview](driving.md) covers direct waypoint guidance and estimated speed. Road routing and physical fold continuity remain open.
+The [driving dashboard preview](driving.md) covers minimap turns, direct waypoint fallback and vehicle speed. Physical folding and longer route comparisons remain open.

@@ -116,6 +116,8 @@ mod tests {
                 player: [id, 7],
                 position: Some((x, 10.)),
                 waypoint: None,
+                road: None,
+                speed: None,
             })
         };
         let fix = |ms, car| {
@@ -140,6 +142,36 @@ mod tests {
         ] {
             assert!(fix(ms, car(x, player))["drive"].get("ground_mps").is_none());
         }
+    }
+
+    #[test]
+    fn navigation_is_relative_and_does_not_outlive_the_pin() {
+        let h = Handset::default();
+        let now = Instant::now();
+        let mut car = Vehicle {
+            player: [71, 72],
+            position: Some((42., 55.)),
+            waypoint: Some((560., 168.)),
+            road: Some(Road {
+                remaining: 1718.,
+                turn: Some(("right", 494.)),
+            }),
+            speed: Some(20.),
+        };
+        h.update(now, None, vec![], Some(car));
+        let mut v = json!({});
+        h.write(&mut v);
+        let d = &v["drive"];
+        assert_eq!(d["turn"], "right");
+        assert_eq!(d["turn_m"], 494.);
+        assert_eq!(d["road_m"], 1718.);
+        assert_eq!(d["vehicle_mps"], 20.);
+        assert_eq!(d.as_object().unwrap().len(), 8);
+        car.waypoint = None;
+        h.update(now, None, vec![], Some(car));
+        h.write(&mut v);
+        assert!(v["drive"].get("turn").is_none());
+        assert!(v["drive"].get("road_m").is_none());
     }
 
     #[test]
@@ -199,12 +231,20 @@ pub(crate) struct Call {
     pub tone: u8,
 }
 // The identity and coordinates stay on the host. Only relative guidance and
-// an estimate of horizontal speed during real elapsed time go on the wire.
+// speed go on the wire.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Road {
+    pub remaining: f32,
+    pub turn: Option<(&'static str, f32)>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Vehicle {
     pub player: [u64; 2],
     pub position: Option<(f32, f32)>,
     pub waypoint: Option<(f32, f32)>,
+    pub road: Option<Road>,
+    pub speed: Option<f32>,
 }
 pub(crate) type Drive = Option<Vehicle>;
 
@@ -321,6 +361,16 @@ impl Handset {
             if let Some((distance, bearing)) = d.waypoint {
                 vehicle["distance"] = json!(distance);
                 vehicle["bearing"] = json!(bearing);
+                if let Some(road) = d.road {
+                    vehicle["road_m"] = json!(road.remaining);
+                    if let Some((turn, ahead)) = road.turn {
+                        vehicle["turn"] = json!(turn);
+                        vehicle["turn_m"] = json!(ahead);
+                    }
+                }
+            }
+            if let Some(speed) = d.speed {
+                vehicle["vehicle_mps"] = json!(speed);
             }
             if let Some(speed) = s.speed {
                 vehicle["ground_mps"] = json!(speed);

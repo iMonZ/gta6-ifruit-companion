@@ -259,7 +259,8 @@ public final class HandsetService extends Service implements WsClient.Listener {
         driveUntil = received + reading.lifetime;
         ui.removeCallbacks(clearDrive);
         ui.postDelayed(clearDrive, Math.max(0, driveUntil - now()) + 50);
-        String info = reading.notice;
+        boolean miles = getSharedPreferences("ifruit", MODE_PRIVATE).getBoolean("drive_miles", false);
+        String info = new Handset.Drive.Display(reading, miles).notice;
         if (!lastDrive.isEmpty() && (info.equals(lastDrive) || now() - lastDriveUpdate < 1000))
             return;
         lastDrive = info;

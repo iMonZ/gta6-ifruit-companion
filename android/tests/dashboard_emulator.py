@@ -74,8 +74,20 @@ def exercise(f, port, code, local, apk):
     worker.start()
     try:
         panel('Estimated 72 kilometres per hour. Direct to waypoint, Ahead right, 1.6 km', 'cover')
+        data = dict(vehicle=True, distance=560, bearing=168, ground_mps=11, vehicle_mps=20,
+                    road_m=1718, turn='right', turn_m=494, remaining_ms=3000)
+        panel('72 kilometres per hour. Turn right in 494 m · 1.7 km remaining', 'route-cover')
+        tap(views()['driveInfo'])
+        panel('45 miles per hour. Turn right in 0.31 mi · 1.07 mi remaining', 'miles')
         shell('wm size 1968x2184')
-        panel('Ahead right, 1.6 km', 'inner')
+        panel('Turn right in 0.31 mi · 1.07 mi remaining', 'inner')
+        tap(views()['driveInfo'])
+        data = dict(vehicle=True, distance=1210, bearing=-31, vehicle_mps=0,
+                    road_m=1840, turn='left', turn_m=343, remaining_ms=3000)
+        panel('Turn left in 343 m · 1.8 km remaining', 'route-changed')
+        data = dict(vehicle=True, distance=1210, bearing=-31, road_m=1840,
+                    turn='keep_left', turn_m=5300, remaining_ms=3000)
+        panel('Follow route · 1.8 km remaining', 'no-turn')
         data = dict(vehicle=True, distance=256, bearing=-90, ground_mps=5, remaining_ms=3000)
         panel('Left, 256 m', 'rerouted')
         data = dict(vehicle=False)

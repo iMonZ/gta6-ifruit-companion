@@ -4,16 +4,21 @@ The dashboard uses the position of your player in the game. You do not need phon
 
 1. Pair the Android app with the game. In **Setup**, turn on **Lock screen calls, texts and driving directions**, save and allow notifications.
 2. Enter a vehicle in the game. Close the in-game phone and leave the Android app on its **Tap to wake** screen. The driving panel appears above the standby buttons. Open a call prompt and the panel makes room for the call.
-3. Set a waypoint on the game map. The arrow points straight to that waypoint, relative to the player's heading. The label below the distance says which way the pin lies. A pin across a river may point away from a bridge. Use the game map for the road route.
-4. Change the pin to update guidance. Within 35 metres the panel shows **At waypoint** and hides the arrow. Removing the pin leaves the speed estimate available. Leaving the vehicle clears the panel. Disconnecting or losing fresh status clears guidance as well.
+3. Set a waypoint on the game map and return to play. When the game provides turn guidance, the large number on the right counts down to the next maneuver. Read the action and remaining road distance below it. **Follow route** gives only the remaining road distance. Refer to the in-game map for junction detail.
+4. Tap the dashboard to switch between kilometres and miles. The app remembers this preference on each phone. The navigation notification follows the same setting, omits speed and uses the existing low-importance channel.
+5. Change or remove the pin on the game map. The dashboard updates after play resumes. Leaving the vehicle or disconnecting clears the panel.
 
 ## How to read the numbers
 
-**Est. km/h** measures horizontal distance between game positions divided by elapsed time on the host. We sample about every 450 ms. A dash means the estimate is unavailable. Zero means two recent observations reported no appreciable movement. Slow motion, pausing, sliding and sharp turns can differ from a dashboard in the game. This reading is independent of wheel speed. Changing the player, missing a position, a gap outside 250–1200 ms or an estimate above 120 m/s suppresses that reading. Hosts predating this field still supply waypoint guidance.
+**Direct** means the arrow points straight at the map pin relative to the player's heading. The number is the straight-line distance. A pin across a river may point away from a bridge. When the game has no matching road path, an older host supplies only a bearing, or the route changes during a read, use the game map to find the road. **At waypoint** requires less than 35 metres of direct distance and no remaining road leg of 35 metres or more. The dashboard doesn't steer the vehicle.
 
-**Direct** uses straight-line distance. No road geometry, traffic, estimated arrival time or turn-by-turn route is supplied. The dashboard sends no commands to steer or move the vehicle.
+**km/h** or **mph** comes from the game's vehicle speed reading. **Est.** uses horizontal displacement between player positions divided by elapsed time on the host, sampled about every 450 ms. It can differ in slow motion or sharp turns. Player changes, missing positions, gaps outside 250–1200 ms and estimates above 120 m/s suppress this fallback. A dash means no valid reading. Zero means stationary or very slow.
 
-Neither world coordinates nor the player handle are added to the handset packet. The current host sends the remaining lifetime of each reading, capped at three seconds. Legacy readings without that field expire on the handset after 3.5 seconds. Foreground rendering checks twice per second. The navigation notification uses the existing low-importance channel and omits speed.
+## What travels to the phone
+
+The host keeps the player handle, world coordinates and route points local. It sends distances in metres, speeds in metres per second, heading-relative bearing and an optional maneuver from a fixed set of left, right, keep left, keep right or U-turn. Road distance follows the path from the closest point to its road endpoint. A final off-road stretch to a pin may be absent. Straight-line distance and heading remain available to earlier apps. The current host sends the remaining lifetime of each reading, capped at three seconds. Older readings without a lifetime expire after 3.5 seconds. The foreground checks twice a second.
+
+The [road observer](../pengvin/ifruit-companion/src/gps.rs) uses the GPS layout described by [garuspl's GPS HUD](https://github.com/garuspl/gta6-gps-hud) for retail 1.0.2.1. It checks both ends of each candidate path against the pin. It accepts a snap distance up to 15% of direct distance, bounded between 8 and 75 m. It requires the player within 32 m of the path and checks for changes while reading. A visible line on the map can still fail these checks. Unknown junctions suppress the next action. There is no independent route planner, street naming or ETA.
 
 ## Verification
 
@@ -25,7 +30,7 @@ IFRUIT_TEST_BUNDLED_APK=1 python3 android/tests/dashboard_emulator.py
 
 The emulator uses a local relay with synthetic status. It exercises changes to the usable window, accessibility labels, waypoint replacement, arrival, leaving and re-entering a vehicle, a legacy host, and stale data. Its display sizes simulate narrow and wide windows. It cannot verify a physical hinge, game coordinates or the accuracy of a speed measurement.
 
-## Local qualification on December 28, 2026
+## Direct bearing baseline · December 28, 2026
 
 The signed Android 0.10.0 build (version code 17) came from the embedded relay APK. On an Android 16 AVD, the original 72 km/h and 1.6 km ahead-right reading stayed on screen through a 1080 × 2520 to 1968 × 2184 resize. The test replaced it with 18 km/h and a pin 256 m left, left the vehicle, rejected a reading with zero remaining lifetime, and entered again with a pin 120 m behind. At 2184 × 1080 it reported arrival and handled a legacy vehicle packet with no speed or pin. Stopping updates cleared the dashboard and navigation notification. These were synthetic packets. The first fixture attempt timed out on startup. The passing test explicitly waits for the initial connection and then closes the game phone.
 
@@ -40,4 +45,32 @@ Separately, we launched the packaged PengVIn Linux plugin and relay in a private
 
 The truck initially reported zero. While accelerating we saw an estimate of 7.77 m/s in a game-ready packet. Exiting removed the vehicle object. On re-entry the pin remained and speed settled to zero. During a later encounter the player left the vehicle and the game reloaded. We set the final two pins after the reload. During map selection the host could report a vehicle while the game phone was unavailable. Android requires a game-ready packet to display the panel. A fresh observer after returning to play received the final 674.33 m reading with the game ready. The game exited with code zero.
 
-The distance comparison checks the map labels. We did not calibrate speed against an independent instrument or validate the bearing through a full set of turns. These separate tests leave end-to-end physical handset guidance, real folding, Vodka gameplay, overlapping prompts, miles and mph display options and road routing unverified or unfinished. For the streaming study on both runners see [presentation and recovery](flight-video.md).
+The distance comparison checks the map labels. We did not calibrate speed against an independent instrument or validate the bearing through a full set of turns. These first checks used the direct-bearing implementation before road support. For the streaming study on both runners see [presentation and recovery](flight-video.md).
+
+## Road guidance · December 28, 2026
+
+**PengVIn and two physical phones.** We ran the truck scene in a separate profile with copied saves. A preview package on each phone used the same Java source as the signed build. The relay accepted both phones over the router WLAN with encrypted connections and no ADB forwards or reverses. Fold7 used its cover display and wireless ADB. REDMAGIC used USB ADB. One phone switched units without changing the other.
+
+| Observation | Fold7 | REDMAGIC |
+| --- | --- | --- |
+| First matched road route | Right in 494 m, 1.7 km remaining | Right in 0.31 mi, 1.07 mi remaining |
+| Changed map pin | Right in 493 m, 2.1 km remaining | Right in 0.31 mi, 1.31 mi remaining |
+| Truck stopped after moving | Right in 462 m, 2.1 km remaining | Right in 0.29 mi, 1.29 mi remaining |
+| Vehicle exit | Guidance cleared | Guidance cleared |
+| Vehicle re-entry | Left in 343 m, 1.8 km remaining | Left in 0.21 mi, 1.14 mi remaining |
+| Relay stopped | Guidance cleared | Guidance cleared |
+
+The first route measured 1,718 m along the road to a pin 560 m away in a straight line. Other pins, including one on water and a 575 m pin with a visible game route, produced only direct guidance. The trace does not identify the rejection reason. After the truck moved off the road, the host briefly switched between two routes. Sequential phone captures during that change showed different turns. The two settled readings matched after unit conversion. These observations check display and game-feed agreement, without independently validating turn correctness or speed calibration. The later change that suppresses guidance past unknown junctions was covered by the host test.
+
+**Vodka and two physical phones.** We repeated the test in another private profile using Proton, VISE 0.9.8 and the plugin from the 0.10.0 Vodka package. We compared the installed plugin to the extracted binary and confirmed both phones connected directly over the router WLAN. ADB forwarding and reverse lists were empty. Both phones ran the same temporary previews as in the PengVIn test.
+
+| Observation | Host next maneuver and remaining distance | Fold7 cover | REDMAGIC |
+| --- | --- | --- | --- |
+| First pin, after switching Fold7 to miles | Keep right in 283.29 m, 1,482.80 m remaining | 0.18 mi, 0.92 mi remaining | 283 m, 1.5 km remaining |
+| Replacement pin | Keep right in 784.87 m, 1,291.98 m remaining | 0.49 mi, 0.80 mi remaining | 785 m, 1.3 km remaining |
+| Accelerating at 11.22 m/s | Keep right in 775.97 m, 1,283.08 m remaining | 25 mph, 0.48 mi | 40 km/h, 776 m |
+| Vehicle exit with pin still set | Vehicle data absent | Guidance cleared | Guidance cleared |
+
+The host countdown continued to 767 m before increasing as the truck went off course. These are short driving samples. Full trips through successive junctions, physical Fold7 display changes and speed calibration remain open. We removed both preview installations after testing and checked that the original packages remained installed.
+
+**Signed app and regression coverage.** A disposable Android 16 emulator ran the signed version code 18 APK served by the relay. With synthetic updates, it showed road guidance across a window resize, retained the unit choice, displayed remaining distance when no turn was available, and handled a replacement route, direct fallback, exit, re-entry, a legacy packet and expiry. The physical previews used a separate package name and debug manifest. The PengVIn game test preceded the final unknown-junction guard. The packaged Vodka test included that guard, but did not encounter an unknown junction.

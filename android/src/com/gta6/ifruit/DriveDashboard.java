@@ -15,18 +15,28 @@ import android.widget.TextView;
 /** Standby-only, read-only instrument panel. All bearings are relative to the player. */
 public final class DriveDashboard extends LinearLayout {
     private static final int MINT = 0xff7bf4cf;
-    private final TextView speed, distance, caption;
+    private final TextView speed, units, distance, caption;
+    private final android.content.SharedPreferences prefs;
+    private boolean miles;
     private final Pointer pointer;
     private Handset.Drive current;
 
     public DriveDashboard(Context context, AttributeSet attrs) {
         super(context, attrs);
+        prefs = context.getSharedPreferences("ifruit", Context.MODE_PRIVATE);
+        miles = prefs.getBoolean("drive_miles", false);
+        setOnClickListener(v -> {
+            miles = !miles;
+            prefs.edit().putBoolean("drive_miles", miles).apply();
+            render(current);
+        });
+        setFocusable(true);
         setGravity(Gravity.CENTER);
         setOrientation(HORIZONTAL);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
         LinearLayout left = column(.85f);
         speed = label(left, 38, MINT);
-        label(left, 14, 0xffdbd4f3).setText("Est. km/h");
+        units = label(left, 14, 0xffdbd4f3);
         pointer = new Pointer(context);
         addView(pointer, new LayoutParams(0, 0, .65f));
         LinearLayout right = column(1.35f);
@@ -71,6 +81,7 @@ public final class DriveDashboard extends LinearLayout {
 
     boolean update(Handset.Drive reading) {
         boolean changed = present() != (reading != null);
+        if (current == reading) return false;
         current = reading;
         if (reading == null) {
             if (changed) {
@@ -81,15 +92,21 @@ public final class DriveDashboard extends LinearLayout {
                 pointer.point(Double.NaN);
             }
         } else {
-            if (!reading.speed.contentEquals(speed.getText())) speed.setText(reading.speed);
-            if (!reading.distance.contentEquals(distance.getText())) distance.setText(reading.distance);
-            String subtitle = Double.isFinite(reading.bearing) ? "Direct · " + reading.direction : reading.direction;
-            if (!subtitle.contentEquals(caption.getText())) caption.setText(subtitle);
-            pointer.point(reading.bearing);
-            String description = reading.description();
-            if (!description.equals(getContentDescription())) setContentDescription(description);
+            render(reading);
         }
         return changed;
+    }
+
+    private void render(Handset.Drive reading) {
+        if (reading == null) return;
+        Handset.Drive.Display d = new Handset.Drive.Display(reading, miles);
+        if (!d.speed.contentEquals(speed.getText())) speed.setText(d.speed);
+        if (!d.units.contentEquals(units.getText())) units.setText(d.units);
+        if (!d.distance.contentEquals(distance.getText())) distance.setText(d.distance);
+        if (!d.caption.contentEquals(caption.getText())) caption.setText(d.caption);
+        pointer.point(d.bearing);
+        String description = d.description + (miles ? ". Tap for kilometres" : ". Tap for miles");
+        if (!description.equals(getContentDescription())) setContentDescription(description);
     }
 
     private static final class Pointer extends View {

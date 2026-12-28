@@ -26,15 +26,29 @@ public class HandsetTest {
         check(g.step(.2f, .25f) == 0 && g.step(0, dt) == 0);
     }
     public static void main(String[] args) {
-        Handset.Drive route = new Handset.Drive(1550, -90, 20, 3000);
-        check(route.distance.equals("1.6 km") && route.direction.equals("Left"));
-        check(route.speed.equals("72") && route.description().contains("Direct to waypoint"));
-        check(new Handset.Drive(35, 450, 0, 4000).direction.equals("Right"));
-        Handset.Drive arrived = new Handset.Drive(34, 180, -1, 100);
+        Handset.Drive.Display direct = new Handset.Drive.Display(new Handset.Drive(1550, -90, 20, 3000), false);
+        check(direct.distance.equals("1.6 km") && direct.caption.equals("Direct · Left"));
+        check(direct.speed.equals("72") && direct.description.contains("Direct to waypoint"));
+        check(new Handset.Drive.Display(new Handset.Drive(35, 450, 0, 4000), false).caption.equals("Direct · Right"));
+        Handset.Drive.Display arrived = new Handset.Drive.Display(new Handset.Drive(34, 180, -1, 100), false);
         check(arrived.notice.equals("Waypoint reached") && Double.isNaN(arrived.bearing));
-        Handset.Drive unknown = new Handset.Drive(201, Double.NaN, 125, 9000);
+        Handset.Drive legacy = new Handset.Drive(201, Double.NaN, 125, 9000);
+        Handset.Drive.Display unknown = new Handset.Drive.Display(legacy, false);
         check(unknown.speed.equals("—") && unknown.distance.equals("Set a waypoint"));
-        check(unknown.lifetime == 3500 && !unknown.description().contains("Direct"));
+        check(legacy.lifetime == 3500 && !unknown.description.contains("Direct"));
+        Handset.Drive turn = new Handset.Drive(20, 30, 5, 2000, 20, 1610, "left", 90);
+        Handset.Drive.Display metric = new Handset.Drive.Display(turn, false);
+        check(metric.notice.equals("Turn left in 90 m · 1.6 km remaining") && metric.bearing == -90);
+        check(metric.speed.equals("72") && metric.units.equals("km/h"));
+        Handset.Drive.Display imperial = new Handset.Drive.Display(turn, true);
+        check(imperial.notice.equals("Turn left in 295 ft · 1.00 mi remaining"));
+        check(imperial.speed.equals("45") && imperial.units.equals("mph"));
+        Handset.Drive bad = new Handset.Drive(250, 30, 5, 2000, Double.NaN, 620, "right", 750);
+        Handset.Drive.Display noTurn = new Handset.Drive.Display(bad, false);
+        check(noTurn.caption.equals("Follow route") && Double.isNaN(noTurn.bearing));
+        check(noTurn.speed.equals("18") && noTurn.units.equals("Est. km/h"));
+        check(new Handset.Drive.Display(new Handset.Drive(250, 30, 5, 2000, 1, 600, "bogus", 15), false)
+                .caption.equals("Follow route"));
         check(new Handset.Drive(-1, 45, Double.NaN, -1).lifetime == 0);
         check(Handset.showCall("abc", "abc", 999, 1000, false));
         check(!Handset.showCall("abc", "abc", 1000, 1000, false));
