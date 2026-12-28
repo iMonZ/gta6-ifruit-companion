@@ -1,4 +1,5 @@
 """Verify Camera Pro output and report packet cadence without uploading video."""
+import argparse
 import csv
 import json
 import math
@@ -42,12 +43,43 @@ def verify(path):
     return dict(clip=Path(path).stem, **metrics)
 
 
+def motion_pairs(stream, frames):
+    """Count changes larger than three grayscale levels in 32x32 thumbnails."""
+    previous = None
+    changes = 0
+    for _ in range(frames):
+        image = stream.read(1024)
+        if len(image) != 1024:
+            raise ValueError("Missing or incomplete thumbnail")
+        if previous is not None:
+            changes += sum(abs(a - b) for a, b in zip(previous, image)) > 3 * len(image)
+        previous = image
+    if stream.read(1):
+        raise ValueError("Extra thumbnail data")
+    return changes
+
+
+def movement(path, frames):
+    cmd = ["ffmpeg", "-v", "error", "-xerror", "-threads", "2", "-i", path,
+           "-vf", "scale=32:32", "-pix_fmt", "gray", "-enc_time_base", "demux",
+           "-fps_mode", "passthrough", "-f", "rawvideo", "-"]
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE) as decoder:
+        changes = motion_pairs(decoder.stdout, frames)
+        if decoder.wait():
+            raise ValueError("Could not decode thumbnails")
+        return changes
+
+
 if __name__ == "__main__":
-    if not sys.argv[1:]:
-        raise SystemExit("Usage: clips.py file.mp4 [more.mp4 ...]")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--motion", action="store_true", help="also count changed thumbnail pairs")
+    parser.add_argument("files", nargs="+")
+    args = parser.parse_args()
     writer = None
-    for name in sys.argv[1:]:
+    for name in args.files:
         row = verify(name)
+        if args.motion:
+            row["motion_pairs"] = movement(name, row["frames"])
         if writer is None:
             writer = csv.DictWriter(sys.stdout, fieldnames=row.keys(), lineterminator="\n")
             writer.writeheader()

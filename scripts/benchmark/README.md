@@ -222,3 +222,17 @@ OPENBLAS_NUM_THREADS=1 python3 scripts/benchmark/clip_motion.py input.mp4 record
 ```
 
 The report includes [clip cadence](clips.py) and comparison against decoded 32 × 32 RGB reference thumbnails. `nearest_positions` counts distinct best matches by squared pixel distance. Similar source pictures can share a match. `max_mean_error` is the worst mean absolute per-channel discrepancy with the nearest match on a 0–255 scale. `visible_steps` counts transitions where mean absolute change reaches one intensity level. These checks help identify wrong pictures and frozen output. They cannot prove perfect frame identity.
+
+### Live Camera Pro recording
+
+Open the in-game camera. Use a separate desktop viewer on the relay host to observe the same native stream as the phones. Have an authenticated client request `/stream` with `X-iFruit-Camera-Timing: 1` and pipe the unbuffered multipart response body to the observer. Keep credentials and pictures out of logs. Only the desktop viewer should use a local connection. Verify the phones have LAN connections to the relay's HTTPS port, with no ADB port mappings.
+
+```sh
+python3 scripts/benchmark/camera_trace.py > host.csv
+python3 scripts/benchmark/camera_trace.py --window host.csv "$start_us" "$end_us"
+python3 scripts/benchmark/clips.py --motion clip.mp4
+```
+
+Record the start and end of each interval on the desktop with `time.monotonic_ns() // 1000` when the respective phone taps have been sent. Stop the observer after the last interval. The window is half open. The observer keeps arrival times, route numbers, host publication timestamps and JPEG lengths only. Untimed parts contribute no rows. Use the native fixed-length multipart format and keep each run on one camera route. A missing picture at the desktop viewer can inflate the reported publication gap. The count is a lower bound on publications observed during the run. Do not subtract host and handset clocks or interpret nominal window counts as exact packet loss.
+
+For a paired run, trigger the same action concurrently on both devices and record one window. Also run each device alone with the other connection closed. Compare received, sampled, overflow and encoded counts from the Android `Camera clip` log with MP4 packet counts and source intervals. Verify movement in the decoded image. Report the JPEG sizes and scene changes since identical pan commands can produce different traffic.

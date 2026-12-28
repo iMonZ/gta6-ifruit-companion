@@ -1,6 +1,7 @@
+import io
 import unittest
 
-from clips import inspect_clip
+from clips import inspect_clip, motion_pairs
 
 
 class CameraTests(unittest.TestCase):
@@ -21,3 +22,10 @@ class CameraTests(unittest.TestCase):
                     self.samples + [dict(pts_time="nan")]]:
             with self.assertRaises(ValueError):
                 inspect_clip([self.stream], pts)
+
+    def test_motion_threshold_and_frame_count(self):
+        pictures = b"".join(bytes([level]) * 1024 for level in [0, 3, 7, 7, 0])
+        self.assertEqual(motion_pairs(io.BytesIO(pictures), 5), 2)
+        for bad in [pictures[:-1], pictures + b"x"]:
+            with self.assertRaises(ValueError):
+                motion_pairs(io.BytesIO(bad), 5)

@@ -15,6 +15,6 @@ The [streaming studies](bidirectional-mirroring.md) track the current measuremen
 
 The [driving dashboard preview](driving.md) covers minimap turns, direct waypoint fallback and vehicle speed. Physical folding and longer route comparisons remain open.
 
-The [Camera Pro preview](camera-pro.md) records the game viewfinder and supports local replay. The first game tests found long frame gaps. A separate Wi-Fi replay verified the new recording queue. Live capture cadence and physical stabilization still need qualification.
+The [Camera Pro preview](camera-pro.md) records the game viewfinder and supports local replay. The new queue passed a controlled replay. In 28 live recordings, the desktop observed regular publications while both handsets experienced delivery gaps. Improving live cadence and qualifying physical stabilization remain open.
 
 The [runner matrix](compatibility.md) covers checked upgrades and rollback, the experimental Bogdy profile, and VIvidia's graphics timeout. Additional hosts and parity testing remain open.

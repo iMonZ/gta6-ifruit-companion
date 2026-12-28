@@ -110,6 +110,36 @@ The final continuous test alternated 10 seconds of even delivery and 10 seconds 
 
 FFmpeg decoded all 10,842 frames in the [26 recordings](clip-cadence.csv). Each file had one silent H.264 track, a first keyframe, increasing timestamps and visible changes. The largest mean absolute error between a 32 × 32 decoded thumbnail and its closest reference was 1.39 on a 0–255 scale. The motion check detects broad image errors but cannot distinguish nearly identical source positions. Matching SHA-256 hashes verified each file after transfer.
 
-These results show that delayed delivery had been costing the recorder genuine source pictures. They do not establish live game capture cadence, battery cost, or preview responsiveness under the new relay policy. Repeat the paired test in free roam with host publication timestamps and frame counts before release.
+These results show that delayed delivery had been costing the recorder genuine source pictures. They do not establish live game capture cadence, battery cost, or preview responsiveness under the new relay policy. The next study compares published timestamps and phone recordings in free roam.
 
 The signed 1.0.0 preview APK (version code 20, SHA-256 `865a602a3008fb18b67ced43f8495deeb71804ab7eda4a0a93f099b6598a3a0f`) passed the disposable Android 16 emulator test. Manual stop produced 27 frames, a route change 26 and backgrounding 24. The timed fixture kept 80 ms intervals after the initial picture. The older tagged stream without timing also recorded, and the untagged stream was rejected. The emulator logged an unavailable NVIDIA decoder during review. The player displayed the expected picture, reached replay and all three MP4s passed independent FFmpeg decoding.
+
+## Live viewfinder cadence · 1.0.0 preview
+
+The [28 live recordings](clip-live.csv) exposed delivery stalls that the controlled replay missed. In 18 desktop observation windows we saw 5,819 timed camera pictures from PengVIn and 8,784 from stock Vodka. The largest gap between observed publication timestamps was 78.92 ms on PengVIn and 48.96 ms on Vodka. The phones saved **11,179 frames over 632 seconds** with **335 gaps over 250 ms**. Only the two solo REDMAGIC clips on PengVIn had no such gaps.
+
+The table covers the wider sweeps. Each cell with two rates lists two separate recordings. Gap counts sum both recordings in that condition. The last column is the largest interval in either solo recording.
+
+| Game | Handset | Both phones, FPS | Both, gaps >250 ms | Solo, FPS | Solo, gaps >250 ms | Solo worst gap |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| PengVIn | Fold7 | 18.73 / 23.21 | 10 | 23.37 / 20.31 | 15 | 714 ms |
+| PengVIn | REDMAGIC | 16.87 / 23.91 | 14 | 25.35 / 25.45 | 0 | 82 ms |
+| Stock Vodka | Fold7 | 16.88 / 12.08 | 29 | 19.76 / 20.74 | 23 | 667 ms |
+| Stock Vodka | REDMAGIC | 18.72 / 15.43 | 28 | 17.53 / 16.92 | 31 | 887 ms |
+
+### Where the gaps appeared
+
+- **Desktop.** A local relay viewer saw regular game publication times throughout the timed runs. Each host row describes an independent subscription. It can miss pictures too. Publication follows game capture and JPEG encoding. These measurements cannot show when the GPU first drew an image.
+- **Delivery.** On solo PengVIn, REDMAGIC received 630 and 645 camera pictures against 631 and 646 in the desktop windows. The maximum sampled TCP smoothed round-trip times were 35 and 50 ms. On solo Vodka it received 654 and 629 against 973 and 957. Peak sampled round-trip times reached 406 and 581 ms. The Fold7 exceeded 330 ms in both solo sessions on each game. A second viewer was unnecessary for the stalls to occur.
+- **Recording.** Each clip contained its initial picture plus every picture the recorder admitted. The compressed recording queue reported zero overflows. The sampler limits recording to about 30 Hz, so a faster stream naturally loses some pictures at admission. Several paired runs also had fewer timestamped than received pictures as the app fell back to arrival timing. The gap between desktop and handset counts was already present before sampling.
+- **Uncertainty.** A slow TCP connection, relay dropping old pictures under backpressure, or delayed phone reads could all contribute. These traces cannot isolate radio loss, scheduling or receiver pressure. A useful follow-up is to log relay discards and socket write durations by client alongside Android read intervals, then compare a recording-specific bandwidth cap on the same moving sequence.
+
+### Method and limits
+
+We ran the packaged PengVIn and stock Vodka VISE plugins and native Linux relay from the 1.0.0 preview built from `eff40bf`, on isolated game profiles and copied saves. Frame generation was off. Vodka used Proton Experimental and a single graphics queue. The separate Android preview package used the same Java sources as build 20. Both phones used the router's Wi-Fi and HTTPS on the desktop WLAN interface. We checked the peer sockets and routes with no ADB forwarding or reverse mappings. Fold7 used wireless ADB and REDMAGIC used USB ADB. Recording controls used ADB taps, so control delay can change the effective window. The local model service was paused during gameplay and restored afterward.
+
+After loading, we left the truck and opened the game camera. Trials 1–3 used small horizontal look commands on both phones' shared view. Trials 4–5 used wider pans, reversing every 56 commands at roughly 30 commands per second. Trials 6–9 repeated the wider pans with one phone connected at a time. REDMAGIC ran first on PengVIn and Fold7 first on Vodka. We used a nominal 22 seconds of motion per recording. The time of day, view, JPEG sizes and network conditions varied. No old recorder ran alongside this build. These numbers cannot establish a speedup over a prior release, physical stabilization, touch response, battery use, or Android tile performance in the opposite direction.
+
+The [desktop observer procedure](../scripts/benchmark/README.md#live-camera-pro-recording) uses the desktop's monotonic clock between completed start and stop commands. Paired clips share a window. Count each runner and trial only once for host totals. The windows approximate the handset recording periods. Their differences cannot be interpreted as loss rates. The CSV uses `pg` for PengVIn and `vod` for Vodka. `viewers` counts handsets only. TCP figures sample the sending socket roughly every 160 ms. We omit the first three PengVIn windows and first Vodka window because TCP sampling did not cover them fully. A blank field means unavailable.
+
+Each copied MP4 matched its handset SHA-256. FFmpeg decoded every frame and the verifier checked the single silent square H.264 track, opening keyframe, increasing timestamps and frame count. To check movement, we scaled decoded frames to 32 × 32 grayscale. The CSV's `motion_pairs` counts consecutive pairs with mean absolute pixel change above 3 on a 0–255 scale. The small PengVIn pans produced just 6–10 such pairs per clip. Every wider pan produced at least 134. This checks for changing images and cannot establish smooth motion or stabilization.
