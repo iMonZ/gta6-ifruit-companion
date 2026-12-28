@@ -77,7 +77,10 @@ public final class DriveDashboard extends LinearLayout {
     }
 
     private static void size(TextView text, int max) {
-        text.setAutoSizeTextTypeUniformWithConfiguration(10, max, 1, TypedValue.COMPLEX_UNIT_SP);
+        android.util.DisplayMetrics metrics = text.getResources().getDisplayMetrics();
+        int upper = Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, max, metrics));
+        text.setAutoSizeTextTypeUniformWithConfiguration(Math.round(10 * metrics.density), upper,
+                Math.max(1, Math.round(metrics.density)), TypedValue.COMPLEX_UNIT_PX);
     }
 
     @Override protected void onMeasure(int w, int h) {
@@ -86,7 +89,8 @@ public final class DriveDashboard extends LinearLayout {
         int width = Math.min(MeasureSpec.getSize(w), Math.round(760 * density));
         boolean split = width >= 540 * density;
         boolean shortWindow = cfg.screenHeightDp < 500;
-        int mode = (split ? 1 : 0) | (shortWindow ? 2 : 0);
+        boolean tallLabels = !split && cfg.fontScale > 1.3f && cfg.screenHeightDp >= 390;
+        int mode = (split ? 1 : 0) | (shortWindow ? 2 : 0) | (tallLabels ? 4 : 0);
         // Android can retain this activity while changing density and usable width.
         if (mode != lastMode || lastDensity != cfg.densityDpi || lastFontScale != cfg.fontScale) {
             lastMode = mode;
@@ -96,13 +100,16 @@ public final class DriveDashboard extends LinearLayout {
             ((LayoutParams) gutter.getLayoutParams()).weight = split ? 9 : 1;
             ((LayoutParams) pointer.getLayoutParams()).weight = split ? 14 : 21;
             ((LayoutParams) right.getLayoutParams()).weight = split ? 32 : 49;
+            // A single line can lose "remaining" at large font scales.
+            detail.setMaxLines(tallLabels ? 2 : 1);
+            ((LayoutParams) detail.getLayoutParams()).weight = tallLabels ? 1.8f : 1;
             size(speed, split ? 78 : 52);
             size(units, split ? 22 : 17);
             size(heading, split ? 24 : 19);
             size(distance, split ? 42 : 34);
             size(detail, split ? 18 : 15);
         }
-        int height = resolveSize(Math.round((shortWindow ? 98 : split ? 168 : 126) * density), h);
+        int height = resolveSize(Math.round((tallLabels ? 174 : shortWindow ? 98 : split ? 168 : 126) * density), h);
         int x = Math.round((split ? 17 : 9) * density);
         int y = Math.round((shortWindow ? 7 : split ? 18 : 12) * density);
         setPadding(x, y, x, y);

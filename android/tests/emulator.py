@@ -54,6 +54,7 @@ class Fixture(BaseHTTPRequestHandler):
             self.send_header('Sec-WebSocket-Accept', accept)
             self.end_headers()
             self.close_connection = True
+            server.ws_connections.append(self.connection)
             server.ws_connection = self.connection
             server.upgrades += 1
             try:
@@ -844,10 +845,10 @@ def test_landscape(f, tagged, status):
     print('Landscape pixels, margins, touch mapping, Back and rotation cancellation passed', flush=True)
 
 
-def push_json(f, event):
+def push_json(f, event, connection=None):
     data = json.dumps(event).encode()
     length = bytes([len(data)]) if len(data) < 126 else b'\x7e' + len(data).to_bytes(2, 'big')
-    f.ws_connection.sendall(b'\x81' + length + data)
+    (connection or f.ws_connection).sendall(b'\x81' + length + data)
 
 
 def phone_editor(f):
@@ -2306,6 +2307,7 @@ def main(exercise=test_app, *, profile='pixel_6'):
         f.landscape = False
         f.standby_notices = False
         f.upgrades = f.streams = 0
+        f.ws_connections = []
         f.ws_closed = []
         threading.Thread(target=f.serve_forever, daemon=True).start()
         env = dict(os.environ, ANDROID_HOME=str(SDK), ANDROID_AVD_HOME=avds)

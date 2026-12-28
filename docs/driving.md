@@ -14,7 +14,7 @@ On the cover screen, look beside the speed for the next action. A bent arrow mea
 
 ![Fold7 cover preview showing 29 mph, keep left in 459 ft, 0.76 mi remaining](images/drive-cover.png)
 
-With at least 540 dp of available panel width, speed and guidance sit on opposite sides of a clear centre strip. The panel also shrinks vertically in short windows. The example below shows the inner layout in the emulator. Both examples use test readings.
+With at least 540 dp of available panel width, speed and guidance sit on opposite sides of a clear centre strip. The standby buttons also split into two pairs on a wide screen. In short windows, the panel shrinks vertically and Share moves beside the other actions when space permits. With large text on a narrow screen, the remaining distance can occupy two lines. The example below shows the inner layout in the emulator. Both examples use test readings.
 
 ![Wide emulator preview showing 45 mph, turn right in 0.31 mi, 1.07 mi remaining](images/drive-inner.png)
 
@@ -32,18 +32,43 @@ The [road observer](../pengvin/ifruit-companion/src/gps.rs) uses the GPS layout 
 
 ## Verification
 
-Run `bash scripts/check.sh` from the project root. To exercise a packaged Android build in a disposable Android 16 emulator, run the following after building and syncing the signed APK.
+Run `bash scripts/check.sh` from the project root. To exercise the packaged Android build, sync the signed APK and run the following in a disposable Android 16 emulator. Use a Python interpreter with Pillow installed. The examples use the system interpreter on the test host.
 
 ```sh
-IFRUIT_TEST_BUNDLED_APK=1 python3 android/tests/dashboard_emulator.py
-IFRUIT_TEST_BUNDLED_APK=1 python3 android/tests/dashboard_emulator.py --fold
+IFRUIT_TEST_BUNDLED_APK=1 /usr/bin/python3 android/tests/dashboard_emulator.py
+IFRUIT_TEST_BUNDLED_APK=1 /usr/bin/python3 android/tests/dashboard_emulator.py --fold
+IFRUIT_TEST_BUNDLED_APK=1 /usr/bin/python3 android/tests/dashboard_emulator.py --large-text
 ```
 
 The emulator uses a local relay with synthetic status. It exercises changes to the usable window, accessibility labels, waypoint replacement, arrival, leaving and re-entering a vehicle, a legacy host, and stale data. Its display sizes simulate narrow and wide windows. It cannot verify a physical hinge, game coordinates or the accuracy of a speed measurement.
 
+### Large text and folding in build 31
+
+At 200% text size, build 30 wrapped **Setup** onto several lines on a narrow display, dropped the word “remaining” from a long route and clipped the bottom controls in a short landscape window. Build 31 reserves room for each action. With a narrow panel, the route detail can wrap to a second line. The dashboard and the button row use separate gaps down the centre of a wide display. This layout uses available width and does not require a particular device model.
+
+The signed APK came from the bundled relay. The [dashboard test](../android/tests/dashboard_emulator.py) checks touch targets of at least 48 × 48 dp, label pixels, separation between controls, notification state and route text. At 200% text size, the test displayed a right branch 435 m away with 38.4 km remaining. Every standby button was at least 54 dp tall in the following windows.
+
+| Window | Display pixels | Density | Standby layout |
+| --- | ---: | ---: | --- |
+| [Cover](images/drive-31-large-cover.png) | 1080 × 2520 | 480 dpi | Share above three links |
+| Narrow | 960 × 1450 | 480 dpi | Two lines for the route detail |
+| [Inner](images/drive-31-large-inner.png) | 1968 × 2184 | 420 dpi | Two controls on each side |
+| [Short landscape](images/drive-31-large-short.png) | 2160 × 840 | 480 dpi | All four controls in one row |
+| Cover again | 1080 × 2520 | 420 dpi | Two rows, with the unit switch still working |
+
+On the final cover window, Android reserved 84 pixels at the top and 204 at the bottom for simulated cutouts. The lowest button ended at pixel 2316, just above the bottom cutout. Both the notification service and the foreground app received the same incoming call. **Decline** and **Answer** replaced the driving panel, and the panel returned with the same turn after the call ended. The test also checked that the phone sent no call response on its own.
+
+In the separate foldable emulator run, closed → open → closed → open kept the same process, a speed of 45 mph, a turn in 0.31 mi and 1.07 mi remaining. The test changed the emulator posture and resized the display separately, then checked for unintended game input. It also covered a route change, a keep-right instruction and a U-turn.
+
+**Physical phones over Wi-Fi.** Separate build 31 preview apps connected to the test relay over the router. The Fold7 cover used 1080 × 2520 at 420 dpi and 90% text. REDMAGIC used 1116 × 2480 at 460 dpi and 100% text. Both displayed the same synthetic route and passed the touch target and label checks. The four actions were 126 pixels tall on Fold7 and 138 pixels on REDMAGIC, or 48 dp on each. Tapping **Setup** opened the settings on both.
+
+Only Fold7 switched to miles. One turn showed 459 ft on Fold7 and 140 m on REDMAGIC. Expiry cleared the panel and navigation notification on both. After restarting both previews, Fold7 showed 45 mph and a turn in 0.31 mi. REDMAGIC showed 72 km/h and the same turn in 494 m. ADB supplied test input and inspection with no phone port mappings. The temporary apps were removed and the original package lists were unchanged.
+
+The phone checks used synthetic telemetry. The Fold7 stayed closed. Physical hinge transitions, screen-reader speech and live navigation with this build remain unverified.
+
 ### Foldable layout checks · December 28, 2026
 
-**Signed 1.0.0 preview, build 22.** Both commands passed on Android 16. The second uses a Pixel 9 Pro Fold virtual device. Each fold command changed Android’s reported posture but left the virtual framebuffer at its original size. The test therefore checks the posture and separately resizes the window to match the Fold7 cover (1080 × 2520) and inner display (1968 × 2184) at 420 dpi.
+**Signed 1.0.0 preview, build 22.** The original standard and foldable commands passed on Android 16. The second uses a Pixel 9 Pro Fold virtual device. Each fold command changed Android’s reported posture but left the virtual framebuffer at its original size. The test therefore checks the posture and separately resizes the window to match the Fold7 cover (1080 × 2520) and inner display (1968 × 2184) at 420 dpi.
 
 Across closed → open → closed → open, the app kept the same process and showed 45 mph, a right turn in 0.31 mi and 1.07 mi remaining after each change settled. The test checks for visible instruments, a clear centre strip on the wide display, accessible guidance, on-screen standby buttons and no touch, input or unlock requests during these transitions. It also checks a new route, a keep-right instruction and a U-turn at 480 dpi. These checks cannot detect a brief flash during resize or verify the physical handoff between displays.
 
@@ -154,4 +179,4 @@ PengVIn’s worst interval ended at 378,699 ms during a collision. The reported 
 
 ### Signed Android checks
 
-Both emulator commands above passed with the signed build 26 APK served by the relay on Android 16. They reproduced the PengVIn speed and right turn with phone controls disabled, rejected an untimed legacy reading in that state and accepted legacy data when readiness returned. Both tests also checked expiry. The foldable run exercised simulated posture changes. The physical phones ran the separate preview package. These runs did not exercise the new host archives in game after repackaging.
+The original standard and foldable emulator commands passed with the signed build 26 APK served by the relay on Android 16. They reproduced the PengVIn speed and right turn with phone controls disabled, rejected an untimed legacy reading in that state and accepted legacy data when readiness returned. Both tests also checked expiry. The foldable run exercised simulated posture changes. The physical phones ran the separate preview package. These runs did not exercise the new host archives in game after repackaging.

@@ -2,7 +2,7 @@
 
 Install the desktop package for [PengVIn](#pengvin) or [Vodka](#vodka), then [pair your phone](#pairing). Both packages include the signed app for **Android 10 or newer** and a web companion for browsers. The relay starts and stops with the game. Run one game at a time.
 
-Use a trusted private network or Tailscale. The companion uses unencrypted HTTP. Keep the QR, pairing links, token and PIN private, and never forward the relay ports to the internet.
+Use a trusted private network or Tailscale. Android secure pairing uses encrypted connections. Web setup uses unencrypted HTTP by default. Keep the QR, pairing links, token and PIN private, and never forward the relay ports to the internet.
 
 [Controls](#controls) · [Wake during cutscenes](#wake-during-cutscenes) · [Troubleshooting](#troubleshooting) · [Screenshots](#screenshots)
 
@@ -87,13 +87,20 @@ See the [standalone guide](../vodka/README.md) for build and frame-rate options.
 ### Scan the QR
 
 1. **On your PC**, open [desktop setup](http://127.0.0.1:18767/) while the game is running. It usually opens automatically the first time. Pick a private LAN or Tailscale IPv4 address your phone can reach.
-2. **On your phone**, scan the QR with the camera. For Android, tap **Download Android APK** if needed. Your PC serves the signed app even without internet access. Allow installation from your browser if prompted. Install updates over the existing app to keep your pairing.
-3. Return to the same browser tab and tap **Open & pair**. Check the PC address in the app, then tap **Pair this phone**. If you prefer a browser, choose **Use the web companion** on the scanned page.
-4. Bring the desktop game back into focus. On later launches, open the paired app or browser.
+2. **To install the app**, scan the initial QR or choose **New pairing code (web / install)**. Tap **Download Android APK**. The PC serves the signed app even without internet access. Allow installation from your browser if prompted. Install updates over the existing app to keep your pairing. If you prefer the browser, choose **Use the web companion** and skip to step 4.
+3. **To pair Android securely**, click **Pair Android securely** on the PC. Alternatively, open the in-game **Android** tile on a [supported runner](../android/README.md#share-android-with-the-in-game-phone) and press **Select** again. Leave the tile open. Scan the new QR with a scanner that can open `ifruit://` links. Check the PC address in iFruit Companion and tap **Pair this phone**.
+4. Bring the game back into focus. On later launches, open the paired app or browser. See [driving and navigation](driving.md) for the standby dashboard.
 
-Each code works once and expires after five minutes. Scanning or downloading the APK leaves it available. **New pairing code** revokes the previous code. Use a fresh one for each phone or browser. The Android app keeps its last working pairing until a new connection succeeds.
+| Code | Expires after | What it does |
+| --- | --- | --- |
+| Pair Android securely or in-game Android tile | 60 seconds | Binds the app to the relay certificate. Required for **Share to game**. Closing the tile cancels its pending code. |
+| Web / install | 5 minutes | Installs the app or pairs a browser. **Open & pair** uses the web connection for compatibility and cannot start screen sharing. |
+
+Each code pairs one client. Scanning and downloading the APK leave the code unused. Issuing a new code of the same type replaces the previous one. Android keeps its last working pairing until a new connection succeeds.
 
 ### Pair manually
+
+Use this option for the web connection. For encrypted Android screen sharing, [scan the secure QR](#scan-the-qr).
 
 Open **Setup** in Android and enter the PC relay URL, for example `http://192.168.1.20:8768`. Copy the `token` and four-digit `pin` from the game's pairing file, including any leading zeroes. Confirm the address and tap **Save and connect**. In a browser, open that same relay URL and enter the credentials.
 
@@ -264,8 +271,8 @@ Leave Android open on **Waiting for the game…**. It waits for the game and vid
 | What you see | What to try |
 | --- | --- |
 | No QR on the PC | After pairing, the browser usually stays closed. Open [desktop setup](http://127.0.0.1:18767/) while the game runs. Check port 18767, PengVIn's network permission and any old Python relay. |
-| Expired or used code | Choose **New pairing code** on the PC and rescan. If Android opened without pairing, return to the scanned tab and tap **Open & pair**. |
-| Phone cannot connect | Check the selected PC address, firewall and TCP port 8768. On the handset, `127.0.0.1` points to the phone itself unless you set up forwarding. |
+| Expired or used code | Choose **Pair Android securely** for the installed app or **New pairing code (web / install)** for a browser. Scan the fresh QR. |
+| Phone cannot connect | Check the selected PC address, firewall and port shown on the PC. The defaults are TCP 8768 for web and TCP 9768 for secure Android, with optional UDP 9768 for video. On the handset, `127.0.0.1` points to the phone itself unless you set up forwarding. |
 | Browser opens but the game is offline | Run only one game. Check that its integration is enabled and its socket or local game port is available. |
 | HTTP 401 | Verify the token and all four PIN digits against the running game's pairing file. |
 | HTTP 503 with `loading` or `unfocused` | Return focus to the game, dismiss desktop overlays and check whether the mission allows phone use. A rejected wake queues no input. |

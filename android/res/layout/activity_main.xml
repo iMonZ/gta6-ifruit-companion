@@ -112,19 +112,25 @@
             <TextView android:id="@+id/standbyBrand" style="@style/Label" android:text="iFruit" android:textSize="24sp" android:textStyle="bold"/>
             <TextView android:id="@+id/status" style="@style/Label" android:gravity="center"
                 android:layout_marginTop="6dp" android:text="Connecting…" android:accessibilityLiveRegion="polite"/>
-            <Button android:id="@+id/standbyShare" style="@style/Action" android:layout_weight="0"
-                android:layout_width="wrap_content" android:paddingHorizontal="20dp"
-                android:layout_marginTop="12dp" android:minHeight="46dp" android:text="Share to game"/>
-            <LinearLayout style="@style/Row" android:layout_width="wrap_content" android:gravity="center">
-                <Button android:id="@+id/standbyMessages" style="@android:style/Widget.Material.Button.Borderless"
-                    android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:textAllCaps="false" android:text="Messages" android:textColor="#E2E0FF"/>
-                <Button android:id="@+id/standbyGallery" style="@android:style/Widget.Material.Button.Borderless"
-                    android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:textAllCaps="false" android:text="Gallery" android:textColor="#E2E0FF"/>
-                <Button android:id="@+id/standbySetup" style="@android:style/Widget.Material.Button.Borderless"
-                    android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:textAllCaps="false" android:text="Setup" android:textColor="#E2E0FF"/>
+            <LinearLayout android:id="@+id/standbyActions" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:orientation="vertical"
+                android:gravity="center" android:baselineAligned="false">
+                <Button android:id="@+id/standbyShare" style="@style/Action"
+                    android:layout_weight="0" android:layout_width="wrap_content"
+                    android:paddingHorizontal="16dp" android:minHeight="48dp"
+                    android:text="Share to game" android:maxLines="1"
+                    android:autoSizeTextType="uniform" android:autoSizeMinTextSize="10sp"
+                    android:autoSizeMaxTextSize="15sp" android:autoSizeStepGranularity="1sp"/>
+                <LinearLayout android:id="@+id/standbyLinks" style="@style/Row">
+                    <Button android:id="@+id/standbyMessages" style="@style/StandbyLink"
+                        android:layout_weight="42" android:text="Messages"/>
+                    <Space android:id="@+id/standbyGutter" android:layout_width="0dp"
+                        android:layout_height="1dp" android:layout_weight="6" android:visibility="gone"/>
+                    <Button android:id="@+id/standbyGallery" style="@style/StandbyLink"
+                        android:layout_weight="32" android:text="Gallery"/>
+                    <Button android:id="@+id/standbySetup" style="@style/StandbyLink"
+                        android:layout_weight="26" android:text="Setup"/>
+                </LinearLayout>
             </LinearLayout>
         </LinearLayout>
     </FrameLayout>

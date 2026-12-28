@@ -22,7 +22,36 @@ def posture(opened):
     shell('wm size ' + ('1968x2184' if opened else '1080x2520'))
 
 
-def exercise(f, port, code, local, apk, *, fold=False):
+ACTIONS = ('standbyShare', 'standbyMessages', 'standbyGallery', 'standbySetup')
+
+
+def check_actions(ui, density, image, *, split=False):
+    """Check rendered controls as well as the accessibility tree."""
+    scale = density / 160
+    boxes = []
+    for key in ACTIONS:
+        node = ui[key]
+        assert node.get('clickable') == 'true' and node.get('enabled') == 'true', key
+        left, top, right, bottom = map(int, re.findall(r'\d+', node.get('bounds')))
+        width, height = right - left, bottom - top
+        assert min(width, height) >= round(48 * scale), (key, width, height)
+        assert 0 <= left < right <= image.width and 0 <= top < bottom <= image.height
+        assert all(right <= l or left >= r or bottom <= t or top >= b for l, t, r, b in boxes)
+        boxes.append((left, top, right, bottom))
+        # The synthetic wallpaper is dark behind the buttons. A wrapped or
+        # clipped label can still have the full string in the UI hierarchy.
+        ink = image.crop(boxes[-1]).convert('L').point(lambda x: 255 if x > 198 else 0).getbbox()
+        assert ink and ink[2] - ink[0] > 24 * scale and ink[3] - ink[1] > 7 * scale, (key, ink)
+        assert ink[1] > 0 and ink[3] < height and ink[3] - ink[1] < 32 * scale, (key, ink)
+    if split:
+        assert max(t for _, t, _, _ in boxes) < min(b for _, _, _, b in boxes), boxes
+        middle = image.width / 2
+        assert sum(r <= middle - 8 * scale for _, _, r, _ in boxes) == 2, boxes
+        assert sum(l >= middle + 8 * scale for l, _, _, _ in boxes) == 2, boxes
+    return boxes
+
+
+def exercise(f, port, code, local, apk, *, fold=False, large_text=False):
     shell('settings put secure immersive_mode_confirmations confirmed')
     if fold:
         shell('wm density 420')
@@ -38,8 +67,15 @@ def exercise(f, port, code, local, apk, *, fold=False):
           '-c', 'android.intent.category.BROWSABLE', '-d', "'" + link + "'")
 
     def stow():
-        wait_for(lambda: len(f.polls) >= 3, timeout=18)
-        f.visible = False
+        if f.ws:
+            wait_for(lambda: len(f.ws_connections) - len(f.ws_closed) == 2, timeout=18)
+            f.visible = f.viewer = False
+            for connection in f.ws_connections.copy():
+                if connection not in f.ws_closed:
+                    push_json(f, dict(emulator.Fixture.status(f), t='status'), connection)
+        else:
+            wait_for(lambda: len(f.polls) >= 3, timeout=18)
+            f.visible = False
         try:
             wait_for(lambda: 'standbySetup' in views(), timeout=15)
         except AssertionError:
@@ -53,6 +89,7 @@ def exercise(f, port, code, local, apk, *, fold=False):
     tap(views()['standbySetup'])
     tap(views()['chkHandset'])
     assert views()['chkHandset'].get('checked') == 'true'
+    f.ws = f.standby_notices = large_text
     f.visible = True
     f.polls.clear()
     tap(views()['connectBtn'])
@@ -63,15 +100,20 @@ def exercise(f, port, code, local, apk, *, fold=False):
     hooked = True
     data = dict(vehicle=True, distance=1550, bearing=45, ground_mps=20, remaining_ms=3000)
     stop = threading.Event()
+    call = None
 
     def send():
         while not stop.wait(.45):
-            try:
-                push_json(f, dict(t='status', ok=True, game_hooked=hooked, phone_visible=False,
-                                  viewer=False, ws=True, batch_input=True, standby_notices=True,
-                                  drive=data))
-            except OSError:
-                pass  # Configuration changes can replace the reader.
+            # Standby UI and notification service subscribe independently.
+            status = dict(t='status', ok=True, game_hooked=hooked, phone_visible=False,
+                          viewer=False, ws=True, batch_input=True, standby_notices=True,
+                          drive=data, phone_call=call)
+            for connection in f.ws_connections.copy():
+                if connection not in f.ws_closed:
+                    try:
+                        push_json(f, status, connection)
+                    except OSError:
+                        pass  # Configuration changes can replace the reader.
 
     def panel(contains, name, expect=None):
         time.sleep(1.4)
@@ -91,7 +133,8 @@ def exercise(f, port, code, local, apk, *, fold=False):
             assert bounds('standby')[2:] == list(expect), bounds('standby')
             assert shell('pidof ' + APP) == pid, 'process restarted on display change'
             # Inspect the pixels too. Accessibility can report text hidden by clipping.
-            crop = emulator.screenshot().crop((x, y, r, b)).convert('L')
+            image = emulator.screenshot()
+            crop = image.crop((x, y, r, b)).convert('L')
             width, height = crop.size
             def bright(start, end):
                 return crop.crop((int(width*start), 10, int(width*end), height-10)).getextrema()[1]
@@ -101,9 +144,9 @@ def exercise(f, port, code, local, apk, *, fold=False):
                 assert bright(.56, .66) > 160, 'missing direction icon'
             else:
                 assert bright(.36, .46) > 160, 'missing cover icon'
-            for control in ('standbyMessages', 'standbyGallery', 'standbySetup', 'standbyShare'):
-                l, top, right, bottom = bounds(control)
-                assert 0 <= l < right <= expect[0] and b < top < bottom <= expect[1], (control, bounds(control))
+            density = int(re.findall(r'density: (\d+)', shell('wm density'))[-1])
+            boxes = check_actions(ui, density, image, split=expect[0] == 1968)
+            assert b < min(t for _, t, _, _ in boxes)
 
         print(name, description, (x, y, r, b), flush=True)
 
@@ -169,6 +212,69 @@ def exercise(f, port, code, local, apk, *, fold=False):
         panel('At waypoint', 'landscape')
         data = dict(vehicle=True)
         panel('Speed unavailable. Set a waypoint', 'legacy')
+        if large_text:
+            data = dict(vehicle=True, vehicle_mps=31.3, distance=15680, bearing=-31,
+                        road_m=38430, turn='keep_right', turn_m=435, remaining_ms=3000)
+            before = len(f.events)
+            shell('settings put system font_scale 2.0')
+            for name, size, density, split in (
+                    ('cover', '1080x2520', 480, False), ('narrow', '960x1450', 480, False),
+                    ('inner', '1968x2184', 420, True), ('short', '2160x840', 480, True),
+                    ('back', '1080x2520', 420, False)):
+                shell(f'wm size {size}; wm density {density}')
+                time.sleep(3)
+                ui = views()
+                image = emulator.screenshot()
+                capture('large-' + name)
+                assert image.size == tuple(map(int, size.split('x'))), (name, image.size)
+                assert 'Keep right in 435 m · 38.4 km remaining' in ui['driveInfo'].get('content-desc', '')
+                assert '804' in ids()
+                boxes = check_actions(ui, density, image, split=split)
+                x, y, r, b = map(int, re.findall(r'\d+', ui['driveInfo'].get('bounds')))
+                assert b < min(top for _, top, _, _ in boxes)
+                if name in ('cover', 'narrow'):
+                    # The final word of the long route detail occupies a second line.
+                    crop = image.crop((x, y, r, b)).convert('L')
+                    w, h = crop.size
+                    assert h >= round(160 * density / 160)
+                    for a, z in ((.64, .72), (.84, .92)):
+                        line = crop.crop((int(.7*w), int(a*h), int(.94*w), int(z*h)))
+                        assert line.getextrema()[1] > 180, name
+                print('Large text', name, boxes, flush=True)
+            # A simulated bottom cutout must leave all actions above it.
+            # emulator.main creates a fresh AVD and refuses an occupied port.
+            overlay = 'com.android.internal.display.cutout.emulation.double'
+            shell('cmd overlay enable --user 0 ' + overlay)
+            time.sleep(3)
+            display = shell('dumpsys window displays')
+            inset = re.search(r'mDisplayCutout=DisplayCutout\{insets=Rect\(0, (\d+) - 0, (\d+)\)', display)
+            assert inset and int(inset[2]) > 0, 'Missing simulated bottom display cutout'
+            ui = views()
+            image = emulator.screenshot()
+            boxes = check_actions(ui, 420, image)
+            assert max(b for _, _, _, b in boxes) <= image.height - int(inset[2]), boxes
+            capture('large-cutout')
+            print('Cutout insets', inset[1], inset[2], 'actions', boxes, flush=True)
+            call = dict(id=221, revision=1, phase='ringing', name='Harbor', remaining_ms=1600)
+            wait_for(lambda: '802' in ids() and 'callAnswer' in views())
+            incoming = views()
+            assert 'driveInfo' not in incoming
+            for key in ('callAnswer', 'callDecline'):
+                _, top, _, bottom = map(int, re.findall(r'\d+', incoming[key].get('bounds')))
+                assert bottom - top >= 126 and bottom <= min(b[1] for b in boxes)
+            capture('large-call')
+            call = None
+            wait_for(lambda: '802' not in ids() and 'driveInfo' in views())
+            ui = views()
+            assert 'Keep right in 435 m' in ui['driveInfo'].get('content-desc', '')
+            assert not any(path in ('/api/touch', '/api/input', '/api/unlock') for path, _ in f.events[before:])
+            assert not any(path == '/api/ws' and command.get('t') == 'phone_call'
+                           for path, command in f.events[before:])
+            print('Call notification and in-app controls cleared, guidance resumed', flush=True)
+            tap(ui['driveInfo'])
+            wait_for(lambda: 'miles per hour' in views()['driveInfo'].get('content-desc', ''))
+            tap(views()['driveInfo'])
+            wait_for(lambda: 'kilometres per hour' in views()['driveInfo'].get('content-desc', ''))
     finally:
         stop.set()
         worker.join(2)
@@ -179,9 +285,11 @@ def exercise(f, port, code, local, apk, *, fold=False):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--fold', action='store_true', help='exercise the disposable foldable AVD')
+    variant = parser.add_mutually_exclusive_group()
+    variant.add_argument('--large-text', action='store_true', help='exercise 200% text and touch bounds')
+    variant.add_argument('--fold', action='store_true', help='exercise the disposable foldable AVD')
     args = parser.parse_args()
     if args.fold:
         emulator.main(lambda *params: exercise(*params, fold=True), profile='pixel_9_pro_fold')
     else:
-        emulator.main(exercise)
+        emulator.main(lambda *params: exercise(*params, large_text=args.large_text))

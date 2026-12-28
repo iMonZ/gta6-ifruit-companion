@@ -1,15 +1,21 @@
 """Exercise the Linux helper's first-run and ownership contract without opening a browser."""
-from contextlib import ExitStack
+import argparse
+import hashlib
+import json
 import os
 import re
 import socket
+import ssl
 import subprocess
 import tempfile
 import threading
 import time
 import urllib.request
+from contextlib import ExitStack
+from http.client import HTTPConnection, HTTPSConnection
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE = ROOT / 'pengvin/ifruit-companion/native'
@@ -28,7 +34,65 @@ class Game(BaseHTTPRequestHandler):
         pass
 
 
-def run():
+def check_packaged_pairing(opener, desktop, port, mobile, apk):
+    """Exercise the actual QR pixels and bundled APK on disposable loopback listeners."""
+    def issue(path):
+        req = urllib.request.Request(desktop + path, data=b'', headers={
+            'Origin': desktop.rstrip('/'), 'X-iFruit-Setup': '1'})
+        with opener.open(req, timeout=4) as response:
+            png = response.read()
+        data = subprocess.check_output(['zbarimg', '-q', '--raw', '-'], input=png, stderr=subprocess.DEVNULL)
+        return urlsplit(data.decode().strip())
+
+    def state(android):
+        with opener.open(desktop + ('state?android=1' if android else 'state'), timeout=4) as response:
+            return json.load(response)
+
+    # A reissue cancels the older ticket of that type. Generating a
+    # secure code must leave the current web ticket available.
+    old_web = issue('qr').fragment
+    old_secure = parse_qs(issue('secure-qr').query, strict_parsing=True)['code'][0]
+    web = issue('qr')
+    assert web.geturl().split('#')[0] == f'http://127.0.0.1:{port}/setup' and web.fragment
+    with opener.open(f'http://127.0.0.1:{port}/iFruitCompanion.apk', timeout=5) as response:
+        assert response.read() == apk.read_bytes()
+    secure = issue('secure-qr')
+    assert (secure.scheme, secure.netloc) == ('ifruit', 'pair')
+    query = parse_qs(secure.query, strict_parsing=True)
+    assert query['host'] == [f'https://127.0.0.1:{mobile}']
+    assert 290 < state(False)['seconds'] <= 300
+    assert 50 < state(True)['seconds'] <= 60
+    assert not state(False)['paired'] and not state(True)['paired']
+
+    # The Android app pins the self-signed certificate in the QR. Check
+    # that fingerprint on each connection before sending the test code.
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    for android, prior, current in ((True, old_secure, query['code'][0]),
+                                    (False, old_web, web.fragment)):
+        assert prior and current and prior != current
+        assert not state(android)['paired']
+        for code, expected in ((prior, 403), (current, 200), (current, 403)):
+            conn = (HTTPSConnection('127.0.0.1', mobile, timeout=4, context=ctx) if android
+                    else HTTPConnection('127.0.0.1', int(port), timeout=4))
+            try:
+                if android:
+                    conn.connect()
+                    digest = hashlib.sha256(conn.sock.getpeercert(binary_form=True)).hexdigest()
+                    if query['cert'] != [digest]:
+                        raise AssertionError('Android relay certificate differs from QR')
+                conn.request('POST', '/pair', b'', {'Authorization': 'Pair ' + code})
+                response = conn.getresponse()
+                assert response.status == expected, (android, response.status)
+                response.read()
+            finally:
+                conn.close()
+        assert state(android)['paired']
+    print('Packaged APK, web and Android QR targets, lifetimes, certificate pin, replacement and single use passed')
+
+
+def run(packaged):
     with tempfile.TemporaryDirectory() as tmp, HTTPServer(('127.0.0.1', 0), Game) as game, ExitStack() as stack:
         # Android can poll the game while the browser fixture requests status.
         worker = threading.Thread(target=game.serve_forever, args=(.05,), daemon=True)
@@ -38,13 +102,17 @@ def run():
         folder = Path(tmp)
         config = folder / 'companion.json'
         config.write_text('{"token":"fixture-0123456789","pin":"0123"}')
-        helper = folder / 'relay'
-        subprocess.run(['go', 'build', '-mod=readonly', '-o', helper, '.'], cwd=NATIVE, check=True)
+        if packaged:
+            release = ROOT / 'dist' / ('v' + (ROOT / 'VERSION').read_text().strip())
+            helper = release / 'ifruit-relay-linux-x86_64'
+        else:
+            helper = folder / 'relay'
+            subprocess.run(['go', 'build', '-mod=readonly', '-o', helper, '.'], cwd=NATIVE, check=True)
         launcher = folder / 'xdg-open'
         launcher.write_text('#!/bin/sh\nprintf "%s" "$1" > "$OUTPUT"\n')
         launcher.chmod(0o700)
         output = folder / 'url'
-        env = dict(os.environ, PATH=tmp, OUTPUT=str(output), IFRUIT_NO_BROWSER='0')
+        env = dict(os.environ, PATH=tmp, IFRUIT_TLS='http', OUTPUT=str(output), IFRUIT_NO_BROWSER='0')
         http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         # Use the same phone port across launches to exercise the saved endpoint.
         port = '0'
@@ -97,6 +165,8 @@ def run():
                         with http.open(status, timeout=3) as response:
                             assert response.read() == b'{}'
                         assert Path(str(config) + '.paired').is_file()
+                        if packaged and endpoint == 'custom':
+                            check_packaged_pairing(http, url, port, mobile, release / 'iFruitCompanion.apk')
                 finally:
                     proc.stdin.close()
                     try:
@@ -115,4 +185,7 @@ def run():
 
 
 if __name__ == '__main__':
-    run()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--packaged', action='store_true',
+                        help='run the built Linux release and decode both QR codes with zbarimg')
+    run(parser.parse_args().packaged)

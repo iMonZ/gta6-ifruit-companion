@@ -5,6 +5,7 @@ import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
@@ -14,6 +15,9 @@ final class StandbyNotices implements WsClient.Listener {
     private final DriveDashboard dashboard;
     private final View card, date, brand, spacer, column;
     private final TextView name, body, clock;
+    private final LinearLayout actions, links;
+    private final View share;
+    private int safeX, safeTop, safeBottom;
     private final ImageView icon;
     private final PhoneAudio audio;
     private final PromptControls prompts;
@@ -38,6 +42,24 @@ final class StandbyNotices implements WsClient.Listener {
         });
         dashboard = standby.findViewById(R.id.driveInfo);
         column = standby.findViewById(R.id.standbyColumn);
+        actions = standby.findViewById(R.id.standbyActions);
+        links = standby.findViewById(R.id.standbyLinks);
+        share = standby.findViewById(R.id.standbyShare);
+        // Keep the wallpaper full bleed. Inset just the interactive content.
+        column.setOnApplyWindowInsetsListener((v, insets) -> {
+            android.view.DisplayCutout cutout = insets.getDisplayCutout();
+            int x = cutout == null ? 0 : Math.max(cutout.getSafeInsetLeft(), cutout.getSafeInsetRight());
+            int top = cutout == null ? 0 : cutout.getSafeInsetTop();
+            int bottom = Math.max(cutout == null ? 0 : cutout.getSafeInsetBottom(),
+                    insets.getMandatorySystemGestureInsets().bottom);
+            if (safeX != x || safeTop != top || safeBottom != bottom) {
+                safeX = x;
+                safeTop = top;
+                safeBottom = bottom;
+                resize();
+            }
+            return insets;
+        });
         spacer = standby.findViewById(R.id.standbySpacer);
         card = standby.findViewById(R.id.noticeCard);
         name = standby.findViewById(R.id.noticeName);
@@ -62,20 +84,58 @@ final class StandbyNotices implements WsClient.Listener {
         dashboard.setVisibility(driving ? View.VISIBLE : View.GONE);
         boolean compact = config.screenHeightDp < (driving ? 645 : 475) * Math.max(1, config.fontScale);
         boolean shortPrompt = compact && prompts.visible();
+        boolean shortWindow = config.screenHeightDp < 390;
         date.setVisibility(compact ? View.GONE : View.VISIBLE);
         brand.setVisibility(compact ? View.GONE : View.VISIBLE);
-        clock.setVisibility(shortPrompt || (driving && compact) ? View.GONE : View.VISIBLE);
+        clock.setVisibility(shortWindow || shortPrompt || (driving && compact) ? View.GONE : View.VISIBLE);
         spacer.setVisibility(shortPrompt ? View.GONE : View.INVISIBLE);
         clock.setTextSize(compact ? 44 : 82);
         float density = card.getResources().getDisplayMetrics().density;
-        int vertical = Math.round((shortPrompt ? 8 : 24) * density);
-        int horizontal = Math.round((config.screenWidthDp < 350 ? 12 : 26) * density);
-        column.setPadding(horizontal, vertical, horizontal, vertical);
+        int vertical = Math.round((shortWindow || shortPrompt ? 8 : 24) * density);
+        int horizontal = Math.round((config.screenWidthDp < 350 || config.fontScale > 1.3f ? 12 : 26) * density);
+        horizontal = Math.max(safeX, horizontal);
+        column.setPadding(horizontal, Math.max(safeTop, vertical), horizontal, Math.max(safeBottom, vertical));
+        int available = Math.round(config.screenWidthDp * density) - 2 * horizontal;
+        resizeActions(available, density, config.fontScale > 1.3f, shortWindow);
         ViewGroup.LayoutParams params = card.getLayoutParams();
-        params.width = config.screenWidthDp > 472 ? Math.round(420 * density)
+        params.width = available > 420 * density ? Math.round(420 * density)
                 : ViewGroup.LayoutParams.MATCH_PARENT;
         card.setLayoutParams(params);
         prompts.resize(params.width);
+    }
+
+    private void resizeActions(int available, float density, boolean largeText, boolean shortWindow) {
+        // On the inner display keep the centre clear between the two pairs.
+        // A short landscape window can use one row even without the gutter.
+        boolean split = available >= 540 * density;
+        boolean singleRow = split || (shortWindow && available >= 460 * density);
+        actions.setOrientation(singleRow ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        int maxWidth = singleRow ? 720 : largeText ? 460 : 330;
+        ViewGroup.LayoutParams bar = actions.getLayoutParams();
+        bar.width = available > maxWidth * density
+                ? Math.round(maxWidth * density) : ViewGroup.LayoutParams.MATCH_PARENT;
+        actions.setLayoutParams(bar);
+        int height = Math.round((largeText ? 54 : 48) * density);
+        LinearLayout.LayoutParams button = (LinearLayout.LayoutParams) share.getLayoutParams();
+        button.width = singleRow ? 0 : ViewGroup.LayoutParams.WRAP_CONTENT;
+        button.weight = split ? 27 : singleRow ? 38 : 0;
+        int padding = Math.round((split ? 6 : 16) * density);
+        share.setPadding(padding, share.getPaddingTop(), padding, share.getPaddingBottom());
+        button.height = height;
+        share.setLayoutParams(button);
+        LinearLayout.LayoutParams row = (LinearLayout.LayoutParams) links.getLayoutParams();
+        row.width = singleRow ? 0 : ViewGroup.LayoutParams.MATCH_PARENT;
+        row.weight = singleRow ? 100 - button.weight : 0;
+        row.height = height;
+        links.setLayoutParams(row);
+        links.findViewById(R.id.standbyGutter).setVisibility(split ? View.INVISIBLE : View.GONE);
+        weight(R.id.standbyMessages, split ? 20 : 42);
+        weight(R.id.standbyGallery, split ? 25 : 32);
+        weight(R.id.standbySetup, split ? 22 : 26);
+    }
+
+    private void weight(int id, int value) {
+        ((LinearLayout.LayoutParams) links.findViewById(id).getLayoutParams()).weight = value;
     }
 
     void start(CompanionClient connection, boolean feedback, WsClient live, boolean followEnabled) {

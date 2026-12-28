@@ -60,6 +60,10 @@ The native checks use Go with the race detector. Emulator tests require `zbarimg
 
 Before packaging, review the [open release checklist](release-checklist.md) for outstanding PengVIn feedback.
 
+After packaging on Linux x86-64, run `python3 scripts/test-native.py --packaged` with `zbarimg` installed. This exercises the release relay on loopback, checks its APK against the release file, decodes both QR images and verifies their countdowns, the Android certificate fingerprint, code replacement and single-use pairing.
+
+For a separate real-time expiry check, issue one unused code of each type on a disposable relay. Leave the setup page open, wait 61 seconds, then redeem each on its own endpoint. In the build 31 Linux package, the secure endpoint returned HTTP 403 and the web endpoint still returned HTTP 200. The automated package check reads the countdowns without waiting for expiry.
+
 Use the [unified release workflow](releasing.md) to sign, build, test and publish all platforms together. For local builds with the pinned APK, run `./scripts/package.sh`. See the [Vodka build guide](../vodka/asi/README.md) for the Windows toolchain.
 
 The optional Vodka check stages the patch and cross-compiles with `cargo-xwin`. The default emulator run rebuilds the APK and installs it on a temporary Android 16 device. With `IFRUIT_TEST_BUNDLED_APK=1`, it installs the signed APK downloaded from the QR setup page instead. Both runs check the downloaded bytes and use Android’s browser intent to open the pairing link. Set `KEYSTORE` for an existing signing key. The [Android test guide](../android/README.md#tests) lists the required SDK packages. Captures use the test pairing.
