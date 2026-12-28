@@ -143,3 +143,45 @@ After loading, we left the truck and opened the game camera. Trials 1–3 used s
 The [desktop observer procedure](../scripts/benchmark/README.md#live-camera-pro-recording) uses the desktop's monotonic clock between completed start and stop commands. Paired clips share a window. Count each runner and trial only once for host totals. The windows approximate the handset recording periods. Their differences cannot be interpreted as loss rates. The CSV uses `pg` for PengVIn and `vod` for Vodka. `viewers` counts handsets only. TCP figures sample the sending socket roughly every 160 ms. We omit the first three PengVIn windows and first Vodka window because TCP sampling did not cover them fully. A blank field means unavailable.
 
 Each copied MP4 matched its handset SHA-256. FFmpeg decoded every frame and the verifier checked the single silent square H.264 track, opening keyframe, increasing timestamps and frame count. To check movement, we scaled decoded frames to 32 × 32 grayscale. The CSV's `motion_pairs` counts consecutive pairs with mean absolute pixel change above 3 on a 0–255 scale. The small PengVIn pans produced just 6–10 such pairs per clip. Every wider pan produced at least 134. This checks for changing images and cannot establish smooth motion or stabilization.
+
+## Per-viewer camera pacing · build 21
+
+When a native relay socket write takes at least 80 ms, the relay now reduces the rate of timed camera pictures sent to that viewer for three seconds after the last slow write. The target interval follows the compressed picture size at roughly 4 Mbit/s, bounded between 33 and 100 ms. Actual bandwidth can exceed the target. The relay skips whole pictures without sleeping in the capture reader. It admits the first picture after a route change and resumes normal burst delivery when pressure clears. Pacing does not change the user's JPEG quality or the game capture rate.
+
+Previously the 48 KiB send buffer request only reached plain HTTP sockets because the HTTPS listener wrapped the connection in TLS. The relay now reaches the underlying TCP socket on both HTTPS listeners. It requests that limit for timing-capable subscriptions with pacing enabled. Kernel accounting and bytes already in flight mean observed send queues can exceed this size. Browser streams keep their prior behavior. Set `IFRUIT_CAMERA_PACING=0` before launching the native relay to restore the previous policy. The [measurement guide](../scripts/benchmark/README.md#camera-backpressure) describes optional diagnostics.
+
+### Same-sequence Wi-Fi replay
+
+We looped 300 pictures from a moving PengVIn clip at 44 pictures per second, with both handsets recording over the same router. Changing the replay rate changes playback speed. Each policy had two paired trials of approximately 22 seconds. Both devices ran a separate Android preview package from the build 21 sources. The relay used instrumented builds. For the original socket conditions the lab build omitted the send buffer request while retaining the counters. The first six trials ran in order before, cap, pace, pace, cap, before. The two pacing-only trials followed. One lighter paired trial per endpoint policy used the prior 25 Hz Vodka sequence. Wi-Fi conditions could vary between trials.
+
+| Policy and CSV label | Mean clip FPS | Recorded frames | Gaps over 250 ms | Worst gap | Peak sampled send queue |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original HTTPS behavior · before | 11.08 | 1,023 | 70 | 1,441 ms | 334,203 B |
+| Smaller buffer alone · cap | 10.37 | 945 | 80 | 1,555 ms | 169,046 B |
+| Pacing alone · only | 14.64 | 1,323 | 26 | 1,514 ms | 331,107 B |
+| Smaller buffer and pacing · pace | 15.22 | 1,367 | 27 | 1,102 ms | 208,994 B |
+
+Rates average the four unrounded clip rates per policy. [Phone measurements](flow-phones.csv) cover the recordings. [Relay measurements](flow-relay.csv) sum both subscriptions, including setup and file transfer time, with the maximum write time taken across both clients. A selected picture may be in flight at disconnect. These different windows cannot be subtracted to estimate missing packets.
+
+The combined policy had the best mean cadence and shortest worst gap. Pacing alone had one fewer gap over 250 ms. The smaller buffer by itself hurt cadence in this replay. We kept both changes together for the preview. In the lighter trials (`light1` original, `light2` combined), both phones stayed between 24.97 and 25.01 fps, with zero gaps above 250 ms and zero deliberate pacing skips.
+
+The baseline had socket writes lasting up to 2.60 s. The longest Android pause between finishing one picture and beginning the next was 7.54 ms across all high-load replays. Reading a picture could take more than a second. That locates a delay in delivery and reading, while leaving the radio, OS scheduling, TLS and TCP contributions unresolved. Counting slow reads alone is misleading because deliberate pacing also changes the time until the next picture.
+
+### Live confirmation on both games
+
+We then used the packaged native relay and plugins with the build 21 preview app. Both phones recorded simultaneously in the roadside scene, over HTTPS on router Wi-Fi with no ADB port mappings. We used the same isolated profiles, ADB connections, wider pan commands and host observation method described above. Each game had two 22-second paired sweeps at default JPEG quality 62 and two at the existing lower preset 45. We restored 62 and closed the games after testing. The desktop model service was paused during gameplay and restored afterward.
+
+| Game | Quality | Mean JPEG bytes | Mean clip FPS | Gaps over 250 ms | Worst clip gap | Worst publication gap |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| PengVIn | 62 | 38,403 | 12.60 | 38 | 1,375 ms | 61 ms |
+| PengVIn | 45 | 31,478 | 14.95 | 24 | 641 ms | 69 ms |
+| Stock Vodka | 62 | 15,681 | 14.53 | 48 | 1,470 ms | 44 ms |
+| Stock Vodka | 45 | 13,309 | 17.40 | 27 | 1,294 ms | 44 ms |
+
+Each row summarizes [four files from two shared windows](flow-live.csv). JPEG size averages the two desktop window means. The [relay counters](flow-subscriptions.csv) cover the camera subscriptions across both presets, including time outside recording. Handset numbers indicate disconnect order. Both desktop subscriptions showed zero pacing skips and zero replacements. The relay skipped 3,581 pictures by policy across the two PengVIn handset streams and 3,406 across the Vodka streams. Socket writes still took up to 1.27 s on PengVIn and 1.04 s on Vodka. The longest handoff between Android reads was 10.1 ms.
+
+These live runs confirm the packaged policy engages on both games. They lack a simultaneous control. Trial order was fixed and view content, bandwidth and Wi-Fi conditions changed. The smaller pictures were associated with fewer stalls, but image detail was not scored. Quality therefore stays under player control. The remaining long pauses still warrant work before a smooth recording claim.
+
+All 36 new physical recordings, including the 20 replay files, matched their transfer digests and decoded successfully with FFmpeg. Each contained its initial frame and all admitted pictures, with zero recording queue overflows. The total was 12,275 frames over 816 seconds. We removed the test clips and temporary packages from the phones after verification.
+
+The separately signed 1.0.0 build 21 APK (SHA-256 `b778a8afdd4e6503bdb1c1e33bc01cadd2d8653807dec8cade74e72c71cd000d`) passed the disposable Android 16 test for review, volume control, hold suppression, frame tagging, rejection of untagged input and saving on route change and backgrounding. Manual stop produced 27 frames, route change 26 and backgrounding 25. The emulator again reported an unavailable NVIDIA decoder during playback. The review assertions passed and independent FFmpeg decoding verified all 78 frames.

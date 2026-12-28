@@ -96,7 +96,15 @@ func TestSelfSignedTLSAndWSS(t *testing.T) {
 	defer l.Close()
 	s := &relay{public: l.Addr().String(), scheme: "https"}
 	s.connect("tcp4", game.Listener.Addr().String())
-	go serveWithTLS(l, cfg, s)
+	go serveWithTLS(l, cfg, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		socket, _ := r.Context().Value(clientKey{}).(*client)
+		if socket == nil || !socket.secure {
+			t.Error("HTTPS stream cannot reach limited listener socket")
+		} else if _, ok := socket.Conn.(*net.TCPConn); !ok {
+			t.Error("HTTPS stream cannot set TCP send buffer")
+		}
+		s.ServeHTTP(w, r)
+	}))
 
 	tr := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
 	client := &http.Client{Timeout: 2 * time.Second, Transport: tr}

@@ -36,6 +36,7 @@ func cameraRoute(part []byte) string {
 }
 
 type videoBody struct {
+	flow *cameraFlow
 	io.ReadCloser
 	pending  chan picture
 	done     chan struct{}
@@ -45,11 +46,15 @@ type videoBody struct {
 }
 
 func latestStream(body io.ReadCloser, camera bool) *videoBody {
+	return startStream(body, camera, nil)
+}
+
+func startStream(body io.ReadCloser, camera bool, flow *cameraFlow) *videoBody {
 	capacity := 1
 	if camera {
 		capacity = maxBurst
 	}
-	s := &videoBody{ReadCloser: body, pending: make(chan picture, capacity), done: make(chan struct{})}
+	s := &videoBody{flow: flow, ReadCloser: body, pending: make(chan picture, capacity), done: make(chan struct{})}
 	go func() {
 		defer close(s.done)
 		defer close(s.pending)
@@ -67,6 +72,9 @@ func latestStream(body io.ReadCloser, camera bool) *videoBody {
 				route = cameraRoute(part)
 			}
 			now := time.Now()
+			if flow != nil && !flow.admit(now, len(part), route, lastRoute) {
+				continue
+			}
 			keep := 0
 			if route != "" && route == lastRoute && now.Sub(last) < cameraWindow {
 				keep = capacity - 1
@@ -76,6 +84,9 @@ func latestStream(body io.ReadCloser, camera bool) *videoBody {
 			for len(s.pending) > keep {
 				select {
 				case <-s.pending:
+					if flow != nil {
+						flow.replaced.Add(1)
+					}
 				default:
 					break discard
 				}
@@ -104,7 +115,13 @@ func (s *videoBody) Read(p []byte) (int, error) {
 			}
 			s.preamble = false
 			if len(s.pending) != 0 && time.Since(part.at) >= cameraWindow {
+				if s.flow != nil {
+					s.flow.stale.Add(1)
+				}
 				continue
+			}
+			if s.flow != nil {
+				s.flow.selected.Add(1)
 			}
 			s.current = part.part
 		case <-pulse:

@@ -152,7 +152,10 @@ final class CameraClip {
                     mux.stop();
                     android.util.Log.i("iFruit", "Camera clip received=" + queue.received
                             + " timed=" + queue.timed + " sampled=" + queue.sampled
-                            + " overflow=" + queue.overflow + " encoded=" + output.count);
+                            + " overflow=" + queue.overflow + " encoded=" + output.count
+                            + " maxReadUs=" + queue.maxReadUs + " readsOver100ms=" + queue.slowReads
+                            + " maxHandoffUs=" + queue.maxHandoffUs
+                            + " handoffsOver100ms=" + queue.slowHandoffs);
                     return low;
                 } finally { mux.release(); }
             }

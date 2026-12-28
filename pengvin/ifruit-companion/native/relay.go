@@ -322,6 +322,15 @@ func (s *relay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// Never let caller-supplied idempotency keys make a POST replayable.
 		r.Header.Del("Idempotency-Key")
 		r.Header.Del("X-Idempotency-Key")
+		if r.URL.Path == "/stream" {
+			if c, _ := r.Context().Value(clientKey{}).(*client); c != nil {
+				defer func() {
+					if f := c.flow.Swap(nil); f != nil {
+						f.report()
+					}
+				}()
+			}
+		}
 		s.proxy.ServeHTTP(w, r)
 	default:
 		http.NotFound(w, r)
@@ -350,12 +359,18 @@ func (s *relay) connect(network, address string) {
 		ModifyResponse: func(resp *http.Response) error {
 			if resp.StatusCode == http.StatusOK && resp.Request.URL.Path == "/stream" && resp.Header.Get("X-iFruit-Framing") == "jpeg-v1" {
 				// Limit bytes already queued in the kernel as well as pending JPEGs.
-				if c, ok := resp.Request.Context().Value(clientKey{}).(*client); ok {
-					if tcp, ok := c.Conn.(*net.TCPConn); ok {
+				camera := resp.Request.Header.Get("X-iFruit-Camera-Timing") == "1"
+				var flow *cameraFlow
+				if c, _ := resp.Request.Context().Value(clientKey{}).(*client); c != nil {
+					if camera {
+						flow = newCameraFlow()
+						c.flow.Store(flow)
+					}
+					if tcp, ok := c.Conn.(*net.TCPConn); ok && flow.limitBuffer(c.secure) {
 						_ = tcp.SetWriteBuffer(48 << 10)
 					}
 				}
-				body := latestStream(resp.Body, resp.Request.Header.Get("X-iFruit-Camera-Timing") == "1")
+				body := startStream(resp.Body, camera, flow)
 				// Preserve exact byte framing for non-MIME consumers.
 				body.preamble = resp.Request.Header.Get("Accept") == "multipart/x-mixed-replace" && resp.ContentLength < 0
 				resp.Body = body

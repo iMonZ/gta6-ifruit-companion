@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -218,14 +219,21 @@ type limited struct {
 }
 type client struct {
 	net.Conn
-	free func()
-	once sync.Once
+	secure bool
+	flow   atomic.Pointer[cameraFlow]
+	free   func()
+	once   sync.Once
 }
 
 func (c *client) Close() error { c.once.Do(c.free); return c.Conn.Close() }
 func (c *client) Write(data []byte) (int, error) {
-	c.SetWriteDeadline(time.Now().Add(15 * time.Second))
-	return c.Conn.Write(data)
+	begin := time.Now()
+	c.SetWriteDeadline(begin.Add(15 * time.Second))
+	n, err := c.Conn.Write(data)
+	if f := c.flow.Load(); f != nil {
+		f.wrote(n, begin, time.Now())
+	}
+	return n, err
 }
 func (l limited) Accept() (net.Conn, error) {
 	for {
@@ -262,7 +270,11 @@ func serve(l net.Listener, h http.Handler) error {
 func serveWithTLS(l net.Listener, tlsCfg *tls.Config, h http.Handler) error {
 	srv := &http.Server{Handler: h, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, IdleTimeout: 15 * time.Second, MaxHeaderBytes: 16 << 10, ErrorLog: log.New(io.Discard, "", 0)}
 	srv.ConnContext = func(ctx context.Context, c net.Conn) context.Context {
-		return context.WithValue(ctx, clientKey{}, c)
+		socket := streamClient(c)
+		if socket != nil {
+			socket.secure = tlsCfg != nil
+		}
+		return context.WithValue(ctx, clientKey{}, socket)
 	}
 	cs := &connections{open: make(map[*client]bool)}
 	defer cs.closeAll()

@@ -470,6 +470,15 @@ public final class TransportTest {
     }
 
     private static void clipBurst() throws Exception {
+        ClipQueue measured = new ClipQueue(49);
+        measured.offerRead(cameraFrame(20_000), -900_000, 20_000);
+        measured.offerRead(cameraFrame(160_000), 21_000, 160_000);
+        measured.offerRead(cameraFrame(315_000), 312_000, 315_000);
+        measured.close();
+        measured.offerRead(cameraFrame(900_000), 612_000, 900_000);
+        assert measured.maxReadUs == 139_000 && measured.slowReads == 1;
+        assert measured.maxHandoffUs == 152_000 && measured.slowHandoffs == 1;
+        assert measured.received == 3;
         ClipQueue queue = new ClipQueue(49);
         MjpegStream.Jpeg jpeg = cameraFrame(0xABCDEF012345L);
         assert jpeg.publishedUs() == 0xABCDEF012345L;

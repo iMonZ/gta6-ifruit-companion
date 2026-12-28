@@ -18,6 +18,24 @@ final class ClipQueue {
     private boolean closed;
     private long baseUs = -1, startUs, lastUs, dueUs = PERIOD_US;
     int received, timed, overflow, sampled;
+    int slowReads, slowHandoffs;
+    long maxReadUs, maxHandoffUs;
+    private long previousReadUs = -1;
+
+    // Reader thread only. The first read may predate the recording tap.
+    synchronized void offerRead(MjpegStream.Jpeg frame, long beginUs, long endUs) {
+        if (closed) return;
+        long read = endUs - Math.max(0, beginUs);
+        if (read > 100_000) slowReads++;
+        maxReadUs = Math.max(maxReadUs, read);
+        if (previousReadUs >= 0) {
+            long handoff = beginUs - previousReadUs;
+            if (handoff > 100_000) slowHandoffs++;
+            maxHandoffUs = Math.max(maxHandoffUs, handoff);
+        }
+        previousReadUs = endUs;
+        offer(frame, endUs);
+    }
 
     ClipQueue(long route) {
         this.route = route;

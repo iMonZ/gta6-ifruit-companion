@@ -156,10 +156,13 @@ public final class MjpegStream implements Runnable {
             Jpeg next = new Jpeg();
             try {
                 while (true) {
+                    long begin = System.nanoTime();
                     next.read(input);
+                    long end = System.nanoTime();
                     synchronized (this) {
-                        if (recording != null)
-                            recording.offer(next, (System.nanoTime() - recordingStart) / 1000);
+                        if (recording != null && end >= recordingStart)
+                            recording.offerRead(next, (begin - recordingStart) / 1000,
+                                    (end - recordingStart) / 1000);
                         Jpeg recycle = pending;
                         if (recycle == null) {
                             recycle = spare;

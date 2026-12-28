@@ -1,4 +1,4 @@
-"""Replay 300 game pictures at 25 Hz, optionally releasing six at a time.
+"""Replay 300 game pictures at a fixed rate, optionally releasing six at a time.
 
 This is a synthetic loopback game endpoint for the native relay. Supply a private
 test config and a square MP4. Never use a live game config or a public listener.
@@ -63,9 +63,9 @@ class Fixture(BaseHTTPRequestHandler):
             try:
                 while True:
                     batch = 6 if self.server.burst.exists() else 1
-                    deadline = start + (index + batch - 1) * .04
+                    deadline = start + (index + batch - 1) / self.server.fps
                     time.sleep(max(0, deadline - time.monotonic()))
-                    self.wfile.write(b"".join(part(self.server.images[i % 300], i * 40000)
+                    self.wfile.write(b"".join(part(self.server.images[i % 300], i * 1_000_000 // self.server.fps)
                                               for i in range(index, index + batch)))
                     index += batch
             except (BrokenPipeError, ConnectionResetError):
@@ -90,9 +90,13 @@ if __name__ == "__main__":
     parser.add_argument("config", type=Path)
     parser.add_argument("--burst", type=Path, default=Path("burst"))
     parser.add_argument("--port", type=int, default=28768)
+    parser.add_argument("--fps", type=int, default=25, help="publication rate from 1 to 60")
     args = parser.parse_args()
+    if not 1 <= args.fps <= 60:
+        parser.error("--fps must be between 1 and 60")
     creds = json.loads(args.config.read_text())
     with ThreadingHTTPServer(("127.0.0.1", args.port), Fixture) as game:
+        game.fps = args.fps
         game.auth = "Bearer " + creds["token"] + ":" + creds["pin"]
         game.images = list(pictures(args.clip))
         game.burst = args.burst

@@ -236,3 +236,16 @@ python3 scripts/benchmark/clips.py --motion clip.mp4
 Record the start and end of each interval on the desktop with `time.monotonic_ns() // 1000` when the respective phone taps have been sent. Stop the observer after the last interval. The window is half open. The observer keeps arrival times, route numbers, host publication timestamps and JPEG lengths only. Untimed parts contribute no rows. Use the native fixed-length multipart format and keep each run on one camera route. A missing picture at the desktop viewer can inflate the reported publication gap. The count is a lower bound on publications observed during the run. Do not subtract host and handset clocks or interpret nominal window counts as exact packet loss.
 
 For a paired run, trigger the same action concurrently on both devices and record one window. Also run each device alone with the other connection closed. Compare received, sampled, overflow and encoded counts from the Android `Camera clip` log with MP4 packet counts and source intervals. Verify movement in the decoded image. Report the JPEG sizes and scene changes since identical pan commands can produce different traffic.
+
+### Camera backpressure
+
+The native relay has two environment switches. Set them before starting the process.
+
+* `IFRUIT_CAMERA_TRACE=1` logs one anonymous summary when a timing-capable subscription closes. Each summary covers the entire subscription including setup and transfers. Keep the rest of the relay log private.
+* `IFRUIT_CAMERA_PACING=0` restores previous delivery, including the OS send buffer on HTTPS. Leave it unset for normal pacing. It is independent of tracing.
+
+To repeat the stress replay, follow the camera replay procedure above with `--fps 44` on `clip_source.py` and no burst file. Use one reference throughout the comparison. This changes the publication interval and playback speed. The default remains 25 pictures per second. Use only the disposable configuration and test package. Run the same two handsets concurrently with fresh connections per trial. Alternate policies and repeat in reverse order. Periodically sample the relay's sending sockets with `ss -Hnti` and record the peer, send queue, smoothed RTT and bytes sent. Discard identifiers before sharing any results.
+
+In a relay summary, `input` counts complete pictures parsed on the game side. `replaced` counts pending pictures displaced by newer ones. `stale` counts pictures the downstream reader skipped because a fresher one was available after 32 ms. `paced` counts intentional omissions during backoff. `selected` counts pictures picked for transmission, including a possible partial last write. A few pictures may still be pending at shutdown. `socketBytes` counts bytes written to TCP including TLS overhead. `writes80ms` and `maxWriteUs` measure socket calls. They do not measure acknowledgements or individual frame latency.
+
+On Android, filter the app's own log for `Camera clip`. Read time includes waiting for data, TLS, parsing a complete multipart picture and thread scheduling. The first read is clipped to the recording start. Handoff time spans from completion of one read until the next begins, including queuing work. The two counters use a strict 100 ms threshold. Compare these values against the desktop observer and decoded MP4s. Deliberate pacing can also create slow reads.
