@@ -2,6 +2,10 @@
 
 In **Share to game**, choose the required transport before granting screen capture. Select a single app, then return to iFruit after the trial. If the session has ended, use **Share to game → Last stream**. Read [the measurement definitions](../android/README.md#measure-a-sharing-session) before comparing values.
 
+## Session feedback in build 40
+
+**Last stream → Session** reports the longest measured acceptance wait and how many exceeded 250 ms for each transport. A slow reply may reflect time spent waiting to read it on the handset. See the [eight Wi-Fi trials](feedback.md) for the first keyframe, regular delivery and the limits of these measurements.
+
 ## Physical device exercise
 
 Both handsets used a separate 0.9.0 preview package in an isolated PengVIn game session. The preview used the application reporting code with no per-frame log instrumentation. We exercised the in-game Android tile with the moving [Parkrun replay](camera-latency.md). Each device used the router WLAN and had no ADB forward or reverse mappings. The REDMAGIC used USB instrumentation. Fold7 used wireless ADB. These are short functional checks, not controlled speed comparisons.

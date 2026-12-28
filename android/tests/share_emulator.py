@@ -91,12 +91,17 @@ def exercise(f, port, code, local, apk):
     wait_for(lambda: len(f.polls) >= 3, timeout=18)
     print('Secure pairing confirmed')
     if previous:
-        shell('am force-stop ' + APP)
+        # Leave the original QR-launched task in Android's history. A force-stop
+        # removes it and hides stale pairing prompts on the next normal launch.
+        shell('am start -W -n com.gta6.ifruit.testgrid/.GridActivity')
+        shell('am start -W -n ' + APP + '/.MainActivity')
+        wait_for(lambda: 'handle' in views(), timeout=15)
         adb('install', '--no-incremental', '-r', apk)
         f.polls.clear()
+        shell('am start -W -n com.gta6.ifruit.testgrid/.GridActivity')
         shell('am start -W -n ' + APP + '/.MainActivity')
         wait_for(lambda: len(f.polls) >= 3, timeout=18)
-        assert not f.bad_auth
+        assert not f.bad_auth and 'connectBtn' not in views(), 'stale pairing after upgrade'
         print('Secure connection resumed after upgrade')
     for briefly_plugged in (True, False):
         power(False)
@@ -112,6 +117,29 @@ def exercise(f, port, code, local, apk):
             print('Second grant replaced the previous powered report', battery)
         click('android:id/button1')
     assert not f.bad_auth
+    # Reproduce a phone restoring the original QR launch after package replacement.
+    # The emulator sometimes drops that task during install, so exercise the
+    # observed CLEAR_TASK sequence explicitly as well. Do not redeem the old code.
+    shell('am', 'start', '-W', '-f', '0x10008000', '-a', 'android.intent.action.VIEW',
+          '-c', 'android.intent.category.BROWSABLE', '-d', "'" + link + "'")
+    assert views()['connectBtn'].get('text') == 'Pair this phone'
+    shell('am start -W -n com.gta6.ifruit.testgrid/.GridActivity')
+    f.polls.clear()
+    shell('am start -W -n ' + APP + '/.MainActivity')
+    wait_for(lambda: len(f.polls) >= 3, timeout=18)
+    assert 'connectBtn' not in views() and not f.bad_auth
+    print('Normal launch retired the restored proposal and reconnected')
+    # A new explicit request must still open confirmation on a paired device.
+    with urllib.request.urlopen(request, timeout=5) as res:
+        fresh = subprocess.check_output(['zbarimg', '-q', '--raw', '-'], input=res.read()).decode().strip()
+    assert fresh != link
+    shell('am', 'start', '-W', '-a', 'android.intent.action.VIEW',
+          '-c', 'android.intent.category.BROWSABLE', '-d', "'" + fresh + "'")
+    assert views()['connectBtn'].get('text') == 'Pair this phone'
+    shell('am start -W -n com.gta6.ifruit.testgrid/.GridActivity')
+    shell('am start -W -n ' + APP + '/.MainActivity')
+    assert views()['connectBtn'].get('text') == 'Pair this phone'
+    print('Fresh pairing link still asks for confirmation across normal launches')
 
 
 def capture(f, briefly_plugged):

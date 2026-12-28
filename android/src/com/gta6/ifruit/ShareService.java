@@ -357,6 +357,9 @@ public final class ShareService extends Service {
                     if (video == null) {
                         video = new ShareAvc(gpu);
                         transport.beginMotion();
+                        // Return to the worker so queued projection callbacks
+                        // can replace the old image before the first IDR.
+                        if (motion.deferFirst(SystemClock.elapsedRealtime())) return false;
                     } else {
                         boolean refresh = transport.takeSync();
                         video.adjust(refresh, transport.behind());

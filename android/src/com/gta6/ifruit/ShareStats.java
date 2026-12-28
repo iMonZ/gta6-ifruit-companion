@@ -15,11 +15,25 @@ final class ShareStats {
     static final int WINDOW = 256;
     private static final class Series {
         final long[] recent = new long[WINDOW];
-        int count;
+        int count, slow;
+        long peak;
         void add(long nanos) {
-            if (nanos >= 0) recent[count++ % WINDOW] = nanos;
+            if (nanos < 0) return;
+            recent[count++ % WINDOW] = nanos;
+            if (nanos > 250_000_000L) slow++;
+            peak = Math.max(peak, nanos);
         }
         long[] copy() { return Arrays.copyOf(recent, Math.min(count, WINDOW)); }
+    }
+
+    private static final class Totals {
+        final int count, slow;
+        final long peak;
+        Totals(Series series) {
+            count = series.count;
+            slow = series.slow;
+            peak = series.peak;
+        }
     }
 
     private final Series encode = new Series();
@@ -61,10 +75,14 @@ final class ShareStats {
     // request must never hold up the next packet while formatting a number.
     synchronized Snapshot snapshot(long now) {
         long[][] samples = new long[feedback.length][];
-        for (int i = 0; i < samples.length; i++) samples[i] = feedback[i].copy();
+        Totals[] totals = new Totals[feedback.length];
+        for (int i = 0; i < samples.length; i++) {
+            samples[i] = feedback[i].copy();
+            totals[i] = new Totals(feedback[i]);
+        }
         return new Snapshot(latest, sent.clone(), bytes, refreshes,
                 latest == null ? 0 : Math.max(0, (stopped ? end : now) - first),
-                encode.copy(), samples, battery);
+                encode.copy(), samples, totals, battery);
     }
 
     static final class Snapshot {
@@ -74,10 +92,11 @@ final class ShareStats {
         final int refreshes;
         final long[] encode;
         final long[][] feedback;
+        private final Totals[] totals;
         final String battery;
 
         Snapshot(Path latest, int[] sent, long bytes, int refreshes, long duration,
-                long[] encode, long[][] feedback, String battery) {
+                long[] encode, long[][] feedback, Totals[] totals, String battery) {
             this.latest = latest;
             this.sent = sent;
             this.bytes = bytes;
@@ -85,6 +104,7 @@ final class ShareStats {
             this.duration = duration;
             this.encode = encode;
             this.feedback = feedback;
+            this.totals = totals;
             this.battery = battery;
         }
 
@@ -112,11 +132,15 @@ final class ShareStats {
                 if (sent[i] == 0) continue;
                 text.append("\n\n").append(path.label).append("\n").append(sent[i])
                         .append(" sent · Relay feedback\n").append(timing(feedback[i]));
+                Totals all = totals[i];
+                if (all.count > 0) text.append(String.format(Locale.US,
+                        "\nSession · %d of %d over 250 ms · %.1f ms max",
+                        all.slow, all.count, all.peak / 1e6));
             }
             text.append("\n\nRefresh replies received · ").append(refreshes);
             return text.append("\n\nFeedback runs from the start of a picture upload until the phone "
                     + "reads its acceptance. This includes waiting to check replies. Display time is unknown."
-                    + "\n\nTimings use up to the last " + WINDOW + " samples per measurement. "
+                    + "\n\nMedian and p95 use up to the last " + WINDOW + " samples per measurement. "
                     + "95% of samples took at most the p95 time. Totals cover the session.").toString();
         }
     }

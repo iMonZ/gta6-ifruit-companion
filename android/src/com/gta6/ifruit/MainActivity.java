@@ -85,6 +85,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     private long openingSince = -1;
     private Button connect;
     private boolean resumed, editing, sleeping, hapticsEnabled;
+    private boolean restoredTicket;
     private int pairingAttempt;
     private boolean unpairing;
     private String pairingCode = "", pairingCert = "";
@@ -485,8 +486,15 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         }
         Object retained = getLastNonConfigurationInstance();
         if (retained instanceof Config.Parsed) showProposal((Config.Parsed) retained);
-        else if (saved == null) applyExtras(getIntent());
-        else if (saved.getBoolean("editing")) showSetup();
+        else if (saved == null) {
+            Intent launch = getIntent();
+            applyExtras(launch);
+            // An in-place update can recreate the QR-launched task with
+            // CLEAR_TASK before Android delivers the normal launcher tap.
+            restoredTicket = editing && !pairingCode.isEmpty() && Config.configured(this)
+                    && (launch.getFlags() & (Intent.FLAG_ACTIVITY_CLEAR_TASK
+                    | Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)) != 0;
+        } else if (saved.getBoolean("editing")) showSetup();
         else if (saved.getBoolean("sleeping")) {
             sleeping = true;
             standbyCapable = saved.getBoolean("standbyCapable");
@@ -537,6 +545,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     }
 
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) restoredTicket = false;
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 fingerDown = true;
@@ -581,6 +590,20 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (unpairing || requestingShare || ShareService.sharing()) return;
+        boolean restored = restoredTicket;
+        restoredTicket = false;
+        if (restored && editing && !pairingCode.isEmpty() && Config.configured(this)
+                && intent.getData() == null && !intent.hasExtra("host")
+                && (intent.getAction() == null || Intent.ACTION_MAIN.equals(intent.getAction()))) {
+            // This may run either side of the first resume. Let the next
+            // onResume reconnect with saved access without redeeming a code.
+            setIntent(intent);
+            pairingAttempt++;
+            setTicket("");
+            editing = false;
+            setup.setVisibility(View.GONE);
+            return;
+        }
         applyExtras(intent);
     }
 
@@ -773,6 +796,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     }
 
     private void showSetup() {
+        restoredTicket = false;
         setTicket("");
         pairingAttempt++;
         legacy.setChecked(Config.legacyQuery(this));
@@ -814,6 +838,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     }
 
     private void pair() {
+        restoredTicket = false;
         if (unpairing) return;
         Config.Parsed p = Config.parseInput(host.getText().toString(), token.getText().toString(),
                 pin.getText().toString());

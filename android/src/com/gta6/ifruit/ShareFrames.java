@@ -78,16 +78,28 @@ final class ShareFrames {
     // A short menu transition should never pay codec startup cost.
     static final class Motion {
         private int consecutive;
-        private long last;
+        private long last, stillDeadline;
         private boolean disabled;
 
         boolean change(long now) {
             consecutive = now - last <= 120 ? Math.min(6, consecutive + 1) : 1;
             last = now;
+            stillDeadline = 0;
             return !disabled && consecutive >= 6;
         }
 
-        boolean idle(long now) { return now - last >= 400; }
+        // If setup took two frame periods, encoding and upload can easily
+        // exhaust the relay's 100 ms freshness allowance. Keep the encoder
+        // ready for a new picture. If motion stopped, publish a JPEG soon.
+        boolean deferFirst(long ready) {
+            if (ready - last < 66) return false;
+            stillDeadline = ready + 66;
+            return true;
+        }
+
+        boolean idle(long now) {
+            return stillDeadline != 0 ? now >= stillDeadline : now - last >= 400;
+        }
         void failed() { disabled = true; }
     }
 }

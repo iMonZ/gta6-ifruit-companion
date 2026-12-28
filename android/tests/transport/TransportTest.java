@@ -332,6 +332,9 @@ public final class TransportTest {
                 ack.doFinal(new byte[]{0, (byte)204}, 0, 2, reply, 12);
                 for (int i = 0; i < 2; i++)
                     peer.send(new java.net.DatagramPacket(reply, reply.length, packet.getSocketAddress()));
+                // The peer already sent the reply. A late phone poll alone
+                // can put it in the slow tail even on a loopback connection.
+                Thread.sleep(410);
                 int udp = ShareStats.Path.UDP.ordinal();
                 for (int i = 0; i < 100 && stats.snapshot(0).feedback[udp].length == 0; i++) {
                     stream.poll(220, policy);
@@ -348,6 +351,7 @@ public final class TransportTest {
                 } catch (IOException expected) { /* reset with JPEG and resume AVC on TCP */ }
                 ShareStats.Snapshot data = stats.snapshot(System.nanoTime());
                 if (data.sent[udp] != 2 || data.feedback[udp].length != 1 || data.refreshes != 0
+                        || data.feedback[udp][0] < 400_000_000L || !data.report().contains("1 of 1 over 250 ms")
                         || data.bytes != ShareDatagram.FRAGMENT + 11)
                     throw new AssertionError("UDP report included probe, duplicate or proactive refresh");
             }

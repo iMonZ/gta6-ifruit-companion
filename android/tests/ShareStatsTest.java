@@ -34,6 +34,21 @@ public final class ShareStatsTest {
         java.util.Arrays.sort(recent);
         if (recent.length != ShareStats.WINDOW || recent[0] != 10000 - recent.length
                 || recent[recent.length-1] != 9999) throw new AssertionError("window did not rotate");
+        ShareStats tail = new ShareStats();
+        tail.sent(UDP, 16, 0);
+        tail.reply(UDP, 410_000_000L, false);
+        tail.reply(UDP, 999_000_000L, true);
+        tail.reply(UDP, 250_000_000L, false);
+        tail.reply(UDP, -1, false);
+        ShareStats.Snapshot initial = tail.snapshot(1);
+        for (int i = 0; i < 300; i++) tail.reply(UDP, 20_000_000L, false);
+        tail.sent(TCP, 10, 1);
+        tail.reply(TCP, 300_000_000L, false);
+        String report = tail.snapshot(2).report();
+        if (!report.contains("20.0 ms p95") || !report.contains("1 of 302 over 250 ms · 410.0 ms max")
+                || !report.contains("1 of 1 over 250 ms · 300.0 ms max")
+                || !initial.report().contains("1 of 2 over 250 ms · 410.0 ms max"))
+            throw new AssertionError(report);
         System.out.println("Share report tests passed");
     }
 }

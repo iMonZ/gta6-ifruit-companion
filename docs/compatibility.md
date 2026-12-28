@@ -26,6 +26,16 @@ The [build 22 dashboard checks](driving.md#foldable-layout-checks--december-28-2
 
 The [build 27 save tests](camera-pro.md#blocked-saves-and-finalization--build-27) used the signed APK in Android 16 emulators. An in-place upgrade from build 26 retained pairing, playback, recording details and the original MP4. The [build 28 recording tests](camera-clock.md) also verified a signed 27 to 28 upgrade in emulation and measured both handset previews against replayed footage. No physical device upgrade was performed.
 
+## Android reconnect after an update · build 40
+
+If you already paired, open iFruit from its icon after updating. It should reconnect with saved access. A fresh QR link still asks you to confirm **Pair this phone**.
+
+Both handset previews reopened a used pairing request after an in-place update from build 39. Force-stopping the app hid the failure. On REDMAGIC, Android restored the QR launch with CLEAR_TASK before delivering the normal launch. When an already configured app receives a plain launch after such a restoration, build 40 can dismiss the untouched request and reconnect. Opening setup, touching the screen or starting pairing cancels this behavior. The app never redeems the restored code automatically.
+
+We installed corrected previews over the affected builds on both handsets. Both reconnected over router Wi-Fi. After opening a fresh pairing link, switching apps and reopening iFruit, both retained confirmation and paired after the tap. The installed user apps were left in place.
+
+The [Android 16 test](../android/tests/share_emulator.py) separately upgraded signed build 39 to signed build 40 without a preparatory force-stop. Saved access worked. Because the emulator does not always restore the QR launch, the test also explicitly replays the observed launch sequence and checks a fresh proposal across app switches.
+
 ## Installation evidence · December 28, 2026
 
 The installer ZIP includes an optional Python installer. It checks the x64 file headers, the VISE 0.9.8 bundle layout, both retail profiles, common conflicting mods and the packaged plugin digest. Check the ZIP against the distribution checksums before running it. The embedded digest detects mismatched files after extraction. It cannot authenticate the archive itself.

@@ -541,3 +541,28 @@ OPENBLAS_NUM_THREADS=1 python3 scripts/benchmark/clip_offset.py original.mp4 cop
 ```
 
 The script reports the number of matching pictures and the 10th, 50th and 90th percentiles of original minus copy presentation time in milliseconds. It compares 32 × 32 grayscale thumbnails within 2.5 seconds, up to 2,000 pictures per movie. Both pictures must select each other as nearest neighbours. Mean squared error must be below 2, with the next match for the original worse by more than 1. The script declines estimates below ten matches. Check the spread, motion and scene repetition before drawing conclusions. Static scenes or repeated loops can be ambiguous. An offset measures alignment of saved video, not transport latency or the number of missing pictures.
+
+## UDP feedback and the first keyframe
+
+Replay the [build 39 and 40 measurements](../../docs/feedback.md) from the repository root. The first command needs only the Python standard library.
+
+```sh
+python3 scripts/benchmark/feedback.py docs/feedback-40.json.gz
+python3 -m unittest discover -s scripts/benchmark -p test_feedback.py
+```
+
+The gzipped JSON contains one object per continuous UDP burst. Each `phone` and `host` row has elapsed microseconds, an event number, the picture sequence and a numeric value. Time origins are independent. A new UDP connection needs a new object because sequence numbers restart.
+
+| Event | Measurement point | Value |
+| --- | --- | --- |
+| Phone 0 | Entry to the nonblocking feedback poll, sequence is last picture sent | Last acknowledged sequence |
+| Phone 1 | Start of a send, before fragment encryption | AVC bytes |
+| Phone 2 | After the final fragment write | Capture time in ms relative to first video capture |
+| Phone 3 | After authenticating a fresh reply | Response code |
+| Phone 4 | Requesting a refresh, sequence is last picture sent | Most recent status in this poll, zero for silence |
+| Host 5 | Complete picture just before insertion in the relay queue | AVC bytes |
+| Host 6 | After writing the reply datagram | Response code |
+
+The `receiver` rows contain elapsed milliseconds from the start request, request type and body length at the HTTP fixture. Nonempty `frame` requests are decoded stills and `avc` requests carry encoded video. Heartbeats are excluded. No media, addresses, ports, pairing codes or absolute device timestamps are in the input.
+
+For new measurements, buffer the phone events locally until the share stops. Keep the relay trace in RAM. Use a monotonic clock on each endpoint. Replay the same moving clip through single-app projection and obtain **Last stream** after each run. Check that the video counts and the last 256 samples' p95 agree with the joined trace. Build 40 additionally shows the count and maximum across all timed acceptances. Allow for rounding and the small interval between recording each diagnostic event and the corresponding app measurement. Do not combine two sessions or treat a missing final poll as a rejected picture.
