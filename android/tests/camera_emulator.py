@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
+import xml.etree.ElementTree as ET
 
 from PIL import Image, ImageDraw
 import emulator
@@ -72,6 +73,7 @@ def decode(path, label):
             seen.add(max(range(32), key=lambda x: frame.getpixel((x, 13))[0]))
         assert len(seen) >= 3, 'frozen clip'
         print(label, len(stamps), 'frames,', stamps[-1], 'seconds,', len(seen), 'marker positions')
+        return stamps
 
 
 def exercise(f, port, code, local, apk):
@@ -101,10 +103,17 @@ def exercise(f, port, code, local, apk):
     tap(ui['connectBtn'])
     wait_for(lambda: 'camRecord' in views(), timeout=14)
     done = threading.Event()
+    skip = threading.Event()
 
     def animate():
         i = 0
         while not done.wait(.08):
+            if skip.is_set():
+                # Withhold four 80 ms updates, then resume on the original timeline.
+                skip.clear()
+                i += 4
+                if done.wait(.32):
+                    break
             frame = frames[i % len(frames)]
             if f.frame_route == 49:
                 stamp = b'\xff\xef\x00\x14IFTS1:%012X' % (i * 80_000)
@@ -119,18 +128,19 @@ def exercise(f, port, code, local, apk):
         assert buttons['camReview'].get('enabled') == 'false'
         before = saved()
         tap(buttons['camRecord'])
-        time.sleep(1.5)
+        time.sleep(.7)
+        skip.set()
+        time.sleep(1.3)
         capture('recording')
         assert recording(buttons['camRecord'])
         shell('input keyevent KEYCODE_VOLUME_DOWN')
         wait_for(lambda: len(saved() - before) == 1)
         path, = saved() - before
-        decode(path, 'manual')
+        stamps = decode(path, 'manual')
         tap(views()['camReview'])
-        def replay():
-            xml = shell('uiautomator dump /data/local/tmp/movie.xml >/dev/null 2>&1 && cat /data/local/tmp/movie.xml 2>/dev/null || true')
-            return 'replay' in xml.lower()
-        wait_for(replay, 25)
+        def dialog():
+            return shell('uiautomator dump /data/local/tmp/movie.xml >/dev/null 2>&1 && cat /data/local/tmp/movie.xml 2>/dev/null || true')
+        wait_for(lambda: 'replay' in dialog().lower(), 25)
         capture('review')
         # Check actual media pixels after playback, not only the completion callback.
         player = emulator.screenshot().convert('RGB').resize((100, 100))
@@ -138,6 +148,20 @@ def exercise(f, port, code, local, apk):
         assert b > 130 and r < 85, (r, g, b)
         r, g, b = player.getpixel((50, 60))
         assert g > 120 and r < 85, (r, g, b)
+        button = next(n for n in ET.fromstring(dialog()).iter('node') if n.get('text', '').lower() == 'details')
+        tap(button)
+        text = dialog()
+        assert f'{len(stamps)} frames over' in text and 'Recording details' in text
+        gaps = [round((b - a) * 1_000_000) for a, b in zip(stamps, stamps[1:])]
+        longest = max(gaps) / 1_000_000
+        assert longest >= .39
+        assert f'Intervals over 250 ms · {sum(g > 250_000 for g in gaps)}' in text
+        excess = int(re.search(r'Extra time beyond 250 ms · (\d+) ms', text)[1])
+        assert abs(excess - sum(max(0, g - 250_000) for g in gaps) / 1000) <= 1
+        interval = int(re.search(r'Longest frame interval (\d+) ms', text)[1])
+        assert abs(interval - longest * 1000) <= 1
+        capture('details')
+        shell('input keyevent BACK')
         shell('input keyevent BACK')
         wait_for(lambda: 'camRecord' in views())
         before = saved()

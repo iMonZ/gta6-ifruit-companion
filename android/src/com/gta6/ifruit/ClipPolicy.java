@@ -17,4 +17,42 @@ final class ClipPolicy {
     static boolean playable(int frames, long lengthUs, boolean hasKey) {
         return hasKey && frames >= 2 && lengthUs >= 250_000;
     }
+
+    /** Summarize the saved track in constant memory, independently of encoder counters. */
+    static final class Timeline {
+        private int count, pauses;
+        private long last, longest, longestAt, excess;
+
+        boolean add(long timeUs, long bytes, boolean sync) {
+            if (bytes <= 0 || (count == 0 ? timeUs != 0 || !sync : timeUs <= last)) return false;
+            long gap = timeUs - last;
+            if (gap > 250_000) {
+                pauses++;
+                excess += gap - 250_000;
+            }
+            if (gap > longest) {
+                longest = gap;
+                longestAt = last;
+            }
+            last = timeUs;
+            count++;
+            return true;
+        }
+
+        boolean complete(int encoded, long spanUs) {
+            // The MP4 track timescale may round presentation times.
+            return count == encoded && count >= 2 && spanUs >= 250_000
+                    && Math.abs(last - spanUs) <= 1_000;
+        }
+
+        String details() {
+            String timing = String.format(java.util.Locale.US,
+                    "%d frames over %.2f seconds\nLongest frame interval %d ms at %.2f s",
+                    count, last / 1_000_000.0, Math.round(longest / 1000.0), longestAt / 1_000_000.0);
+            if (pauses == 0) return timing + "\nNo intervals over 250 ms";
+            return timing + "\nIntervals over 250 ms · " + pauses
+                    + "\nExtra time beyond 250 ms · " + Math.round(excess / 1000.0) + " ms"
+                    + "\n\nLong intervals can make motion look uneven.";
+        }
+    }
 }

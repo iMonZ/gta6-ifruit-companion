@@ -11,6 +11,14 @@ Use the in-game phone camera on your Android handset. The app records the moving
 
 Gyro smoothing affects how the game responds to hand movement. It cannot remove shake that comes from the game itself or restore missing frames.
 
+## Check a recording
+
+In build 23, open **Last clip → Details** to pause playback and inspect the recording. The longest frame interval tells you where to look for a pause. For example, “600 ms at 3.20 s” means the frame shown 3.2 seconds into the clip stayed on screen for 0.6 seconds before the next frame. That adds 350 ms to the total waiting time beyond 250 ms. Intervals at or below the threshold contribute zero.
+
+The app measures the saved video from its first frame to its last frame. It excludes any hold after the last frame. These numbers cannot diagnose the network or distinguish two identical pictures. They describe the clip at save time. Older clips without saved timing details still play.
+
+The app reopens the pending MP4 on a worker thread before it appears in Movies. It checks for a single 512 × 512 AVC track, a sync sample at time zero, positive sample sizes, increasing timestamps, the expected frame count and a final timestamp within 1 ms of the encoder span. It discards failed recordings and keeps the last successful entry. This checks the MP4 structure. Full decoding is a separate test.
+
 ## Physical keys
 
 Both settings start off. Open **Setup**, choose the combination you want and tap **Save and connect**.
@@ -185,3 +193,20 @@ These live runs confirm the packaged policy engages on both games. They lack a s
 All 36 new physical recordings, including the 20 replay files, matched their transfer digests and decoded successfully with FFmpeg. Each contained its initial frame and all admitted pictures, with zero recording queue overflows. The total was 12,275 frames over 816 seconds. We removed the test clips and temporary packages from the phones after verification.
 
 The separately signed 1.0.0 build 21 APK (SHA-256 `b778a8afdd4e6503bdb1c1e33bc01cadd2d8653807dec8cade74e72c71cd000d`) passed the disposable Android 16 test for review, volume control, hold suppression, frame tagging, rejection of untagged input and saving on route change and backgrounding. Manual stop produced 27 frames, route change 26 and backgrounding 25. The emulator again reported an unavailable NVIDIA decoder during playback. The review assertions passed and independent FFmpeg decoding verified all 78 frames.
+
+## Camera delivery comparison · build 22
+
+The [controlled replay and live sweeps](camera-pacing.md) compared stronger backoff and spaced writes with current pacing in 40 clips. Neither candidate consistently improved motion on both games and phones. The packaged relay retains the existing policy. The timing check now reports how long playback held frames beyond 250 ms so a smaller pause count cannot hide longer stalls.
+
+## Saved clip verification · build 23
+
+The signed APK passed the Android 16 emulator recording test with a deliberate four-update interruption. **Details** showed 28 frames, a 400 ms interval at 0.67 s and 150 ms beyond the threshold. FFprobe agreed. The test also exercised the review picture, volume shortcut, held key, rejection of an untagged frame, camera exit and backgrounding. FFmpeg decoded all 78 frames across the three files (28 manual, 26 route change, 24 background). The emulator reported an unavailable NVIDIA playback decoder. The independent software decode and player pixel checks passed.
+
+On both physical phones we upgraded the isolated preview from 22 to 23. Each opened the previous recording without a Details button. Then both recorded the same moving 44 Hz replay on router Wi-Fi through the packaged Linux relay, without ADB port mappings. The new recordings opened with **Details** available.
+
+| Phone | Frames | Longest interval in app | Independent interval | Intervals over 250 ms | Extra time in app | Independent extra time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fold7 | 331 | 545 ms | 545.46 ms | 9 | 1,318 ms | 1,318.18 ms |
+| REDMAGIC 9 Pro | 311 | 523 ms | 522.72 ms | 14 | 2,097 ms | 2,096.57 ms |
+
+Both files matched their transfer digests and decoded fully. The phones used the same Android source as the signed build but separate package names and test signatures. This exercise checks upgrade behavior and reporting on a controlled replay. The live comparisons above used the preceding build. Physical hand motion, real storage exhaustion and long recordings remain unqualified.

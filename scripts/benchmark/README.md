@@ -237,6 +237,8 @@ Record the start and end of each interval on the desktop with `time.monotonic_ns
 
 For a paired run, trigger the same action concurrently on both devices and record one window. Also run each device alone with the other connection closed. Compare received, sampled, overflow and encoded counts from the Android `Camera clip` log with MP4 packet counts and source intervals. Verify movement in the decoded image. Report the JPEG sizes and scene changes since identical pan commands can produce different traffic.
 
+Use both the number of long gaps and the time they cost. In the clip CSV, `over250` counts consecutive presentation timestamps more than 250 ms apart. `excess250_ms` sums just the excess above that threshold. A 600 ms gap contributes 350 ms. A gap of exactly 250 ms contributes zero. Compare groups using `sum(excess250_ms) / (10 × sum(seconds))` for the percentage of clip time spent waiting past 250 ms. This excludes time after the last picture and cannot detect repeated images with fresh timestamps. Check motion and frame rate as well.
+
 ### Camera backpressure
 
 The native relay has two environment switches. Set them before starting the process.

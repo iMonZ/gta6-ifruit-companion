@@ -19,14 +19,21 @@ def inspect_clip(streams, packets):
         raise ValueError("Missing opening keyframe or following sample")
     pts = [float(p["pts_time"]) for p in packets]
     seconds = float(stream["duration"])
-    gaps = sorted((b - a) * 1000 for a, b in zip(pts, pts[1:]))
-    if (pts[0] != 0 or not all(math.isfinite(p) for p in pts) or gaps[0] <= 0
+    if not all(math.isfinite(p) for p in pts):
+        raise ValueError("Invalid video timestamps")
+    # FFprobe reports PTS to the microsecond. Compare integer deltas so
+    # exactly 250 ms never counts as a stall due to floating-point error.
+    us = [round(t * 1_000_000) for t in pts]
+    gaps_us = sorted(b - a for a, b in zip(us, us[1:]))
+    gaps = [x / 1000 for x in gaps_us]
+    if (pts[0] != 0 or gaps[0] <= 0
             or not math.isfinite(seconds) or seconds < pts[-1]):
         raise ValueError("Invalid video timestamps")
     return dict(frames=len(pts), seconds=seconds, fps=round(len(pts)/seconds, 2),
                 median_ms=round(statistics.median(gaps), 2),
                 p95_ms=round(gaps[math.ceil(.95 * len(gaps)) - 1], 2),
-                max_ms=round(gaps[-1], 2), over250=sum(x > 250 for x in gaps))
+                max_ms=round(gaps[-1], 2), over250=sum(x > 250_000 for x in gaps_us),
+                excess250_ms=sum(max(0, x - 250_000) for x in gaps_us) / 1000)
 
 
 def verify(path):

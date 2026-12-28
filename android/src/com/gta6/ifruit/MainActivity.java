@@ -2001,8 +2001,9 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
                     Toast.LENGTH_LONG).show();
             return;
         }
-        clip = new CameraClip(this, displayed.route, (uri, notice) -> {
-            if (uri != null) prefs.edit().putString("last_clip", uri.toString()).apply();
+        clip = new CameraClip(this, displayed.route, (uri, notice, details) -> {
+            if (uri != null) prefs.edit().putString("last_clip", uri.toString())
+                    .putString("last_clip_details", details).apply();
             clip = null;
             saving = false;
             main.removeCallbacks(clipTick);
@@ -2056,12 +2057,22 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         String last = prefs.getString("last_clip", null);
         if (clip != null || last == null) return;
         android.widget.VideoView player = new android.widget.VideoView(this);
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Last clip")
-                .setView(player).setNegativeButton("Close", null)
+        String details = prefs.getString("last_clip_details", null);
+        AlertDialog.Builder builder = new AlertDialog.Builder(this).setTitle("Last clip");
+        if (details != null) builder.setNeutralButton("Details", null);
+        AlertDialog dialog = builder.setView(player).setNegativeButton("Close", null)
                 .setPositiveButton("Pause", null).create();
         dialog.setOnDismissListener(d -> player.stopPlayback());
         dialog.show();
         Button play = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        if (details != null) dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+            if (player.isPlaying()) {
+                player.pause();
+                play.setText("Play");
+            }
+            new AlertDialog.Builder(this).setTitle("Recording details").setMessage(details)
+                    .setPositiveButton("Done", null).show();
+        });
         play.setOnClickListener(v -> {
             if (player.isPlaying()) { player.pause(); play.setText("Play"); }
             else { player.start(); play.setText("Pause"); }

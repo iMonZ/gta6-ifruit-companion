@@ -12,7 +12,15 @@ class CameraTests(unittest.TestCase):
     def test_vfr(self):
         self.assertEqual(inspect_clip([self.stream], self.samples),
                          dict(frames=4, seconds=.8, fps=5, median_ms=250,
-                              p95_ms=375, max_ms=375, over250=1))
+                              p95_ms=375, max_ms=375, over250=1, excess250_ms=125))
+
+    def test_stall_time_counts_only_excess_between_presentations(self):
+        # 0.55 - 0.3 is slightly greater than 0.25 in binary floating point.
+        frames = [dict(pts_time=str(t), flags="K" if t == 0 else "")
+                  for t in [0, .3, .55, .800001, 1.200001]]
+        stats = inspect_clip([dict(self.stream, duration='2.0')], frames)
+        self.assertEqual(stats['over250'], 3)
+        self.assertEqual(stats['excess250_ms'], 200.001)
 
     def test_rejects_non_camera_media(self):
         for tracks in [[], [self.stream, {}], [dict(self.stream, height=1024)]]:

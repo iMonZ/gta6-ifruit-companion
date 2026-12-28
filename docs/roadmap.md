@@ -15,6 +15,6 @@ The [streaming studies](bidirectional-mirroring.md) track the current measuremen
 
 The [driving dashboard preview](driving.md) covers minimap turns, direct waypoint fallback and vehicle speed. Build 22 passed simulated posture and window changes on Android 16. The Fold7 cover and REDMAGIC passed a Wi-Fi replay and restart. Physical folding, speed calibration and longer route comparisons remain open.
 
-The [Camera Pro preview](camera-pro.md) records the game viewfinder and supports local replay. The new queue passed a controlled replay. Per-viewer pacing reduced stalls in a controlled Wi-Fi replay. Across 28 initial and 16 subsequent live recordings, both handsets still experienced delivery gaps. Improving live cadence and qualifying physical stabilization remain open.
+The [Camera Pro preview](camera-pro.md) records the game viewfinder and supports local replay. The new queue passed a controlled replay. Per-viewer pacing reduced stalls in a controlled Wi-Fi replay. A [live comparison](camera-pacing.md) found no consistent benefit from more aggressive backoff or spaced writes. Both phones still showed long pauses. Improving live cadence and qualifying physical stabilization remain open.
 
 The [runner matrix](compatibility.md) covers checked upgrades and rollback, the experimental Bogdy profile, and VIvidia's graphics timeout. Additional hosts and parity testing remain open.

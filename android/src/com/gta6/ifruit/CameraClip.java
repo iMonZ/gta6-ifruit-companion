@@ -27,7 +27,7 @@ import static com.gta6.ifruit.ClipPolicy.SIDE;
 /** Records the game's square viewfinder only. Compressed samples bypass the UI queue.
  * The encoder never holds a lease on a stream bitmap or blocks presentation on disk I/O. */
 final class CameraClip {
-    interface Result { void finished(Uri clip, String message); }
+    interface Result { void finished(Uri clip, String message, String details); }
     final long route;
     private final Context app;
     private final Result result;
@@ -37,6 +37,8 @@ final class CameraClip {
     private final Canvas canvas = new Canvas(pixels);
     private static final android.graphics.Rect CROP = new android.graphics.Rect(0, 0, SIDE, SIDE);
     private MjpegStream.Reader source;
+    private int encoded;
+    private long spanUs;
 
     CameraClip(Context context, long route, Result result) {
         this.route = route;
@@ -65,6 +67,7 @@ final class CameraClip {
         ContentResolver store = app.getContentResolver();
         Uri row = null, saved = null;
         String message;
+        String details = null;
         try {
             if (!space()) throw new IOException("Low storage");
             ContentValues values = new ContentValues();
@@ -79,7 +82,7 @@ final class CameraClip {
                 if (file == null) throw new IOException("No output file");
                 lowSpace = encode(file);
             }
-            verify(row);
+            details = verify(row);
             values.clear();
             values.put(MediaStore.Video.Media.IS_PENDING, 0);
             if (store.update(row, values, null, null) != 1) throw new IOException("Could not finish");
@@ -101,8 +104,8 @@ final class CameraClip {
             pixels.recycle();
         }
         Uri uri = saved;
-        String notice = message;
-        main.post(() -> result.finished(uri, notice));
+        String notice = message, summary = details;
+        main.post(() -> result.finished(uri, notice, summary));
     }
 
     private boolean encode(ParcelFileDescriptor file) throws Exception {
@@ -150,6 +153,8 @@ final class CameraClip {
                     if (!ClipPolicy.playable(output.count, output.last - output.first, output.key))
                         throw new TooShort();
                     mux.stop();
+                    encoded = output.count;
+                    spanUs = output.last - output.first;
                     android.util.Log.i("iFruit", "Camera clip received=" + queue.received
                             + " timed=" + queue.timed + " sampled=" + queue.sampled
                             + " overflow=" + queue.overflow + " encoded=" + output.count
@@ -205,16 +210,25 @@ final class CameraClip {
         }
     }
 
-    private void verify(Uri uri) throws IOException {
+    private String verify(Uri uri) throws IOException {
         MediaExtractor reader = new MediaExtractor();
         try {
             reader.setDataSource(app, uri, null);
-            if (reader.getTrackCount() != 1 ||
-                    !"video/avc".equals(reader.getTrackFormat(0).getString(MediaFormat.KEY_MIME)))
-                throw new IOException("Missing video track");
+            if (reader.getTrackCount() != 1) throw new IOException("Unexpected track count");
+            MediaFormat format = reader.getTrackFormat(0);
+            if (!"video/avc".equals(format.getString(MediaFormat.KEY_MIME))
+                    || format.getInteger(MediaFormat.KEY_WIDTH) != SIDE
+                    || format.getInteger(MediaFormat.KEY_HEIGHT) != SIDE)
+                throw new IOException("Invalid viewfinder track");
             reader.selectTrack(0);
-            if (reader.getSampleSize() <= 0 || (reader.getSampleFlags() & MediaExtractor.SAMPLE_FLAG_SYNC) == 0
-                    || !reader.advance()) throw new IOException("Missing video samples");
+            ClipPolicy.Timeline saved = new ClipPolicy.Timeline();
+            do {
+                if (!saved.add(reader.getSampleTime(), reader.getSampleSize(),
+                        (reader.getSampleFlags() & MediaExtractor.SAMPLE_FLAG_SYNC) != 0))
+                    throw new IOException("Invalid video sample");
+            } while (reader.advance());
+            if (!saved.complete(encoded, spanUs)) throw new IOException("Incomplete recording");
+            return saved.details();
         } finally { reader.release(); }
     }
 }
