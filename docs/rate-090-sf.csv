@@ -1,0 +1,6 @@
+trial,frames,buffer_stuffing,late_display,app_work_p50,app_work_p95,ready_to_sf_p50,ready_to_sf_p95,sf_to_present_p50,sf_to_present_p95,app_to_present_p50,app_to_present_p95,matches,stamp_to_pump_p50,stamp_to_pump_p95,sf_to_pump_p50,sf_to_pump_p95,pump_minus_present_p50,pump_minus_present_p95
+pg-adaptive-r-auto,720,719,0,32.41,36.98,25.67,27.51,10.22,10.35,68.41,70.97,109,40.0,47.6,3.04,5.18,-7.11,-4.88
+pg-fixed-r-auto,720,720,0,33.12,37.42,25.75,27.53,10.23,10.35,69.11,71.16,62,46.0,48.0,3.32,5.25,-6.75,-4.78
+pg-tuned-r-auto,721,721,0,20.6,23.67,25.64,27.38,10.24,10.35,56.49,56.86,298,37.0,42.0,3.23,5.48,-6.95,-4.63
+vod-fixed-r-auto,721,721,0,33.13,36.9,25.79,27.55,10.23,10.35,69.1,71.04,69,45.0,48.6,3.03,5.31,-7.11,-4.65
+vod-tuned-r-auto,721,721,0,20.51,22.75,25.66,27.45,10.24,10.35,56.5,56.85,299,37.0,42.0,3.01,5.16,-7.15,-4.75

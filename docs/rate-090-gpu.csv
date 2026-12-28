@@ -1,0 +1,5 @@
+trial,probes,calibrated,calibration_us_p50,calibration_us_p95,submit_to_copy_ms_p50,submit_to_copy_ms_p95,submit_to_copy_ms_max,barriers_and_copy_us_p50,barriers_and_copy_us_p95
+vod-fixed-f-auto,466,466,11.9,24.5,16.36,20.1,24.07,211.16,248.24
+vod-fixed-r-auto,465,465,12.6,22.54,16.75,20.1,24.16,211.0,246.03
+vod-tuned-f-auto,464,464,12.2,22.02,16.75,19.76,21.95,211.0,245.16
+vod-tuned-r-auto,466,466,12.3,21.95,16.62,20.18,22.13,212.34,254.04

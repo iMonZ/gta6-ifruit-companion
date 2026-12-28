@@ -48,6 +48,7 @@ public final class SurfaceTrial {
                 try (ShareAvc encoder = new ShareAvc()) {
                     for (int i = 0; i < 30; i++) {
                         long start = SystemClock.elapsedRealtime();
+                        if (i > 0) encoder.adjust(i == 8 || i == 18, false);
                         image.eraseColor(Color.rgb(i * 8, 90, 240 - i * 8));
                         byte[] accessUnit = encoder.encode(image);
                         if (accessUnit == null || accessUnit.length < 5 || accessUnit.length > 512 * 1024)

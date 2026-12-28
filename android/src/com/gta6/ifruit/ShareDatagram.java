@@ -109,6 +109,8 @@ final class ShareDatagram implements AutoCloseable {
 
     static final int CONGESTED = -2;
 
+    boolean behind() { return sent - acknowledged >= 3; }
+
     int poll(long now, ShareTransport transport) throws IOException {
         int code = 0;
         for (int i = 0; i < 32; i++) {

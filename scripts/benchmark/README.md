@@ -138,3 +138,20 @@ for f in capture schedule presentation refresh; do
     cmp "report/$f.csv" "docs/steady-090-$f.csv"
 done
 ```
+
+## Adaptive AVC and queue diagnostics
+
+In the [fixed and adaptive comparison](../../docs/rate-video.md), each trial records the following additional numeric data.
+
+- `rates` contains codec PTS (µs), requested bitrate (bit/s), keyframe flag, Annex B bytes including parameter sets, dynamic update availability and adaptive mode. The datagram estimate divides each access unit by 1,160 bytes, rounding up. It excludes acknowledgements. For keyframe writes, join the codec output by PTS to the following UDP write. For arrival spans, require an assembled picture matching the sequence, capture timestamp and size, plus one kernel timestamp for every expected fragment. Exclude partial or ambiguous groups.
+- `sf` contains the test app's actual frame start and end, the matching SurfaceFlinger display frame's start and end in nanoseconds, a buffer-stuffing flag and a late-display flag. Match Android FrameTimeline surface and display records by display token and restrict the surface to the test player. Replay matches require a complete 1 ms elapsed-time bucket inside exactly one app slice. A projection callback can precede physical display presentation.
+- `gpu` contains host submission time (epoch ms), revision, submission to pre-copy GPU timestamp, elapsed GPU time across the copy and barriers, CPU calibration call span, and the CPU timestamp returned by calibration relative to call start. Durations use microseconds. The probe resolves two D3D12 timestamps into a per-slot readback buffer and reads after fence completion.
+
+From the extracted evidence root, run the commands in the preceding section with `steady-090` changed to `rate-090`, then run
+
+```bash
+for metric in rates sf gpu; do
+    python3 scripts/benchmark/bitrate.py evidence "$metric" >"report/$metric.csv"
+    cmp "report/$metric.csv" "docs/rate-090-$metric.csv"
+done
+```

@@ -1,0 +1,6 @@
+trial,kind,start_ms,gap_ms,outputs,writes,interior_writes,adjacent_write_ms,burst_pictures_10ms,capture_gap_ms,submit_gap_ms,phone_peak,router_peak,uplink_peak
+pg-adaptive-r-auto,arrival,4628.029,109.137,1,1,0,110.64,1,26.76,,5.98,1.05,
+pg-fixed-f-auto,arrival,64519.938,115.541,3,3,2,40.8,3,18.62,,29.7,1.85,
+pg-fixed-f-auto,arrival,64696.203,109.323,3,3,2,36.99,3,33.18,,,,
+pg-fixed-r-auto,arrival,4583.667,121.308,1,1,0,123.172,1,25.96,,6.9,1.95,
+vod-tuned-r-auto,arrival,4701.116,109.845,1,1,0,110.026,1,33.49,28.0,,2.02,6.21

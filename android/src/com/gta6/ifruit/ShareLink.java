@@ -89,6 +89,11 @@ final class ShareLink {
         android.util.Log.i("iFruitShare", "UDP unavailable, using TLS video");
     }
 
+    boolean behind() {
+        ShareDatagram active = udp;
+        return active != null && active.behind();
+    }
+
     boolean takeSync() throws IOException {
         ShareDatagram active = udp;
         if (active != null) {

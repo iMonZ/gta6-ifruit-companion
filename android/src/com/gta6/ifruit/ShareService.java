@@ -338,9 +338,16 @@ public final class ShareService extends Service {
                     if (video == null) {
                         video = new ShareAvc(gpu);
                         transport.beginMotion();
-                    } else if (transport.takeSync()) video.requestSync();
+                    } else {
+                        boolean refresh = transport.takeSync();
+                        video.adjust(refresh, transport.behind());
+                    }
                     byte[] encoded = video.encode(output);
-                    if (transport.sendAvc(encoded, now)) return true;
+                    long sending = SystemClock.elapsedRealtime();
+                    if (transport.sendAvc(encoded, now)) {
+                        video.noteWrite(SystemClock.elapsedRealtime() - sending);
+                        return true;
+                    }
                 } catch (ShareLink.SwitchTransport transition) {
                     // A reliable still commits the switchover. Recreate the
                     // encoder on the next change so either transport starts at an IDR.

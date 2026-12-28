@@ -18,6 +18,9 @@ final class ShareAvc implements AutoCloseable {
     private AvcSurface input;
     private byte[] headers;
     private boolean first = true;
+    private final ShareRate rate = new ShareRate();
+    private boolean dynamic = true, slowWrite;
+    private int applied = ShareRate.MAX;
 
     ShareAvc() throws IOException { this(null); }
 
@@ -25,7 +28,7 @@ final class ShareAvc implements AutoCloseable {
         this.projection = projection;
         MediaFormat format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, W, H);
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-        format.setInteger(MediaFormat.KEY_BIT_RATE, 1_800_000);
+        format.setInteger(MediaFormat.KEY_BIT_RATE, ShareRate.MAX);
         format.setInteger(MediaFormat.KEY_FRAME_RATE, 30);
         format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
         format.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0);
@@ -43,9 +46,8 @@ final class ShareAvc implements AutoCloseable {
             } catch (IllegalArgumentException otherType) { /* Different MIME type. */ }
         }
         if (name == null) throw new IOException("Hardware AVC unavailable");
-        codec = MediaCodec.createByCodecName(name);
+        codec = configure(name, format);
         try {
-            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
             if (projection != null) projection.attach(codec.createInputSurface());
             else input = new AvcSurface(codec.createInputSurface());
             codec.start();
@@ -55,7 +57,46 @@ final class ShareAvc implements AutoCloseable {
         }
     }
 
-    void requestSync() {
+    private static MediaCodec configure(String name, MediaFormat format) throws IOException {
+        // Limit the size of intra bursts on codecs with per-picture QP controls.
+        // A device rejecting the hint gets a fresh codec with the original format.
+        boolean hint = android.os.Build.VERSION.SDK_INT >= 31;
+        if (hint) {
+            format.setInteger(MediaFormat.KEY_VIDEO_QP_I_MIN, 35);
+            format.setInteger(MediaFormat.KEY_BITRATE_MODE,
+                    MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
+        }
+        for (;;) {
+            MediaCodec candidate = MediaCodec.createByCodecName(name);
+            try {
+                candidate.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+                return candidate;
+            } catch (RuntimeException unsupported) {
+                candidate.release();
+                if (!hint) throw unsupported;
+                format.removeKey(MediaFormat.KEY_VIDEO_QP_I_MIN);
+                format.removeKey(MediaFormat.KEY_BITRATE_MODE);
+                hint = false;
+            }
+        }
+    }
+
+    void noteWrite(long elapsed) { slowWrite = elapsed >= 75; }
+
+    void adjust(boolean refresh, boolean behind) {
+        rate.pressure(SystemClock.elapsedRealtime(), refresh, behind || slowWrite);
+        if (dynamic && applied != rate.target()) {
+            android.os.Bundle update = new android.os.Bundle();
+            update.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, rate.target());
+            try {
+                codec.setParameters(update);
+                applied = rate.target();
+            } catch (IllegalStateException | IllegalArgumentException | UnsupportedOperationException e) {
+                // Rate changes are optional. Still honor the decoder refresh.
+                dynamic = false;
+            }
+        }
+        if (!refresh) return;
         android.os.Bundle params = new android.os.Bundle();
         params.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
         codec.setParameters(params);
@@ -92,6 +133,7 @@ final class ShareAvc implements AutoCloseable {
                 byte[] data = new byte[prefix + info.size];
                 if (prefix > 0) System.arraycopy(headers, 0, data, 0, prefix);
                 bytes.get(data, prefix, info.size);
+                rate.picture(SystemClock.elapsedRealtime(), key, data.length);
                 if (first) android.util.Log.i("iFruitShare", "Hardware AVC " + codec.getName());
                 first = false;
                 return data;
