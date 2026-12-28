@@ -6,7 +6,7 @@ Use the in-game phone camera on your Android handset. The app records the moving
 
 1. Install the matching preview plugin, relay and Android app. In **Setup**, pair with your game, keep **Stabilize gyro camera** enabled and tap **Save and connect**.
 2. Open the camera inside iFruit. Hold the handset still to establish the starting angle. Turn the handset to pan or drag across the viewfinder. Tap the gear to adjust sensitivity. Use **Gyro** to pause or resume motion input. Pinch or use **−** and **+** for zoom.
-3. Tap **Record**. The button turns red and shows **Stop** with elapsed time. Record at least a second. Tap **Stop**, wait for **Saving…** to finish and tap **Last clip**. The built-in player offers pause, play and replay.
+3. Tap **Record**. The app shows **Starting…** while it checks storage and prepares the encoder. After the first frame is submitted, the button turns red and shows **Stop** with elapsed time. Record at least a second. Tap **Stop**, wait for **Saving…** to finish and tap **Last clip**. The built-in player offers pause, play and replay.
 4. Find earlier videos in **Movies/iFruit** with your Android files or gallery app. Clips are ordinary shared media on the device and may be included in the device's photo backup settings. The game's photo gallery remains separate. Delete unwanted clips with the files or gallery app.
 
 Gyro smoothing affects how the game responds to hand movement. It cannot remove shake that comes from the game itself or restore missing frames.
@@ -36,7 +36,9 @@ Hold a button for a single action. The shortcuts require a live, focused camera 
 
 - **Waiting for a verified camera frame** means the plugin has not supplied a fresh camera picture matching the active screen. Check that the game has focus. Reopen the camera. The recording path needs PengVIn with frame routes or the updated Vodka VISE plugin. Untagged streams, including the legacy standalone source kit, can still use photos and zoom.
 - Switching away from the camera, backgrounding the app, opening a dialog or losing a fresh stream ends recording. Check **Movies/iFruit** for the completed portion. Recording never resumes automatically. An OS process kill before finalization can lose the open clip.
-- If saving fails, check free space and Android media settings. The app leaves 64 MiB of headroom, checks free space every second of incoming video and tries to finalize the clip when space runs low. A hard write failure can lose that clip. The app only clears its own unfinished media entry. Clips under a quarter second or missing a first keyframe are discarded.
+- **Recording stopped** with a **Last clip** button means storage ran low and the app saved the playable portion. Tap **Last clip** to check it. **Storage low** means no new clip was saved. A failed attempt keeps your previous Last clip shortcut.
+- Free up space on the handset, then tap **Record** to start another clip. The app requires more than 64 MiB free to start. It checks again roughly once per second of incoming video. Allow more room for the video itself. The threshold cannot guarantee space if another app fills the disk between checks.
+- If saving still fails, check Android media settings. A hard write failure can lose the open clip. The app only clears its own unfinished media entry. Clips under a quarter second or missing a first keyframe are discarded.
 - The player opens the last clip made by this installation. After a move or deletion, use your gallery app to locate other files. A new successful recording updates the shortcut.
 
 ## Reproduction
@@ -45,7 +47,10 @@ Run `bash scripts/check.sh` for the JVM and host regression suites. With a signe
 
 ```sh
 IFRUIT_TEST_BUNDLED_APK=1 python3 android/tests/camera_emulator.py
+IFRUIT_TEST_BUNDLED_APK=1 python3 android/tests/camera_emulator.py --storage
 ```
+
+Run these separately. The storage test uses `fallocate` inside a fresh Android emulator to leave about 48 MiB free on its small virtual data partition. It checks the emulator identity and available temporary space first. It releases its reservation in a cleanup block and the harness discards the entire AVD. Set `TMPDIR` to a local directory with at least 10 GiB available if your normal temporary directory is small. Never reproduce this by filling a physical phone.
 
 The test uses the APK served by a private relay and a disposable emulator. It feeds a moving marker in the top square and a magenta control panel below it. It inspects the track, timestamps and decoded pixels and checks that an unrelated next screen stays out of the recording. Its loopback connection and generated frames are for functional testing. They cannot measure physical Wi-Fi performance.
 
@@ -82,7 +87,7 @@ A disposable Android 16 emulator installed the signed 0.11.0 APK, version code 1
 
 The signed [handset test](../android/tests/handset_emulator.py) drove the emulator gyroscope in opposite directions. At 8 Hz the total absolute camera command movement measured 190.5 counts with stabilization enabled and 572.4 disabled, a 66.7% reduction. Sustained pans measured −389.4 and +389.9 counts with smoothing, against an expected magnitude of 388.8. This measures filter response on virtual input. Physical hand tremor, shutter latency and a frame-by-frame comparison of stabilized footage still need measurement.
 
-The JVM tests cover the reserve threshold, too-short and invalid output, stale screens and untagged frames. Real low-storage conditions, denied media writes, forced process death, long recordings, thermal impact and physical folding during capture remain unverified. No release was published.
+The JVM tests cover the reserve threshold, too-short and invalid output, stale screens and untagged frames. This early test did not exercise low storage, denied media writes, forced process death, long recordings, thermal impact or physical folding during capture. See [the later low-space test](#storage-recovery--build-24). No release was published.
 
 ## Recording cadence in the 1.0.0 preview
 
@@ -210,3 +215,34 @@ On both physical phones we upgraded the isolated preview from 22 to 23. Each ope
 | REDMAGIC 9 Pro | 311 | 523 ms | 522.72 ms | 14 | 2,097 ms | 2,096.57 ms |
 
 Both files matched their transfer digests and decoded fully. The phones used the same Android source as the signed build but separate package names and test signatures. This exercise checks upgrade behavior and reporting on a controlled replay. The live comparisons above used the preceding build. Physical hand motion, real storage exhaustion and long recordings remain unqualified.
+
+## Storage recovery · build 24
+
+In build 23 a quick attempt to record again after an automatic stop could leave the previous “clip saved” message visible. The app also announced recording before the storage check finished. Build 24 delays that announcement until after the first frame submission. While the camera is in focus, it distinguishes a saved partial recording from a refused start with separate dialogs.
+
+We ran the signed APK from the relay three times on disposable Android 16 virtual devices. Each run reserved real blocks in the virtual data partition during recording until about 48 MiB remained. Neither test changed a physical phone’s storage.
+
+| Run | Initial clip saved automatically | Refused restart | First new clip after releasing space |
+| --- | ---: | --- | ---: |
+| 1 | 26 frames | Record button | 24 frames |
+| 2 | 26 frames | Volume Down | 23 frames |
+| 3 | 26 frames | Record button, then Volume Down | 23 frames |
+
+After each refusal the previous file’s SHA-256 digest matched, playback reached Replay, and the Movies/iFruit folder had no pending files. In the second and third runs we also played the clip directly from the stop dialog. Recording required a new tap after freeing space. FFmpeg decoded all 148 frames in the six files, with the moving test marker visible and the control panel excluded.
+
+The tests crossed the reserve threshold by allocating actual disk blocks on the emulator. They did not force a write at zero bytes free, revoke media access or interrupt finalization by killing Android. Those failure modes remain open.
+
+The normal signed recording test initially lost its emulator during a playback screenshot while two virtual devices were running. A separate run passed the review pixel and gap checks, volume shortcut, route change, untagged rejection and save on backgrounding. We decoded 28, 26 and 23 frames in the three resulting files. The emulator warned that the NVIDIA video decoder was unavailable. The independent software decoder verified all frames.
+
+## Three-minute recording check · build 24
+
+Both handsets recorded the same 300-picture moving PengVIn sequence looped at 44 Hz for a three-minute command interval. They used separate preview installations compiled from the same Java and resource files as build 24. The packaged Linux relay served the replay over HTTPS through the Wi-Fi router. We verified the phone and desktop WLAN routes and peer sockets, with empty ADB forwarding and reverse lists. Fold7 had wireless ADB and REDMAGIC had USB ADB. Both handsets had normal free space. This was a replay, separate from the live game tests.
+
+| Handset | File duration | Frames | Average FPS | Intervals over 250 ms | Worst gap | Time beyond 250 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fold7 | 181.16 s | 2,515 | 13.88 | 90 | 1,168 ms | 15.31 s |
+| REDMAGIC 9 Pro | 181.17 s | 2,596 | 14.33 | 73 | 909 ms | 12.89 s |
+
+[Measurements for both clips](camera-endurance.csv) include network reads, queue counts, decoded motion, file sizes and memory observations. Each file matched its transfer hash and decoded completely. **Details** matched the independently measured frame count, maximum gap, pause count and excess time to within display rounding. Each file contained the initial picture and every admitted frame, with zero queue overflows. Long pauses still affected both recordings.
+
+The command interval ran from dispatching the start taps to completing the stop taps. The table uses the actual media durations, including the last frame. Each preview retained one process ID across 12 samples at 15-second intervals. Sampled resident memory ranged from 216 to 234 MiB on Fold7 and 240 to 247 MiB on REDMAGIC. A single run cannot establish long-term memory stability or thermal performance. During recording we could not reliably read the live controls using UI automation. We verified the files, logs and playback details after stopping. We removed the temporary clips and packages after verification.

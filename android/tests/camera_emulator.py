@@ -1,9 +1,11 @@
 """Record, play and independently decode clips from the bundled app in a disposable AVD."""
+import argparse
 import io
 import json
 import os
 import re
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -76,7 +78,97 @@ def decode(path, label):
         return stamps
 
 
-def exercise(f, port, code, local, apk):
+def free_bytes(path):
+    available, unit = map(int, shell('stat', '-f', '-c', "'%a %S'", path).split())
+    return available * unit
+
+
+def dialog():
+    return shell('uiautomator dump /data/local/tmp/movie.xml >/dev/null 2>&1 && cat /data/local/tmp/movie.xml 2>/dev/null || true')
+
+
+def storage_notice(title, expected):
+    text = dialog()
+    assert title in text and expected in text and 'Free up space' in text, title
+    return ET.fromstring(text)
+
+
+def storage_test(buttons):
+    # Only the emulator launched by this invocation may be put under pressure.
+    if (emulator.NAME not in adb('emu', 'avd', 'name').decode().splitlines()
+            or shell('getprop ro.kernel.qemu') != '1' or not emulator.SERIAL.startswith('emulator-')):
+        raise RuntimeError('Disposable emulator required')
+    mib = 1024 ** 2
+    free = free_bytes('/data/local/tmp')
+    if not 256 * mib < free < 8 * 1024 * mib or abs(free - free_bytes('/sdcard')) > 4 * mib:
+        raise RuntimeError('Expected a small shared virtual data partition')
+    if shutil.disk_usage(tempfile.gettempdir()).free < free + 1024 * mib:
+        raise RuntimeError('Not enough workspace for this AVD')
+    record = buttons['camRecord']
+    before = saved()
+    tap(record)
+    time.sleep(1.6)
+    assert recording(record)
+    reserve = shell('mktemp /data/local/tmp/ifruit-capacity.XXXXXXXX')
+    if not re.fullmatch(r'/data/local/tmp/ifruit-capacity\.[A-Za-z0-9]{8}', reserve):
+        raise RuntimeError('Unexpected reservation path')
+    try:
+        available = free_bytes('/data/local/tmp')
+        if abs(available - free) > 64 * mib:
+            raise RuntimeError('Unexpected change to virtual disk usage')
+        print('Free before pressure', available, flush=True)
+        shell('fallocate', '-l', str(available - 48 * mib), reserve)
+        remaining = free_bytes('/sdcard')
+        print('Free during pressure', remaining, flush=True)
+        assert 20 * mib < remaining < 64 * mib
+        wait_for(lambda: not recording(record), 8)
+        wait_for(lambda: len(saved() - before) == 1)
+        path, = saved() - before
+        notice = storage_notice('Recording stopped', 'Saved the clip so far')
+        capture('storage-stop')
+        tap(next(n for n in notice.iter('node') if n.get('text', '').lower() == 'last clip'))
+        wait_for(lambda: 'replay' in dialog().lower(), 25)
+        shell('input keyevent BACK')
+        wait_for(lambda: 'camRecord' in views())
+        decode(path, 'storage-stop')
+        baseline = saved()
+        digest = shell('sha256sum', path)
+        for action in ('button', 'volume'):
+            print('Checking denied start via', action)
+            assert free_bytes('/sdcard') < 64 * mib
+            if action == 'button':
+                tap(record)
+            else:
+                shell('input keyevent KEYCODE_VOLUME_DOWN')
+            time.sleep(1.2)
+            storage_notice('Storage low', 'No new clip was saved')
+            capture('storage-denied-' + action)
+            shell('input keyevent BACK')
+            wait_for(lambda: 'camRecord' in views())
+            assert not recording(record)
+            assert saved() == baseline and shell('sha256sum', path) == digest
+        tap(views()['camReview'])
+        wait_for(lambda: 'replay' in dialog().lower(), 25)
+        shell('input keyevent BACK')
+        wait_for(lambda: 'camRecord' in views())
+        assert not shell('ls -a /sdcard/Movies/iFruit | grep pending || true')
+        print('Start denied. No pending files.', flush=True)
+    finally:
+        shell('rm', '-f', reserve)
+    assert free_bytes('/sdcard') > 128 * mib
+    assert not recording(record) and saved() == baseline
+    tap(record)
+    time.sleep(1.6)
+    assert recording(record)
+    tap(record)
+    wait_for(lambda: len(saved() - baseline) == 1)
+    recovered, = saved() - baseline
+    decode(recovered, 'storage-recovered')
+    assert shell('sha256sum', path) == digest
+    print('Recovered after freeing space')
+
+
+def exercise(f, port, code, local, apk, *, storage=False):
     shell('settings put secure immersive_mode_confirmations confirmed')
     shell('wm dismiss-keyguard')
     adb('install', '--no-incremental', '-r', apk)
@@ -126,6 +218,8 @@ def exercise(f, port, code, local, apk):
     try:
         buttons = views()
         assert buttons['camReview'].get('enabled') == 'false'
+        if storage:
+            return storage_test(buttons)
         before = saved()
         tap(buttons['camRecord'])
         time.sleep(.7)
@@ -138,8 +232,6 @@ def exercise(f, port, code, local, apk):
         path, = saved() - before
         stamps = decode(path, 'manual')
         tap(views()['camReview'])
-        def dialog():
-            return shell('uiautomator dump /data/local/tmp/movie.xml >/dev/null 2>&1 && cat /data/local/tmp/movie.xml 2>/dev/null || true')
         wait_for(lambda: 'replay' in dialog().lower(), 25)
         capture('review')
         # Check actual media pixels after playback, not only the completion callback.
@@ -215,14 +307,21 @@ def exercise(f, port, code, local, apk):
         worker.join(2)
 
 
-def checked(*args):
+def checked(*args, storage=False):
     try:
-        exercise(*args)
+        exercise(*args, storage=storage)
     except Exception:
-        capture('failure')
-        print(shell("logcat -d -s iFruit:W AndroidRuntime:E | tail -24"))
+        # An offline emulator cannot provide diagnostics. Keep the original failure.
+        try:
+            capture('failure')
+            print(shell("logcat -d -s iFruit:W AndroidRuntime:E | tail -24"))
+        except (OSError, subprocess.SubprocessError) as err:
+            print('Could not capture emulator diagnostics:', err)
         raise
 
 
 if __name__ == '__main__':
-    emulator.main(checked)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--storage', action='store_true', help='test low space in the disposable emulator')
+    args = parser.parse_args()
+    emulator.main(lambda *params: checked(*params, storage=args.storage))

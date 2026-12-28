@@ -27,7 +27,20 @@ import static com.gta6.ifruit.ClipPolicy.SIDE;
 /** Records the game's square viewfinder only. Compressed samples bypass the UI queue.
  * The encoder never holds a lease on a stream bitmap or blocks presentation on disk I/O. */
 final class CameraClip {
-    interface Result { void finished(Uri clip, String message, String details); }
+    enum Outcome {
+        SAVED("Saved in Movies/iFruit"),
+        PARTIAL("Low storage · clip saved in Movies/iFruit"),
+        NO_SPACE("Storage low · no new clip was saved"),
+        TOO_SHORT("Clip too short · record for at least a second"),
+        DENIED("Android blocked saving to Movies"),
+        FAILED("Couldn’t save clip · check available storage or video encoder");
+
+        final String message;
+        Outcome(String message) { this.message = message; }
+    }
+
+    interface Result { void finished(Uri clip, Outcome outcome, String details); }
+    private final Runnable started;
     final long route;
     private final Context app;
     private final Result result;
@@ -40,10 +53,11 @@ final class CameraClip {
     private int encoded;
     private long spanUs;
 
-    CameraClip(Context context, long route, Result result) {
+    CameraClip(Context context, long route, Runnable started, Result result) {
         this.route = route;
         this.app = context.getApplicationContext();
         this.result = result;
+        this.started = started;
         queue = new ClipQueue(route);
     }
 
@@ -66,10 +80,10 @@ final class CameraClip {
     private void save() {
         ContentResolver store = app.getContentResolver();
         Uri row = null, saved = null;
-        String message;
+        Outcome outcome;
         String details = null;
         try {
-            if (!space()) throw new IOException("Low storage");
+            if (!space()) throw new LowStorage();
             ContentValues values = new ContentValues();
             values.put(MediaStore.Video.Media.DISPLAY_NAME, "iFruit-" + System.currentTimeMillis() + ".mp4");
             values.put(MediaStore.Video.Media.MIME_TYPE, "video/mp4");
@@ -87,14 +101,21 @@ final class CameraClip {
             values.put(MediaStore.Video.Media.IS_PENDING, 0);
             if (store.update(row, values, null, null) != 1) throw new IOException("Could not finish");
             saved = row;
-            message = lowSpace ? "Low storage · clip saved in Movies/iFruit" : "Saved in Movies/iFruit";
+            outcome = lowSpace ? Outcome.PARTIAL : Outcome.SAVED;
+        } catch (LowStorage full) {
+            outcome = Outcome.NO_SPACE;
         } catch (TooShort shortClip) {
-            message = "Clip too short · record for at least a second";
+            outcome = Outcome.TOO_SHORT;
         } catch (SecurityException denied) {
-            message = "Android blocked saving to Movies";
+            outcome = Outcome.DENIED;
         } catch (Exception failure) {
             android.util.Log.w("iFruit", "Recording failed", failure);
-            message = "Couldn’t save clip · check available storage or video encoder";
+            // A concurrent writer may have consumed the reserve between checks.
+            try {
+                outcome = space() ? Outcome.FAILED : Outcome.NO_SPACE;
+            } catch (SecurityException denied) {
+                outcome = Outcome.DENIED;
+            }
         } finally {
             stop();
             if (row != null && saved == null) {
@@ -104,7 +125,8 @@ final class CameraClip {
             pixels.recycle();
         }
         Uri uri = saved;
-        String notice = message, summary = details;
+        Outcome notice = outcome;
+        String summary = details;
         main.post(() -> result.finished(uri, notice, summary));
     }
 
@@ -132,6 +154,7 @@ final class CameraClip {
                     try {
                         surface.submit(pixels, 0);
                         output.drain(false);
+                        main.post(started);
                         ClipQueue.Sample slot = new ClipQueue.Sample();
                         while ((slot = queue.take(slot)) != null) {
                             if (slot.ptsUs >= checkAt) {
@@ -150,8 +173,10 @@ final class CameraClip {
                     }
                     codec.signalEndOfInputStream();
                     output.drain(true);
-                    if (!ClipPolicy.playable(output.count, output.last - output.first, output.key))
+                    if (!ClipPolicy.playable(output.count, output.last - output.first, output.key)) {
+                        if (low) throw new LowStorage();
                         throw new TooShort();
+                    }
                     mux.stop();
                     encoded = output.count;
                     spanUs = output.last - output.first;
@@ -167,6 +192,7 @@ final class CameraClip {
         } finally { codec.release(); }
     }
 
+    private static final class LowStorage extends IOException {}
     private static final class TooShort extends IOException {}
 
     private static final class Output {

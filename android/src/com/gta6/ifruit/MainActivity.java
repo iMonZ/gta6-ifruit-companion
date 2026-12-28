@@ -121,7 +121,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     private boolean volumeRecordEnabled;
     private Button record, review;
     private CameraClip clip;
-    private boolean saving;
+    private boolean preparing, saving;
     private long recordingAt;
     private boolean volumeShutterEnabled;
     private Button camGyro, camGyroGear;
@@ -2001,21 +2001,46 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
                     Toast.LENGTH_LONG).show();
             return;
         }
-        clip = new CameraClip(this, displayed.route, (uri, notice, details) -> {
+        preparing = true;
+        clip = new CameraClip(this, displayed.route, () -> {
+            // Both callbacks come from the same worker in order. A stop can
+            // arrive on the UI thread while the codec is still starting.
+            if (saving || isDestroyed()) return;
+            preparing = false;
+            updateRecorder();
+            record.announceForAccessibility("Recording video");
+        }, (uri, outcome, details) -> {
             if (uri != null) prefs.edit().putString("last_clip", uri.toString())
                     .putString("last_clip_details", details).apply();
             clip = null;
-            saving = false;
+            preparing = saving = false;
             main.removeCallbacks(clipTick);
-            Toast.makeText(getApplicationContext(), notice, Toast.LENGTH_LONG).show();
             if (!isDestroyed()) updateRecorder();
+            showRecordingResult(outcome);
         });
         recordingAt = now();
         clip.begin(displayed.image, source);
         feedback(HapticFeedbackConstants.VIRTUAL_KEY);
         updateRecorder();
-        record.announceForAccessibility("Recording video");
         main.postDelayed(clipTick, 250);
+    }
+
+    private void showRecordingResult(CameraClip.Outcome outcome) {
+        boolean partial = outcome == CameraClip.Outcome.PARTIAL;
+        if ((partial || outcome == CameraClip.Outcome.NO_SPACE) && resumed && !isFinishing()
+                && !isDestroyed() && hasWindowFocus() && cameraMode && cameraBar.isShown()) {
+            String message = partial
+                    ? "Saved the clip so far in Movies/iFruit. Storage is low."
+                    : "No new clip was saved.";
+            AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                    .setTitle(partial ? "Recording stopped" : "Storage low")
+                    .setMessage(message + " Free up space, then tap Record to start a new clip.")
+                    .setPositiveButton("OK", null);
+            if (partial) dialog.setNeutralButton("Last clip", (d, w) -> reviewClip());
+            dialog.show();
+        } else {
+            Toast.makeText(getApplicationContext(), outcome.message, Toast.LENGTH_LONG).show();
+        }
     }
 
     private final Runnable clipTick = new Runnable() {
@@ -2033,18 +2058,19 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         main.removeCallbacks(clipTick);
         clip.stop();
         updateRecorder();
-        record.announceForAccessibility("Recording stopped");
+        if (!preparing) record.announceForAccessibility("Recording stopped");
     }
 
     private void updateRecorder() {
-        boolean active = clip != null && !saving;
+        boolean active = clip != null && !preparing && !saving;
         long seconds = (now() - recordingAt) / 1000;
-        String label = saving ? "Saving…" : active
+        String label = saving ? "Saving…" : preparing ? "Starting…" : active
                 ? String.format(Locale.US, "■ Stop %02d:%02d", seconds / 60, seconds % 60)
                 : "● Record";
         if (!label.contentEquals(record.getText())) {
             record.setText(label);
-            record.setContentDescription(saving ? "Saving video" : active
+            record.setContentDescription(saving ? "Saving video"
+                    : preparing ? "Starting video, tap to stop" : active
                     ? "Stop recording, " + seconds + " seconds" : "Record silent game video");
         }
         record.setActivated(active);
