@@ -11,6 +11,7 @@ mkdir -m 700 "$out"
 out=$(realpath "$out")
 key="$out/test.p12"
 if [[ -n ${GRID_TEST_KEY:-} ]]; then key=$(realpath -e "$GRID_TEST_KEY"); fi
+if [[ -n ${GRID_CAMERA_Y4M:-} ]]; then GRID_CAMERA_Y4M=$(realpath -e "$GRID_CAMERA_Y4M"); fi
 cd "$(dirname "$0")"
 sdk=${ANDROID_HOME:-$HOME/Android/sdk}
 bt=$sdk/build-tools/${ANDROID_BUILD_TOOLS:-35.0.0}
@@ -22,9 +23,21 @@ if [[ ${2:-} == --loopback ]]; then
     sed -i '/<application /i\    <uses-permission android:name="android.permission.INTERNET"/>' "$out/AndroidManifest.xml"
     apk="$out/ShareGridLoopback.apk"
 fi
-"$bt/aapt2" link -o "$out/grid.zip" -I "$platform" -A assets --manifest "$out/AndroidManifest.xml" \
+# Optional camera replay for an identical moving scene on each handset.
+# No external clip is stored in the repository or in the companion.
+assets=assets
+if [[ -n ${GRID_CAMERA_Y4M:-} ]]; then
+    assets="$out/assets"
+    cp -r ./assets "$assets"
+    mkdir "$assets/footage"
+    ffmpeg -loglevel error -threads 3 -i "$GRID_CAMERA_Y4M" -an -frames:v 252 \
+        -vf 'fps=25,crop=504:720,scale=480:688' -threads 3 -q:v 3 -start_number 0 "$assets/footage/%d.jpg"
+    test -s "$assets/footage/251.jpg"
+fi
+"$bt/aapt2" link -o "$out/grid.zip" -I "$platform" -A "$assets" --manifest "$out/AndroidManifest.xml" \
     --min-sdk-version 29 --target-sdk-version 34
-javac --release 11 -cp "$platform" -d "$out/classes" ./*.java
+javac --release 11 -cp "$platform" -d "$out/classes" ./*.java \
+    ../../src/com/gta6/ifruit/{ShareFrames,ShareAvc,AvcSurface}.java
 jar cf "$out/grid.jar" -C "$out/classes" .
 "$bt/d8" --release --lib "$platform" --min-api 29 --output "$out/dex" "$out/grid.jar"
 (cd "$out/dex" && zip -q "$out/grid.zip" classes.dex)

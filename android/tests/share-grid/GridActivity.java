@@ -40,6 +40,20 @@ public final class GridActivity extends Activity {
             runWebTrial();
             return;
         }
+        if (intent.getBooleanExtra("surface", false)) {
+            test = new Thread(() -> {
+                try {
+                    com.gta6.ifruit.SurfaceTrial.run();
+                    Log.i("iFruitGrid", "Surface trial passed");
+                } catch (InterruptedException cancelled) {
+                    Thread.currentThread().interrupt();
+                } catch (Exception failure) {
+                    Log.e("iFruitGrid", "Surface trial failed", failure);
+                }
+            }, "grid-surface");
+            test.start();
+            return;
+        }
         boolean jpeg = intent.getBooleanExtra("jpeg", false);
         if (!jpeg && !intent.getBooleanExtra("codec", false)) {
             grid.note = "";
@@ -111,22 +125,44 @@ public final class GridActivity extends Activity {
 
     private final class Grid extends View {
         final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        boolean frozen;
+        boolean frozen, footage;
+        private final Rect target = new Rect(16, 292, 496, 980);
+        private long lastFrame = -1;
+        private Bitmap current;
         long shown;
         String note = "";
 
         Grid() {
             super(GridActivity.this);
+            try {
+                String[] images = getAssets().list("footage");
+                footage = images != null && images.length == 252;
+            } catch (java.io.IOException ignored) { /* Plain grid build. */ }
             setOnClickListener(view -> { frozen = !frozen; invalidate(); });
         }
 
         @Override protected void onDraw(Canvas c) {
-            if (!frozen) shown = SystemClock.elapsedRealtime();
+            if (!frozen && footage) {
+                long frame = SystemClock.elapsedRealtime() / 40;
+                if (lastFrame != frame) {
+                    try (java.io.InputStream in = getAssets().open("footage/" + (frame % 252) + ".jpg")) {
+                        current = BitmapFactory.decodeStream(in);
+                    } catch (java.io.IOException e) {
+                        throw new IllegalStateException(e);
+                    }
+                    lastFrame = frame;
+                    shown = SystemClock.elapsedRealtime();
+                }
+            } else if (!frozen) {
+                shown = SystemClock.elapsedRealtime();
+            }
             c.drawColor(0xff090f21);
             float scale = Math.min(getWidth() / 512f, getHeight() / 1024f);
             c.translate((getWidth() - 512 * scale) / 2, (getHeight() - 1024 * scale) / 2);
             c.scale(scale, scale);
-            drawGrid(c, paint, shown, frozen ? "Paused" : "Tap to pause");
+            drawGrid(c, paint, shown, frozen ? "Paused" : footage ? "Camera  /  25 fps" : "Tap to pause",
+                    !footage);
+            if (current != null) c.drawBitmap(current, null, target, paint);
             paint.setTextSize(16);
             int y = 918;
             for (String line : note.split("\n")) {
@@ -138,6 +174,10 @@ public final class GridActivity extends Activity {
     }
 
     static void drawGrid(Canvas c, Paint p, long ms, String label) {
+        drawGrid(c, p, ms, label, true);
+    }
+
+    private static void drawGrid(Canvas c, Paint p, long ms, String label, boolean showGrid) {
         long frame = ms * 60 / 1000;
         p.setTypeface(Typeface.MONOSPACE);
         p.setColor(0xff122342);
@@ -159,6 +199,7 @@ public final class GridActivity extends Activity {
             p.setColor(((ms >> (31 - bit)) & 1) == 1 ? Color.WHITE : Color.BLACK);
             c.drawRect(16 + bit * 15, 216, 31 + bit * 15, 269, p);
         }
+        if (!showGrid) return;
         for (int row = 0; row < 9; ++row) {
             for (int col = 0; col < 8; ++col) {
                 p.setColor(((col + row) & 1) == 0 ? 0xff337aa1 : 0xff204d7f);

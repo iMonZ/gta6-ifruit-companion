@@ -281,7 +281,6 @@ public final class ShareService extends Service {
                 try {
                     if (video == null) video = new ShareAvc();
                     byte[] encoded = video.encode(output);
-                    if (encoded == null) return false; // Codec pipeline filling.
                     if (transport.sendAvc(encoded)) return true;
                 } catch (IOException error) {
                     if (video != null) throw error; // Transport failure, never replay.

@@ -25,11 +25,13 @@ The useful distinction in the [switch logic](https://github.com/elmariolo/vice-v
 
 A successful authenticated start advertises `X-iFruit-AVC: 1` only through a compatible plugin and relay. Without it the app keeps sending independent JPEG frames. The reverse stream uses one POST per frame, the project's equivalent of MJPEG. The game-to-phone stream still uses multipart MJPEG.
 
-With the switch enabled, six changed captures at intervals of at most 120 ms start an Android hardware MediaCodec encoder. The app converts the fitted bitmap to YUV 4:2:0, requests baseline AVC at 1.8 Mbit/s with no B-frames and attaches codec headers to keyframes. The relay forwards each ordered Annex B access unit through `/api/share/avc`, capped at 512 KiB. There is no separate video port.
+With the switch enabled, six changed captures at intervals of at most 120 ms start an Android hardware MediaCodec encoder. The app draws the fitted bitmap into a hardware encoder surface with OpenGL ES, requests baseline AVC at 1.8 Mbit/s with no B-frames and attaches codec headers to keyframes. The relay forwards each ordered Annex B access unit through `/api/share/avc`, capped at 512 KiB. There is no separate video port.
 
 Unsupported hardware, encoder failures or a 422 decoder rejection select JPEG for the rest of the session. Loss of authentication, a closed tile or a broken connection ends sharing. After 400 ms of stillness the app releases the encoder and sends the latest image as JPEG. This also resets decoder history. Only heartbeats follow until the next change.
 
 ## Direct Wi-Fi tests
+
+The [moving camera benchmark](camera-latency.md) compares encoder-to-display time on the original and optimized Android paths. The grid measurements below used the original byte-buffer encoder.
 
 The Android tile received the moving [test grid](../android/tests/share-grid/GridActivity.java) on both ports. The same preview APK ran each mode with **Use hardware H.264 for motion** on or off. Both handsets logged `c2.qti.avc.encoder`. JPEG denotes the independent-frame fallback at quality 75. H.264 denotes a session with motion switching enabled. [Per-run measurements](streaming-090-wifi.csv) include all four resume times and both charge readings.
 
