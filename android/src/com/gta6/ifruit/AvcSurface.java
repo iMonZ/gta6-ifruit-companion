@@ -55,7 +55,7 @@ final class AvcSurface implements AutoCloseable {
         if (!ok) throw new IllegalStateException("AVC input surface unavailable");
     }
 
-    private static void attach(int program, int type, String source) {
+    static void attach(int program, int type, String source) {
         int shader = glCreateShader(type);
         glShaderSource(shader, source);
         glCompileShader(shader);

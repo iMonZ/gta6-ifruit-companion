@@ -3,18 +3,23 @@ package com.gta6.ifruit;
 import java.nio.ByteBuffer;
 import java.util.zip.CRC32;
 
-/** Scale once in the virtual display. The output texture always has the game's dimensions. */
+/** Fit both capture paths to the same fixed-size game texture. */
 final class ShareFrames {
     static final int WIDTH = 512, HEIGHT = 1024;
-    final int width, height;
+    final int width, height, captureWidth, captureHeight;
     private final CRC32 crc = new CRC32();
-    private long previous = -1, motion, sent = -1;
+    private long previous = -1, motion = -1, sent = -1;
 
     ShareFrames(int sourceWidth, int sourceHeight) {
         if (sourceWidth <= 0 || sourceHeight <= 0) throw new IllegalArgumentException("Empty display");
         double scale = Math.min((double) WIDTH / sourceWidth, (double) HEIGHT / sourceHeight);
         width = Math.max(2, (int)(sourceWidth * scale) & ~1);
         height = Math.max(2, (int)(sourceHeight * scale) & ~1);
+        // Limit the producer to twice the fitted dimensions on each axis.
+        // The external-texture shader does the final filtered downscale.
+        int factor = sourceWidth >= 2 * width && sourceHeight >= 2 * height ? 2 : 1;
+        captureWidth = factor * width;
+        captureHeight = factor * height;
     }
 
     int left() { return (WIDTH - width) / 2; }
@@ -45,12 +50,15 @@ final class ShareFrames {
         long current = crc.getValue();
         if (current == previous) return false;
         previous = current;
-        motion = now;
+        noteChange(now);
         return true;
     }
 
+    // The GPU path has already compared every fitted pixel.
+    void noteChange(long now) { motion = now; }
+
     int period(long now) {
-        if (previous < 0 || now - motion < 350) return 33;
+        if (motion < 0 || now - motion < 350) return 33;
         return now - motion < 2000 ? 80 : 160;
     }
 

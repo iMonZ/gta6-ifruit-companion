@@ -1,0 +1,5 @@
+trial,submits,newer_at_submit,changed_since_last_submit,record_to_prepare_p50_us,record_to_prepare_p95_us,prepare_p50_us,prepare_p95_us,changed_prepare_p50_us,changed_prepare_p95_us
+vod-cpu-f-auto,2508,270,1468,3252.5,15341.45,476.5,1051.65,750.0,1111.6
+vod-cpu-r-auto,2508,300,1392,3423.0,16245.85,383.5,1049.65,731.0,1131.45
+vod-gpu-f-auto,2506,195,1490,3242.5,10235.75,558.5,1083.0,775.0,1146.0
+vod-gpu-r-auto,2501,236,1473,3208.0,15386.0,517.0,1071.0,761.0,1139.0

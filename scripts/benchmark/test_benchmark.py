@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from analyze import gaps, stages, waits
+from analyze import active_pairs, gaps, stages, waits
 from ram_capture import (
     BOTTOM,
     FRAME_BYTES,
@@ -124,6 +124,13 @@ class CaptureTests(unittest.TestCase):
 
 
 class StallTests(unittest.TestCase):
+    def test_transport_switch_is_not_an_arrival_stall(self):
+        udp = [0, 140, 30200, 30201]
+        tcp = [210, 330, 30190, 30400]
+        self.assertEqual(list(active_pairs(udp, tcp)), [0, 2])
+        self.assertEqual(list(active_pairs(tcp, udp)), [0, 1])
+        self.assertEqual(list(active_pairs(udp, [])), [0, 1, 2])
+
     def test_ingress_and_overlapping_waits(self):
         self.assertEqual(gaps([0, 100, 201, 205]), [(100, 201)])
         self.assertEqual(

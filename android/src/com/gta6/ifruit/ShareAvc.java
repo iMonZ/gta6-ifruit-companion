@@ -14,11 +14,15 @@ final class ShareAvc implements AutoCloseable {
     private static final int W = ShareFrames.WIDTH, H = ShareFrames.HEIGHT;
     private final MediaCodec codec;
     private final MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+    private final ProjectionSurface projection;
     private AvcSurface input;
     private byte[] headers;
     private boolean first = true;
 
-    ShareAvc() throws IOException {
+    ShareAvc() throws IOException { this(null); }
+
+    ShareAvc(ProjectionSurface projection) throws IOException {
+        this.projection = projection;
         MediaFormat format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, W, H);
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         format.setInteger(MediaFormat.KEY_BIT_RATE, 1_800_000);
@@ -42,7 +46,8 @@ final class ShareAvc implements AutoCloseable {
         codec = MediaCodec.createByCodecName(name);
         try {
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-            input = new AvcSurface(codec.createInputSurface());
+            if (projection != null) projection.attach(codec.createInputSurface());
+            else input = new AvcSurface(codec.createInputSurface());
             codec.start();
         } catch (RuntimeException error) {
             close();
@@ -57,7 +62,9 @@ final class ShareAvc implements AutoCloseable {
     }
 
     byte[] encode(Bitmap source) {
-        input.submit(source, SystemClock.elapsedRealtimeNanos());
+        long nanos = SystemClock.elapsedRealtimeNanos();
+        if (projection != null) projection.submit(nanos);
+        else input.submit(source, nanos);
         // Never enqueue a second picture just to retrieve the first. A slow
         // initial keyframe would otherwise leave every later upload one behind.
         long deadline = SystemClock.elapsedRealtime() + (first ? 250 : 120);
@@ -97,6 +104,7 @@ final class ShareAvc implements AutoCloseable {
 
     @Override public void close() {
         try {
+            if (projection != null) projection.detach();
             if (input != null) input.close();
         } finally {
             try { codec.release(); } catch (RuntimeException ignored) {}

@@ -1,6 +1,7 @@
 """Summarize sanitized 0.9.0 timing logs, retaining repeated display observations."""
 
-from collections import defaultdict
+from bisect import bisect_right
+from collections import Counter, defaultdict
 import csv
 from pathlib import Path
 import sys
@@ -18,6 +19,14 @@ def groups(path):
 
 def gaps(times, limit=100):
     return [(a, b) for a, b in zip(times, times[1:]) if b - a > limit]
+
+
+def active_pairs(times, alternate):
+    """Indices of consecutive receipts without intervening video on the other path."""
+    for i, (a, b) in enumerate(zip(times, times[1:])):
+        j = bisect_right(alternate, a)
+        if j == len(alternate) or alternate[j] >= b:
+            yield i
 
 
 def waits(packets, limit=100):
@@ -145,7 +154,13 @@ def summarize(d):
         kind: [(int(n), int(a) / 1e3, int(b) / 1e3) for n, stamp, a, b in codec[kind]]
         for kind in ("udp", "tcp")
     }
-    write_end = {n: b for n, a, b in writes["udp"]}
+    # UDP sequence numbers restart on a new session. Avoid attributing a
+    # post-retry write to an earlier gap with the same sequence number.
+    counts = Counter(n for n, _, _ in writes["udp"])
+    write_end = {n: b for n, _, b in writes["udp"] if counts[n] == 1}
+    arrivals = [t for t, _ in arrival]
+    udp_pairs = list(active_pairs(arrivals, body))
+    body_pairs = list(active_pairs(body, arrivals))
     ends = sorted(
         b + shift
         for rows in writes.values()
@@ -195,10 +210,15 @@ def summarize(d):
         write_gaps=len(gaps(ends)),
         **stats("write", durations, (95, 100), 3),
         **stats("write_spacing", np.diff(ends), (95, 100)),
-        **stats("arrival_spacing", np.diff([a for a, _ in arrival]), (100,), 3),
+        **stats(
+            "arrival_spacing",
+            [arrivals[i + 1] - arrivals[i] for i in udp_pairs],
+            (100,),
+            3,
+        ),
         **stats("socket_wait", wait_ms, (99, 100), 3),
         queued_over_50=sum(t > 50 for t in wait_ms),
-        **stats("tcp_spacing", np.diff(body), (95, 100)),
+        **stats("tcp_spacing", [body[i + 1] - body[i] for i in body_pairs], (95, 100)),
         signal_min=int(min(station[:, 4])),
         tx_retries=counter(5),
         tx_failed=counter(6),
@@ -214,8 +234,11 @@ def summarize(d):
         diagnostic[key + "_samples"] = len(series)
     events = []
     intervals = [("socket", a, b, None) for a, b in waits(packet_times)]
-    intervals.extend(("body", a, b, None) for a, b in gaps(body))
-    for (a, n), (b, m) in zip(arrival, arrival[1:]):
+    for i in body_pairs:
+        if body[i + 1] - body[i] > 100:
+            intervals.append(("body", body[i], body[i + 1], None))
+    for i in udp_pairs:
+        (a, n), (b, m) = arrival[i], arrival[i + 1]
         if b - a > 100:
             spacing = (
                 write_end[m] - write_end[n]

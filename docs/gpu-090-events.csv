@@ -1,0 +1,17 @@
+trial,kind,start_ms,gap_ms,outputs,writes,interior_writes,adjacent_write_ms,burst_pictures_10ms,capture_gap_ms,submit_gap_ms,phone_peak,router_peak,uplink_peak
+pg-cpu-f-auto,arrival,82.144,108.899,3,3,2,,3,38.47,,88.2,17.3,
+pg-cpu-f-auto,arrival,695.74,142.087,3,3,3,,3,38.78,,34.4,26.6,42.0
+pg-cpu-r-auto,arrival,40407.2,105.056,3,3,1,44.541,3,38.42,,11.6,2.46,
+pg-cpu-r-auto,arrival,45274.434,103.096,1,1,0,100.24,1,73.63,,,1.86,5.31
+pg-gpu-f-auto,arrival,414.897,112.764,3,3,2,40.336,2,33.38,,,,
+pg-gpu-r-auto,arrival,4693.026,101.139,1,1,0,104.958,1,35.0,,,,
+pg-gpu-r-auto,arrival,5184.025,130.683,3,3,3,42.044,3,34.41,,84.7,62.3,9.76
+vod-cpu-f-auto,arrival,239.238,105.897,2,2,1,104.874,1,32.47,29.0,,,39.2
+vod-cpu-r-auto,arrival,18791.69,124.806,2,2,1,74.541,2,20.73,29.0,10.3,1.83,
+vod-cpu-r-auto,arrival,19196.06,119.234,2,2,1,83.658,1,18.65,27.0,5.89,1.89,3.69
+vod-cpu-r-auto,arrival,19588.456,106.522,2,2,1,73.399,2,20.24,29.0,7.92,1.84,
+vod-cpu-r-auto,body,21756.509,479,1,1,1,,,32.91,26.0,386.0,2.09,5.15
+vod-cpu-r-auto,body,33222.509,108,2,2,1,,,24.22,26.0,6.25,,33.6
+vod-cpu-r-auto,body,34256.509,626,1,1,1,,,40.41,28.0,386.0,2.68,82.6
+vod-cpu-r-auto,body,48305.509,538,1,1,1,,,41.0,26.0,496.0,3.13,7.76
+vod-gpu-f-auto,arrival,22.671,208.212,6,6,4,43.038,5,35.1,26.0,62.2,19.1,

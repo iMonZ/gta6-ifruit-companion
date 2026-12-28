@@ -105,3 +105,16 @@ cmp presentation.csv docs/recovery-090-presentation.csv
 ```
 
 Counts include pictures assembled before resume with a sequence above the triggering picture. Assembly timestamps have microsecond resolution, publisher timestamps millisecond resolution. A skipped picture may have been superseded by a keyframe. The time to the first accepted AVC picture uses the relay's game reply timestamp. Blank times mean no acceptance was observed before the next pause or end of the trace.
+
+## Android projection comparison
+
+In the [direct capture comparison](../../docs/gpu-video.md), `cpu` means the ImageReader and bitmap staging path and `gpu` means SurfaceTexture with GPU scaling. Both use a hardware AVC encoder. From the extracted evidence directory's parent, run
+
+```bash
+python3 scripts/benchmark/capture.py evidence > capture.csv
+cmp capture.csv docs/gpu-090-capture.csv
+```
+
+Each row uses the phone's elapsed clock in milliseconds. Join the input to its matching codec output by presentation timestamp, then take the pump start from the corresponding TCP or UDP write. Keep the last completed input for each distinct replay timestamp seen on the desktop. The replay clock starts in the test player before Android composites the timestamped picture. The pump interval includes change detection and the lab timestamp probe. Encoder time starts just before submission to the codec surface. Percentiles are calculated separately for each interval.
+
+For mixed Auto runs, UDP packet spacing excludes pairs with an intervening TCP video body. TCP body spacing likewise excludes pairs containing UDP video packets. This keeps a 30-second TCP fallback from being counted as a single UDP stall. Full display age and sender write spacing still cover transitions. An adjacent UDP write interval is left blank when a sequence number repeats across sessions and the sender match would be ambiguous.

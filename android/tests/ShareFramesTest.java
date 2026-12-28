@@ -7,6 +7,14 @@ public class ShareFramesTest {
         ShareFrames fit = new ShareFrames(1080, 2400);
         if (fit.width != 460 || fit.height != 1024 || fit.left() != 26 || fit.top() != 0)
             throw new AssertionError("tall phone fit");
+        if (fit.captureWidth != 920 || fit.captureHeight != 2048)
+            throw new AssertionError("bounded GPU source");
+        ShareFrames small = new ShareFrames(512, 1024);
+        if (small.captureWidth != 512 || small.captureHeight != 1024)
+            throw new AssertionError("native source");
+        small.noteChange(0);
+        if (small.period(349) != 33 || small.period(350) != 80 || small.period(2000) != 160)
+            throw new AssertionError("GPU capture cadence");
         fit = new ShareFrames(1920, 1080);
         if (fit.width != 512 || fit.height != 288 || fit.left() != 0 || fit.top() != 368)
             throw new AssertionError("landscape letterbox");

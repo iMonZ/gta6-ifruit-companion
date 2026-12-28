@@ -180,6 +180,7 @@ public final class ShareService extends Service {
                 releaseVideo();
                 if (display != null) display.release();
                 if (reader != null) reader.close();
+                if (gpu != null) gpu.close();
                 if (input != null) input.recycle();
                 if (output != null) output.recycle();
                 thread.quitSafely();
@@ -189,10 +190,13 @@ public final class ShareService extends Service {
         super.onDestroy();
     }
 
-    // Everything below runs serially off the UI thread. The reader holds at most
-    // three images, and we only ever compress and send the newest available one.
+    // Everything below runs serially off the UI thread. Both paths acquire
+    // the newest available picture and share the same frame and lease timers.
     private VirtualDisplay display;
     private ImageReader reader;
+    private ProjectionSurface gpu;
+    private boolean useGpu;
+    private long earliest;
     private final Runnable nextPump = this::pump;
     private boolean waitingForImage;
     private ShareFrames frames;
@@ -219,6 +223,7 @@ public final class ShareService extends Service {
             }
             output = Bitmap.createBitmap(ShareFrames.WIDTH, ShareFrames.HEIGHT, Bitmap.Config.ARGB_8888);
             canvas = new Canvas(output);
+            useGpu = transport.avc;
             resize(bounds.width(), bounds.height());
             pump();
         } catch (IOException | RuntimeException failure) {
@@ -230,35 +235,53 @@ public final class ShareService extends Service {
         if (stopping || output == null) return;
         try {
             ShareFrames next = new ShareFrames(width, height);
-            if (frames != null && frames.width == next.width && frames.height == next.height) return;
+            if (frames != null && frames.width == next.width && frames.height == next.height
+                    && (gpu == null || next.captureWidth == frames.captureWidth)) return;
             int dpi = getResources().getConfiguration().densityDpi;
             waitingForImage = false;
-            ImageReader previous = reader;
-            reader = ImageReader.newInstance(next.width, next.height, PixelFormat.RGBA_8888, 3);
-            reader.setOnImageAvailableListener(source -> {
-                if (source != reader || stopping || !waitingForImage) return;
-                waitingForImage = false;
-                worker.removeCallbacks(nextPump);
-                worker.post(nextPump);
-            }, worker);
-            try {
-                if (display == null) {
-                    display = projection.createVirtualDisplay("iFruit", next.width, next.height, dpi,
-                            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.getSurface(), null, worker);
-                    if (display == null) throw new IllegalStateException("Display unavailable");
-                } else {
-                    display.resize(next.width, next.height, dpi);
-                    display.setSurface(reader.getSurface());
-                }
-            } finally {
-                if (previous != null) previous.close();
-            }
             releaseVideo();
+            if (display != null) display.setSurface(null);
+            if (reader != null) reader.close();
+            reader = null;
+            if (gpu != null) gpu.close();
+            gpu = null;
+            if (input != null) input.recycle();
+            input = null;
+            packed = null;
+            earliest = 0;
+            if (useGpu) {
+                try {
+                    gpu = new ProjectionSurface(next, worker, this::wakeProjection);
+                    android.util.Log.i("iFruitShare", "GPU projection active");
+                } catch (RuntimeException unsupported) {
+                    useGpu = false;
+                    android.util.Log.w("iFruitShare", "GPU projection unavailable, using image reader");
+                }
+            }
+            if (gpu == null) {
+                reader = ImageReader.newInstance(next.width, next.height, PixelFormat.RGBA_8888, 3);
+                reader.setOnImageAvailableListener(source -> {
+                    if (source != reader || stopping || !waitingForImage) return;
+                    waitingForImage = false;
+                    worker.removeCallbacks(nextPump);
+                    worker.post(nextPump);
+                }, worker);
+                input = Bitmap.createBitmap(next.width, next.height, Bitmap.Config.ARGB_8888);
+                packed = ByteBuffer.allocateDirect(next.width * next.height * 4);
+            }
+            android.view.Surface target = gpu != null ? gpu.surface() : reader.getSurface();
+            int w = gpu != null ? next.captureWidth : next.width;
+            int h = gpu != null ? next.captureHeight : next.height;
+            if (display == null) {
+                display = projection.createVirtualDisplay("iFruit", w, h, dpi,
+                        DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, target, null, worker);
+                if (display == null) throw new IllegalStateException("Display unavailable");
+            } else {
+                display.resize(w, h, dpi);
+                display.setSurface(target);
+            }
             motion = new ShareFrames.Motion();
             frames = next;
-            if (input != null) input.recycle();
-            input = Bitmap.createBitmap(next.width, next.height, Bitmap.Config.ARGB_8888);
-            packed = ByteBuffer.allocateDirect(next.width * next.height * 4);
             canvas.drawColor(Color.BLACK);
             // A fold or rotation gets its own first-frame deadline.
             waitingSince = SystemClock.elapsedRealtime();
@@ -268,7 +291,28 @@ public final class ShareService extends Service {
         }
     }
 
+    private void wakeProjection() {
+        if (stopping || gpu == null) return;
+        worker.removeCallbacks(nextPump);
+        worker.postDelayed(nextPump, Math.max(0, earliest - SystemClock.elapsedRealtime()));
+    }
+
+    private void fallbackReader() {
+        // Rebind the existing display without consuming another consent grant.
+        android.util.Log.w("iFruitShare", "GPU capture failed, switching to image reader");
+        useGpu = false;
+        int w = frames.width, h = frames.height;
+        frames = null;
+        resize(w, h);
+    }
+
     private boolean latest(long now) throws IOException {
+        if (gpu != null) {
+            if (!gpu.changed()) return false;
+            frames.noteChange(now);
+            earliest = now + frames.period(now);
+            return true;
+        }
         try (Image image = reader.acquireLatestImage()) {
             // A 25 Hz video often misses the 33 ms poll by just a few ms.
             // After an empty poll, wake on the next image during motion only.
@@ -292,7 +336,7 @@ public final class ShareService extends Service {
             if (moving || video != null) {
                 try {
                     if (video == null) {
-                        video = new ShareAvc();
+                        video = new ShareAvc(gpu);
                         transport.beginMotion();
                     } else if (transport.takeSync()) video.requestSync();
                     byte[] encoded = video.encode(output);
@@ -318,6 +362,13 @@ public final class ShareService extends Service {
     }
 
     private boolean sendJpeg(ShareLink transport) throws IOException {
+        if (gpu != null) {
+            try { gpu.snapshot(output); }
+            catch (RuntimeException failed) {
+                fallbackReader();
+                return false;
+            }
+        }
         jpeg.reset();
         if (!output.compress(Bitmap.CompressFormat.JPEG, 75, jpeg) || jpeg.size() > 512 * 1024)
             throw new IOException("Image encoding failed");
@@ -329,7 +380,15 @@ public final class ShareService extends Service {
         if (stopping) return;
         long now = SystemClock.elapsedRealtime();
         try {
-            boolean changed = latest(now);
+            boolean changed;
+            try {
+                changed = latest(now);
+            } catch (RuntimeException failed) {
+                if (gpu == null) throw failed;
+                fallbackReader();
+                if (!stopping) worker.post(nextPump);
+                return;
+            }
             ShareLink transport = link.get();
             if (stopping || transport == null) return;
             // A motion burst can end on a rejected picture. Do not leave its
@@ -349,8 +408,10 @@ public final class ShareService extends Service {
                 lastSend = SystemClock.elapsedRealtime();
                 frames.sent(lastSend);
             }
+            int period = frames.period(now);
+            if (gpu != null && period > 33) earliest = now + period;
             long spent = SystemClock.elapsedRealtime() - now;
-            if (!stopping) worker.postDelayed(nextPump, Math.max(1, frames.period(now) - spent));
+            if (!stopping) worker.postDelayed(nextPump, Math.max(1, period - spent));
         } catch (IOException | RuntimeException failure) {
             main.post(() -> finishShare("Sharing stopped. Check the connection and the Android tile."));
         }
