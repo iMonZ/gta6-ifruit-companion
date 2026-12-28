@@ -250,6 +250,25 @@ mod tests {
         }
     }
     #[test]
+    fn road_end_is_not_the_pin_when_the_dotted_leg_is_long() {
+        // Synthetic straight road with final gaps from the PengVIn truck test.
+        let here = (0., 0.);
+        let road = path(&[here, (250., 0.), (475., 0.)]);
+        let guide = |gap: f32| guidance(&road, &step(1, 2, 1), here, (475. + gap, 0.));
+        let nearby = guide(62.).unwrap();
+        assert_eq!(nearby.remaining, 475.);
+        assert_eq!(nearby.turn, Some(("right", 250.)));
+        assert!(guide(75.).is_some());
+        for gap in [75.1, 99.3, 107.6] {
+            assert!(guide(gap).is_none());
+        }
+        // The upper bound must not override tighter matches on a short route.
+        let short = path(&[here, (84., 0.)]);
+        assert!(guidance(&short, &[], here, (100., 0.)).is_none());
+        assert!(guidance(&short, &[], here, (98., 0.)).is_some());
+    }
+
+    #[test]
     fn rejects_bad_or_superseded_routes() {
         let p = path(&[(0., 0.), (100., 0.), (100., 0.), (100., 100.)]);
         let here = (0., 0.);

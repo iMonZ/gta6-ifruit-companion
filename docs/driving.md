@@ -10,7 +10,7 @@ The dashboard uses the position of your player in the game. You do not need phon
 
 ## How to read the numbers
 
-**Direct** means the arrow points straight at the map pin relative to the player's heading. The number is the straight-line distance. A pin across a river may point away from a bridge. When the game has no matching road path, an older host supplies only a bearing, or the route changes during a read, use the game map to find the road. **At waypoint** requires less than 35 metres of direct distance and no remaining road leg of 35 metres or more. The dashboard doesn't steer the vehicle.
+**Direct** means the arrow points straight at the map pin relative to the player's heading. The number is the straight-line distance. A pin across a river may point away from a bridge. If the game draws a long dotted stretch at the end of a route, try moving the pin onto the connecting road. When the game has no matching road path, an older host supplies only a bearing, or the route changes during a read, use the game map to find the road. **At waypoint** requires less than 35 metres of direct distance and no remaining road leg of 35 metres or more. The dashboard doesn't steer the vehicle.
 
 **km/h** or **mph** comes from the game's vehicle speed reading. **Est.** uses horizontal displacement between player positions divided by elapsed time on the host, sampled about every 450 ms. It can differ in slow motion or sharp turns. Player changes, missing positions, gaps outside 250–1200 ms and estimates above 120 m/s suppress this fallback. A dash means no valid reading. Zero means stationary or very slow.
 
@@ -60,7 +60,7 @@ The distance comparison checks the map labels. We did not calibrate speed agains
 | Vehicle re-entry | Left in 343 m, 1.8 km remaining | Left in 0.21 mi, 1.14 mi remaining |
 | Relay stopped | Guidance cleared | Guidance cleared |
 
-The first route measured 1,718 m along the road to a pin 560 m away in a straight line. Other pins, including one on water and a 575 m pin with a visible game route, produced only direct guidance. The trace does not identify the rejection reason. After the truck moved off the road, the host briefly switched between two routes. Sequential phone captures during that change showed different turns. The two settled readings matched after unit conversion. These observations check display and game-feed agreement, without independently validating turn correctness or speed calibration. The later change that suppresses guidance past unknown junctions was covered by the host test.
+The first route measured 1,718 m along the road to a pin 560 m away in a straight line. Other pins, including one on water and a 575 m pin with a visible game route, produced only direct guidance. The original trace did not record the endpoint gap. A follow-up test below reproduced this behavior. After the truck moved off the road, the host briefly switched between two routes. Sequential phone captures during that change showed different turns. The two settled readings matched after unit conversion. These observations check display and game-feed agreement, without independently validating turn correctness or speed calibration. The later change that suppresses guidance past unknown junctions was covered by the host test.
 
 **Vodka and two physical phones.** We repeated the test in another private profile using Proton, VISE 0.9.8 and the plugin from the 0.10.0 Vodka package. We compared the installed plugin to the extracted binary and confirmed both phones connected directly over the router WLAN. ADB forwarding and reverse lists were empty. Both phones ran the same temporary previews as in the PengVIn test.
 
@@ -74,3 +74,18 @@ The first route measured 1,718 m along the road to a pin 560 m away in a straigh
 The host countdown continued to 767 m before increasing as the truck went off course. These are short driving samples. Full trips through successive junctions, physical Fold7 display changes and speed calibration remain open. We removed both preview installations after testing and checked that the original packages remained installed.
 
 **Signed app and regression coverage.** A disposable Android 16 emulator ran the signed version code 18 APK served by the relay. With synthetic updates, it showed road guidance across a window resize, retained the unit choice, displayed remaining distance when no turn was available, and handled a replacement route, direct fallback, exit, re-entry, a legacy packet and expiry. The physical previews used a separate package name and debug manifest. The PengVIn game test preceded the final unknown-junction guard. The packaged Vodka test included that guard, but did not encounter an unknown junction.
+
+### Why a visible route can show Direct
+
+We repeated the PengVIn truck scene with a temporary host that logged distances and route checks locally. A loopback observer read the resulting guidance. The parked truck, player heading and save were fixed. The game drew a dotted segment from the road to the northward pin. The plugin excludes this segment from its road distance.
+
+| Pin distance | Endpoint gap | Closest sampled vertex to player | Route vertices | Result after returning to play |
+| ---: | ---: | ---: | ---: | --- |
+| 562.5 m eastward | 26.7 m | 14.3 m | 160 | Right in 494 m |
+| 584.2 m northward | 107.6 m | 6.7 m | 57 | Direct |
+| 574.6 m northward | 99.3 m | 6.7 m | 57 | Direct |
+| 523.8 m northward | 62.0 m | 6.7 m | 57 | Right in 7 m |
+
+The original pin measured 575.01 m at a relative bearing of 77.66°. The closest reproduction measured 574.61 m at 77.66°. In the repeat, the endpoint gap exceeded the 75 m cap even though the path passed close to the truck. We kept the cap because the host cannot reliably distinguish a distant endpoint from an older destination. The regression test uses synthetic geometry with the measured endpoint gaps. It also checks the tighter radius on short routes.
+
+With the last pin active, the host reported a right turn in 7.0, 6.2 and 3.1 m, then a left turn in 441.3 m. The truck went off the trail. The approach checks how the host advances the instruction, without validating completion of the turn. The game exited with code zero. This diagnostic run did not use either phone.
