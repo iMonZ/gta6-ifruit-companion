@@ -57,6 +57,15 @@ final class ShareFrames {
     // The GPU path has already compared every fitted pixel.
     void noteChange(long now) { motion = now; }
 
+    // Allow a callback one half of a 60 Hz refresh early. Carry the
+    // borrowed time into the next deadline, so sustained motion is still
+    // limited to one picture per 33 ms. Never bank unused idle time.
+    private long cadence;
+    long nextProjection(long now) {
+        cadence = Math.max(now, cadence) + 33;
+        return cadence - 8;
+    }
+
     int period(long now) {
         if (motion < 0 || now - motion < 350) return 33;
         return now - motion < 2000 ? 80 : 160;

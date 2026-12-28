@@ -345,6 +345,10 @@ extern "C" bool rendering() {
     return frameCount.load() > 2 && GetTickCount64() - lastSubmit.load() < 350;
 }
 
+extern "C" void android_stage(uint64_t owner) {
+    direct::stageLatest(owner);
+}
+
 extern "C" bool android_direct(uint64_t owner) {
     direct::owner = owner;
     if (!owner || direct::ready.load() != owner) return false;

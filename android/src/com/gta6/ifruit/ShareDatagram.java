@@ -27,10 +27,12 @@ final class ShareDatagram implements AutoCloseable {
     // to produce an IDR, but bound both feedback loss and failed recovery.
     static final class Recovery {
         private long since = -1, requested = -1;
+        private int retry;
 
         int update(long now, long silence, int status) throws IOException {
             if (status == 204) {
                 since = requested = -1;
+                retry = 0;
             } else if (status == 205 && since < 0) {
                 since = now;
             }
@@ -38,7 +40,11 @@ final class ShareDatagram implements AutoCloseable {
                 throw new IOException("UDP delivery stalled");
             // Probe with an independent picture even if the refresh reply
             // was lost. Never request a new keyframe for each stale ACK.
-            if ((since >= 0 || silence >= 300) && (requested < 0 || now - requested >= 180)) {
+            // A stalled radio can delay feedback for several frame periods.
+            // Send an independent picture after three 25 Hz intervals. Allow
+            // one fast retry if that IDR was also lost, then back off.
+            if ((since >= 0 || silence >= 120) && (requested < 0 || now - requested >= retry)) {
+                retry = requested < 0 ? 90 : 180;
                 requested = now;
                 return 205;
             }

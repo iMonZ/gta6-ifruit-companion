@@ -195,6 +195,28 @@ int main() {
         assert(!matches(target + 12 * pitch));
         uint64_t owner = 8, latest = 42;
         auto current = [&] { return owner; };
+        struct TestSlot {
+            bool mapped = true, staging = false, inFlight = true;
+            uint64_t generation = 8, revision = 41;
+            bool available() const { return !staging && !inFlight; }
+        } slot;
+        std::mutex guard;
+        std::unique_lock lock(guard);
+        auto worker = [&](uint64_t rev) {
+            assert(!lock.owns_lock() && !slot.available() && rev == 41);
+            return latest;
+        };
+        assert(!stage(lock, slot, owner, current, worker)); // GPU fence incomplete.
+        slot.inFlight = false;
+        assert(!stage(lock, slot, owner + 1, current, worker));
+        assert(stage(lock, slot, owner, current, worker));
+        assert(lock.owns_lock() && slot.available() && slot.revision == latest);
+        assert(stage(lock, slot, owner, current, [&](uint64_t) {
+            ++owner;
+            return latest;
+        }));
+        assert(slot.available() && !slot.revision); // Closed during the copy.
+        owner = 8;
         auto select = [&](uint64_t prev) {
             if (prev != latest) fill(target, source);
             return latest;

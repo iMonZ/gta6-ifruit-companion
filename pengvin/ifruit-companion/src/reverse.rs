@@ -7,6 +7,10 @@ use std::sync::{LazyLock, MutexGuard};
 const LEASE: Duration = Duration::from_secs(3);
 const QR_LIFE: Duration = Duration::from_secs(60);
 const PIXELS: usize = 512 * 1024 * 4;
+// Optional notification for a port with persistent mapped upload buffers.
+// Only an owner ID crosses this boundary. The consumer rechecks the current
+// revision instead of retaining pixels or queuing frames.
+pub(crate) static VIDEO_READY: std::sync::OnceLock<fn(u64)> = std::sync::OnceLock::new();
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static TILE: LazyLock<Mutex<Tile>> = LazyLock::new(Default::default);
 // Rebuild with rsvg-convert android_setup.svg | ffmpeg -i pipe:0 -pix_fmt rgba
@@ -196,6 +200,11 @@ async fn video(id: &str, body: Bytes) -> StatusCode {
         return StatusCode::UNPROCESSABLE_ENTITY;
     };
     if t.write(id, Some(pixels), Instant::now()) {
+        let owner = t.owner;
+        drop(t);
+        if let Some(notify) = VIDEO_READY.get() {
+            notify(owner);
+        }
         StatusCode::NO_CONTENT
     } else {
         StatusCode::CONFLICT

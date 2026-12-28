@@ -6,6 +6,7 @@ final class ShareTransport {
     private static final int WINDOW = 48;
     private final int mode;
     private int samples, refreshes, holes, badWindows;
+    private boolean refreshing;
     private long retryAt, cooldown = 30_000;
 
     ShareTransport(int mode) {
@@ -22,6 +23,7 @@ final class ShareTransport {
         retryAt = mode == AUTO && supported ? now + cooldown : Long.MAX_VALUE;
         cooldown = Math.min(120_000, 2 * cooldown);
         samples = refreshes = holes = badWindows = 0;
+        refreshing = false;
     }
 
     boolean congested(long skipped, int code) {
@@ -29,7 +31,10 @@ final class ShareTransport {
         // A missing reply may be a dropped ACK, not lost video. Require
         // repeated gaps or decoder refreshes across two full windows.
         if (skipped > 0) ++holes;
-        if (code == 205) ++refreshes;
+        // A chain of refused predictions until the next IDR is one
+        // recovery incident, even when a batch straddles a window.
+        if (code == 205 && !refreshing) ++refreshes;
+        refreshing = code == 205;
         if (++samples < WINDOW) return false;
         if (refreshes >= 2 || holes >= 5) {
             ++badWindows;

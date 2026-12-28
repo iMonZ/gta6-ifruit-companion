@@ -118,3 +118,23 @@ cmp capture.csv docs/gpu-090-capture.csv
 Each row uses the phone's elapsed clock in milliseconds. Join the input to its matching codec output by presentation timestamp, then take the pump start from the corresponding TCP or UDP write. Keep the last completed input for each distinct replay timestamp seen on the desktop. The replay clock starts in the test player before Android composites the timestamped picture. The pump interval includes change detection and the lab timestamp probe. Encoder time starts just before submission to the codec surface. Percentiles are calculated separately for each interval.
 
 For mixed Auto runs, UDP packet spacing excludes pairs with an intervening TCP video body. TCP body spacing likewise excludes pairs containing UDP video packets. This keeps a 30-second TCP fallback from being counted as a single UDP stall. Full display age and sender write spacing still cover transitions. An adjacent UDP write interval is left blank when a sequence number repeats across sessions and the sender match would be ambiguous.
+
+## Repeated scheduling measurements
+
+The [two-minute trials](../../docs/steady-video.md) use `a` and `b` for repeats of the first configuration on each phone. Vodka also has `c` and `d` for background uploads. All use Auto and GPU projection. Each numeric `schedule` row stores the producer timestamp, first pending callback, worker start, updateTexImage completion and GPU comparison completion in microseconds. The last four values use the phone's monotonic clock. The producer timestamp comes from the newest latched SurfaceTexture image. It can refer to a later image than the first callback and its time base depends on the producer. Treat the producer offset as a diagnostic. Replay and display timings use the independently matched stamps.
+
+The refresh table counts consecutive UDP 205 responses as one incident. It measures the time from the first refresh reply to the next game acceptance, leaving the value blank at end of trace, transport switch or error. It excludes the initial delay before the receiver asks for a refresh.
+
+From the extracted evidence root, run
+
+```bash
+mkdir -p report
+python3 scripts/benchmark/analyze.py evidence report
+for f in wifi receiver events; do
+    cmp "report/ram-090-$f.csv" "docs/steady-090-$f.csv"
+done
+for f in capture schedule presentation refresh; do
+    python3 "scripts/benchmark/$f.py" evidence >"report/$f.csv"
+    cmp "report/$f.csv" "docs/steady-090-$f.csv"
+done
+```

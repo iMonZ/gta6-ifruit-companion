@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstring>
 #include <initializer_list>
+#include <mutex>
 
 // Never identify a private screen by dimensions alone. The
 // renderer checks the strip through a fenced readback, then tags that exact
@@ -37,6 +38,22 @@ inline void fill(uint8_t *dst, const uint8_t *src) {
         src += 32 * pitch;
         dst += 33 * pitch;
     }
+}
+
+// The worker borrows a slot only while it is neither reserved by a
+// command list nor in GPU use. The renderer skips staging slots instead
+// of waiting for the copy. It still checks the current revision at latch.
+template <typename Slot, typename Owner, typename Latest>
+inline bool stage(std::unique_lock<std::mutex> &lock, Slot &slot,
+                  uint64_t generation, Owner owner, Latest latest) {
+    if (!slot.mapped || slot.generation != generation || !slot.available()) return false;
+    slot.staging = true;
+    lock.unlock();
+    auto revision = latest(slot.revision);
+    lock.lock();
+    slot.staging = false;
+    slot.revision = owner() == generation ? revision : 0;
+    return true;
 }
 
 // The command list references upload storage, not its CPU contents. Select

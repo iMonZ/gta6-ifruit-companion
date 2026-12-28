@@ -38,7 +38,7 @@ public final class ShareService extends Service {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final AtomicReference<ShareLink> link = new AtomicReference<>();
     private MediaProjection projection;
-    private final HandlerThread thread = new HandlerThread("ifruit-share");
+    private final HandlerThread thread = new HandlerThread("ifruit-share", android.os.Process.THREAD_PRIORITY_DISPLAY);
     private Handler worker;
     private volatile boolean stopping, haveFrame;
     private volatile long lastSend, waitingSince;
@@ -310,7 +310,7 @@ public final class ShareService extends Service {
         if (gpu != null) {
             if (!gpu.changed()) return false;
             frames.noteChange(now);
-            earliest = now + frames.period(now);
+            earliest = frames.nextProjection(now);
             return true;
         }
         try (Image image = reader.acquireLatestImage()) {

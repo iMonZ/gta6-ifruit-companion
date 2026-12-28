@@ -10,10 +10,11 @@ struct Transfer {
     ComPtr<ID3D12Fence> fence;
     ComPtr<ID3D12Device> device;
     ID3D12CommandList *pending{};
+    bool staging{};
     uint8_t *mapped{};
     uint64_t serial{}, generation{}, revision{};
     bool available() const {
-        if (pending) return false;
+        if (pending || staging) return false;
         if (!fence) return true;
         auto done = fence->GetCompletedValue();
         return done != UINT64_MAX && done >= serial;
@@ -67,6 +68,28 @@ static bool upload(void *ctx, const uint8_t *rgba, size_t len) {
     if (!rgba || len != 512 * 1024 * 4) return false;
     fill(static_cast<uint8_t *>(ctx), rgba);
     return true;
+}
+
+// Decoder notification on a worker. Only use already mapped, fence-complete
+// storage. The reservation prevents recording, reallocation or submission
+// while the worker writes. No GPU or bridge call holds the other side's lock.
+void stageLatest(uint64_t id) {
+    std::unique_lock lock(guard, std::try_to_lock);
+    if (!lock || !id || owner.load() != id || ready.load() != id) return;
+    for (unsigned offset = 0; offset < std::size(uploads); ++offset) {
+        auto index = (preferred + offset) % std::size(uploads);
+        auto &slot = uploads[index];
+        if (!phone_surface::stage(lock, slot, id,
+                [] { return owner.load(); },
+                [&](uint64_t rev) {
+                    auto next = android_frame(id, rev, slot.mapped, upload);
+                    MemoryBarrier(); // Publish mapped writes before another thread submits.
+                    return next;
+                }))
+            continue;
+        if (slot.revision) preferred = static_cast<unsigned>(index);
+        break;
+    }
 }
 
 // Called under guard *before* ExecuteCommandLists. The slot was reserved

@@ -1031,6 +1031,21 @@ public final class TransportTest {
         boundedVideo();
         datagrams();
         adaptiveTransport();
+        ShareTransport burst = new ShareTransport(ShareTransport.AUTO);
+        for (int i = 0; i < 96; i++) {
+            int status = (i == 12 || (i >= 45 && i < 55) || i == 71) ? 205 : 204;
+            if (burst.congested(0, status)) throw new AssertionError("count contiguous refresh only once");
+        }
+        ShareDatagram.Recovery silent = new ShareDatagram.Recovery();
+        if (silent.update(119, 119, 0) != 204 || silent.update(120, 120, 0) != 205
+                || silent.update(209, 209, 205) != 204 || silent.update(210, 210, 0) != 205
+                || silent.update(389, 389, 205) != 204 || silent.update(390, 390, 0) != 205
+                || silent.update(391, 0, 204) != 204 || silent.update(392, 0, 205) != 205)
+            throw new AssertionError("silent recovery and bounded retry");
+        try {
+            silent.update(850, 850, 0);
+            throw new AssertionError("lost hard fallback");
+        } catch (IOException expected) { /* switch to TLS */ }
         ShareDatagram.Recovery recovery = new ShareDatagram.Recovery();
         if (recovery.update(0, 0, 205) != 205) throw new AssertionError("first refresh");
         for (int i = 1; i < 14; i++)

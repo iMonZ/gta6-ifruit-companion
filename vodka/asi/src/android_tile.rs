@@ -13,6 +13,7 @@ static OWNER: AtomicU64 = AtomicU64::new(0);
 
 unsafe extern "C" {
     fn android_tick(playable: bool) -> bool;
+    fn android_stage(owner: u64);
 }
 
 // Keep the GPU path lock free. Also wait out gpu.cpp's 500 ms maximum
@@ -70,8 +71,24 @@ unsafe extern "C" fn android_icon(dst: *mut u8, len: usize) -> bool {
     true
 }
 
+// At most one best-effort upload. A late worker can only sample the
+// newest revision. Submission still checks for newer pixels or revocation.
+fn video_ready(owner: u64) {
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    if owner == 0 || owner != OWNER.load(Ordering::Acquire) || BUSY.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    tokio::task::spawn_blocking(move || {
+        // SAFETY: no borrowed pointers. C++ reserves a fenced slot and
+        // android_frame validates the owner again before copying into it.
+        unsafe { android_stage(owner) };
+        BUSY.store(false, Ordering::Release);
+    });
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn android_open() -> u64 {
+    let _ = reverse::VIDEO_READY.set(video_ready);
     let owner = reverse::open();
     if owner != 0 {
         PRIVATE.store(true, Ordering::Release);
