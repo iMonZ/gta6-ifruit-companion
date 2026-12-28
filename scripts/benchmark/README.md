@@ -1,0 +1,70 @@
+# In-game camera timing tools
+
+These optional Linux tools support the [two-minute Wi-Fi measurements](../../docs/ram-wifi.md). They require Python 3, NumPy, util-linux and tmpfs. They are separate from the shipped app and relay. Game launchers, private compositor checks, phone consent and the instrumented preview builds are lab-specific.
+
+## Recording
+
+Start a new private workspace for each suite. The recorder checks the filesystem, ownership, permissions and free space. It refuses a disk fallback. The 6,000-sample cap bounds one raw strip to 1,333,800,000 bytes. Allow extra space for traces, the OS and game. A tmpfs allocation can still swap under pressure.
+
+```bash
+umask 077
+BENCH_TMPFS=$(python3 scripts/benchmark/ram_capture.py) || exit 1
+export BENCH_TMPFS
+export TMPDIR="$BENCH_TMPFS"
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$PWD/scripts/benchmark${PYTHONPATH:+:$PYTHONPATH}"
+```
+
+Use the existing isolated game capture loop. Check the window owner and geometry on each sample. Feed only the 570 × 240 P6 RGB game crop containing the replay clock. This example shows the callbacks for a single trial.
+
+```python
+from ram_capture import record_strip, trial
+
+def save_samples(name, verified_samples, clock_probes, traffic):
+    folder = trial(name)
+    with (folder / "time").open("x") as timing, (folder / "strip.rgb").open("xb") as strip:
+        clock_probes(timing)
+        traffic(timing)
+        for i, (start_ms, end_ms, ppm) in enumerate(verified_samples):
+            record_strip(strip, ppm)
+            print("frame", i, start_ms, end_ms, file=timing)
+        traffic(timing)
+        clock_probes(timing)
+```
+
+Write three `clock host_before_ms host_after_ms phone_uptime_ms` lines at each end. Use the host monotonic clock for frame times and `traffic host_ms received_TLS_bytes`. Route the instrumented phone log to `$BENCH_TMPFS/net/$name/avc` and the relay, HUD and network probes under the same tmpfs root. Each `BenchAvc: input stripe_ms encode_start_ms pts_us` line supplies an exact acceptable timestamp. The combined game and phone traces can contain private data. Export only the allowlisted measurements.
+
+Once all writers for that window have stopped, run the decoder. A missing clock probe, truncated recording, or less than half the samples matching prevents successful completion. Keep the raw strip for troubleshooting if decoding fails. Release each successful strip before the next trial fills memory.
+
+```bash
+name=rp-1-r-udp
+python3 scripts/benchmark/read_strip.py "$name" &&
+  rm -- "$BENCH_TMPFS/metrics/$name/strip.rgb"
+```
+
+## Replaying the numeric analysis
+
+Unpack the evidence archive. Run these commands from the repository root.
+
+```bash
+mkdir -p /tmp/ifruit-report
+python3 scripts/benchmark/analyze.py /path/to/unpacked/evidence /tmp/ifruit-report
+python3 -m unittest discover -s scripts/benchmark
+```
+
+The analyzer reads one directory per window. The optional `vod-` prefix selects Vodka. The suffix `-r-` or `-f-` before the protocol denotes REDMAGIC or Fold7. It detects actual transport from the relay records. Each directory contains the following numeric data.
+
+| File | Fields |
+| --- | --- |
+| time | Clock, frame and traffic records above, optional `hud sample fps frame_ms` |
+| epoch | Host wall and monotonic times in ns before and after recording |
+| age.csv | Validated observations from the strip reader, including repeats |
+| hud.txt | Optional PengVIn OCR samples, frame number, fps and ms |
+| codec | Input records above, `output pts_us output_ms bytes`, or `udp/tcp seq capture_ms write_start_us write_end_us` on the phone elapsed clock |
+| relay | `packet read_ms seq frag bytes kernel_us read_us`, `complete assembled_us seq capture_ms bytes`, `tcp/udp start_ms body_ms reply_ms bytes status [seq gap]`, or `late rejected_ms bytes` in host wall time except the phone capture stamp |
+| ping | Target label, aligned host wall time in ms, sequence and RTT in ms. Phone and router are host probes. Uplink is phone to router |
+| transport | Host monotonic and wall ms, TLS bytes in/out, signal dBm, station TX retries/failures, beacon loss, TCP out-of-order packets and host retransmitted bytes |
+| latches | Optional Vodka wall ms, recorded revision, submitted revision, pending µs and update µs |
+| pressure | Optional host monotonic ms, available KiB, swap pages in/out and cumulative some/full stall µs for memory, I/O and CPU |
+
+In the event CSV, `interior_writes` counts writes after trimming half the minimum clock RTT plus 10 ms from each end of the gap. `adjacent_write_ms` uses the UDP picture numbers on either side of a gap. `burst_pictures_10ms` counts distinct picture numbers in the next 10 ms. Capture and submission gaps give the longest overlapping interval between samples. A burst of overlapping socket waits counts as a single event.
