@@ -101,7 +101,7 @@ pub(crate) extern "C" fn portrait_activity() {
     CADENCE.reset();
 }
 #[unsafe(no_mangle)]
-extern "C" fn portrait_seen() {
+pub(super) extern "C" fn portrait_seen() {
     let now = mono_ms();
     if now.saturating_sub(LAST.swap(now, Relaxed)) > 300 {
         REFRESH.store(true, Relaxed);

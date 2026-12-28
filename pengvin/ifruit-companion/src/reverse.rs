@@ -28,6 +28,8 @@ struct Tile {
     deadline: Option<Instant>,
     session: String,
     pixels: Option<Arc<[u8]>>,
+    // Keep only the displaced picture, never a queue of pictures to present.
+    spare: Option<Arc<[u8]>>,
 }
 
 impl Tile {
@@ -38,6 +40,7 @@ impl Tile {
     fn reset(&mut self) {
         self.advance();
         self.pixels = None;
+        self.spare = None;
         self.session.clear();
         self.decoder = None;
         self.deadline = None;
@@ -92,7 +95,12 @@ impl Tile {
         }
         self.deadline = Some(now + LEASE);
         if let Some(frame) = pixels {
-            self.pixels = Some(frame);
+            let displaced = self.pixels.replace(frame);
+            self.spare = if self.decoder.is_some() {
+                displaced
+            } else {
+                None
+            };
             self.advance();
         }
         true
@@ -140,7 +148,11 @@ pub(crate) fn frame(id: u64, previous: u64) -> Option<(u64, Arc<[u8]>)> {
 
 // A decoder belongs to a single uninterrupted sequence. Never apply the result
 // of a slow decode after a close, JPEG fallback, or a new sender taking over.
-fn decode(slot: &Mutex<Option<Decoder>>, body: &[u8]) -> Option<Arc<[u8]>> {
+fn decode(
+    slot: &Mutex<Option<Decoder>>,
+    body: &[u8],
+    spare: Option<Arc<[u8]>>,
+) -> Option<Arc<[u8]>> {
     let mut slot = slot.try_lock().ok()?;
     if slot.is_none() {
         *slot = Some(Decoder::new().ok()?);
@@ -149,24 +161,32 @@ fn decode(slot: &Mutex<Option<Decoder>>, body: &[u8]) -> Option<Arc<[u8]>> {
     if image.dimensions() != (512, 1024) {
         return None;
     }
-    let mut rgba = vec![0; PIXELS];
-    image.write_rgba8(&mut rgba);
-    Some(rgba.into())
+    // The previous upload may still hold a snapshot. Never overwrite its
+    // pixels or wait for the script thread. Allocate on the decoder worker.
+    let mut rgba = spare.unwrap_or_default();
+    if rgba.len() != PIXELS || Arc::get_mut(&mut rgba).is_none() {
+        rgba = std::iter::repeat_n(0u8, PIXELS).collect();
+    }
+    image.write_rgba8(Arc::get_mut(&mut rgba)?);
+    Some(rgba)
 }
 
 async fn video(id: &str, body: Bytes) -> StatusCode {
     if body.is_empty() || body.len() > 512 * 1024 {
         return StatusCode::BAD_REQUEST;
     }
-    let decoder = {
+    let (decoder, spare) = {
         let mut t = tile();
         if id.is_empty() || t.session != id {
             return StatusCode::CONFLICT;
         }
-        t.decoder.get_or_insert_with(Default::default).clone()
+        (
+            t.decoder.get_or_insert_with(Default::default).clone(),
+            t.spare.take(),
+        )
     };
     let worker = decoder.clone();
-    let result = tokio::task::spawn_blocking(move || decode(&worker, &body)).await;
+    let result = tokio::task::spawn_blocking(move || decode(&worker, &body, spare)).await;
     let mut t = tile();
     if !t.decoder.as_ref().is_some_and(|d| Arc::ptr_eq(d, &decoder)) {
         return StatusCode::CONFLICT;
@@ -293,7 +313,7 @@ mod tests {
     fn avc_uses_reference_frames_and_checks_the_output_geometry() {
         use openh264::{encoder::Encoder, formats::YUVBuffer};
         let slot = Mutex::new(None);
-        assert!(decode(&slot, b"not a frame").is_none());
+        assert!(decode(&slot, b"not a frame", None).is_none());
         for width in [512, 256] {
             let mut encoder = Encoder::new().unwrap();
             for _ in 0..2 {
@@ -302,11 +322,35 @@ mod tests {
                     .unwrap()
                     .to_vec();
                 assert_eq!(
-                    decode(&slot, &frame).map(|p| p.len()),
+                    decode(&slot, &frame, None).map(|p| p.len()),
                     (width == 512).then_some(PIXELS)
                 );
             }
         }
+    }
+
+    #[test]
+    fn avc_reuses_only_exclusive_buffers_and_drops_them_at_close() {
+        use openh264::{encoder::Encoder, formats::YUVBuffer};
+        let slot = Mutex::new(None);
+        let mut encoder = Encoder::new().unwrap();
+        let mut next = || encoder.encode(&YUVBuffer::new(512, 1024)).unwrap().to_vec();
+        let mut tile = Tile::default();
+        let now = Instant::now();
+        let owner = tile.open();
+        assert!(tile.start("a", now));
+        tile.decoder = Some(Default::default());
+        let retained = decode(&slot, &next(), None).unwrap();
+        assert!(tile.write("a", Some(retained.clone()), now));
+        assert!(tile.write("a", decode(&slot, &next(), None), now));
+        let fresh = decode(&slot, &next(), tile.spare.take()).unwrap();
+        assert!(!Arc::ptr_eq(&retained, &fresh));
+        let ptr = fresh.as_ptr();
+        assert_eq!(decode(&slot, &next(), Some(fresh)).unwrap().as_ptr(), ptr);
+        assert!(tile.write("a", Some(retained), now));
+        assert!(tile.spare.is_some());
+        tile.close(owner);
+        assert!(tile.spare.is_none());
     }
 
     #[test]

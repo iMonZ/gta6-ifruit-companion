@@ -13,6 +13,7 @@
 #include <cstring>
 using Microsoft::WRL::ComPtr;
 extern "C" void portrait_seen();
+extern "C" bool android_presenting();
 extern "C" unsigned stream_mode();
 extern "C" bool stage_hook(uintptr_t, uintptr_t, uintptr_t *);
 extern "C" void report(const char *);
@@ -171,7 +172,7 @@ void copy(List *list, Resource *src, bool camera, const Barrier *barrier, D3D12_
         report(camera ? "Viewfinder capture active" : "Portrait capture active");
 }
 void STDMETHODCALLTYPE onEnhanced(List7 *l, UINT n, const Group *groups) {
-    if (active)
+    if (active && !android_presenting())
         for (UINT i = 0; i < n; i++) {
             auto &g = groups[i];
             if (g.Type != D3D12_BARRIER_TYPE_TEXTURE)
@@ -189,7 +190,7 @@ void STDMETHODCALLTYPE onEnhanced(List7 *l, UINT n, const Group *groups) {
     enhanced(l, n, groups);
 }
 void STDMETHODCALLTYPE onLegacy(List *l, UINT n, const Legacy *barriers) {
-    if (active)
+    if (active && !android_presenting())
         for (UINT i = 0; i < n; i++) {
             auto &b = barriers[i];
             if (b.Type != D3D12_RESOURCE_BARRIER_TYPE_TRANSITION ||

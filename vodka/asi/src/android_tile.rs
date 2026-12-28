@@ -21,10 +21,22 @@ pub(super) fn capture_blocked() -> bool {
     PRIVATE.load(Ordering::Acquire) || mono_ms() < RESUME.load(Ordering::Acquire)
 }
 
+// No forward capture can be used while an Android display owns the
+// phone. Bypass barrier walks, but keep submissions and fences running.
+#[unsafe(no_mangle)]
+extern "C" fn android_presenting() -> bool {
+    OWNER.load(Ordering::Acquire) != 0
+}
+
 pub(super) fn tick(playable: bool) -> bool {
     // SAFETY: called only from the VISE script tick.
     let private = unsafe { android_tick(playable) };
     if private {
+        // During the bypass use GameUI's validated phone state instead of
+        // inferring visibility from forward render-target transitions.
+        if android_presenting() {
+            phone_companion::portrait_seen();
+        }
         PRIVATE.store(true, Ordering::Release);
     } else if PRIVATE.load(Ordering::Acquire) {
         RESUME.store(mono_ms().saturating_add(600), Ordering::Release);

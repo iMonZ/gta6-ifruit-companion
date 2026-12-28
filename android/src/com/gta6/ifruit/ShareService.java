@@ -193,6 +193,8 @@ public final class ShareService extends Service {
     // three images, and we only ever compress and send the newest available one.
     private VirtualDisplay display;
     private ImageReader reader;
+    private final Runnable nextPump = this::pump;
+    private boolean waitingForImage;
     private ShareFrames frames;
     private ShareAvc video;
     private ShareFrames.Motion motion = new ShareFrames.Motion();
@@ -230,8 +232,15 @@ public final class ShareService extends Service {
             ShareFrames next = new ShareFrames(width, height);
             if (frames != null && frames.width == next.width && frames.height == next.height) return;
             int dpi = getResources().getConfiguration().densityDpi;
+            waitingForImage = false;
             ImageReader previous = reader;
             reader = ImageReader.newInstance(next.width, next.height, PixelFormat.RGBA_8888, 3);
+            reader.setOnImageAvailableListener(source -> {
+                if (source != reader || stopping || !waitingForImage) return;
+                waitingForImage = false;
+                worker.removeCallbacks(nextPump);
+                worker.post(nextPump);
+            }, worker);
             try {
                 if (display == null) {
                     display = projection.createVirtualDisplay("iFruit", next.width, next.height, dpi,
@@ -261,6 +270,9 @@ public final class ShareService extends Service {
 
     private boolean latest(long now) throws IOException {
         try (Image image = reader.acquireLatestImage()) {
+            // A 25 Hz video often misses the 33 ms poll by just a few ms.
+            // After an empty poll, wake on the next image during motion only.
+            waitingForImage = image == null && video != null;
             if (image == null) return false;
             Image.Plane plane = image.getPlanes()[0];
             if (plane.getPixelStride() != 4 || image.getWidth() != frames.width
@@ -308,7 +320,11 @@ public final class ShareService extends Service {
             boolean changed = latest(now);
             ShareLink transport = link.get();
             if (stopping || transport == null) return;
-            boolean still = video != null && motion.idle(now);
+            // A motion burst can end on a rejected picture. Do not leave its
+            // response pending until the next change or a heartbeat.
+            boolean rejected = !changed && video != null && !transport.drain();
+            if (rejected) motion.failed();
+            boolean still = video != null && (rejected || motion.idle(now));
             boolean sent = false;
             if (changed || still) {
                 sent = sendLatest(transport, now, changed);
@@ -322,7 +338,7 @@ public final class ShareService extends Service {
                 frames.sent(lastSend);
             }
             long spent = SystemClock.elapsedRealtime() - now;
-            if (!stopping) worker.postDelayed(this::pump, Math.max(1, frames.period(now) - spent));
+            if (!stopping) worker.postDelayed(nextPump, Math.max(1, frames.period(now) - spent));
         } catch (IOException | RuntimeException failure) {
             main.post(() -> finishShare("Sharing stopped. Check the connection and the Android tile."));
         }

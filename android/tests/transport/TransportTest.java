@@ -245,6 +245,36 @@ public final class TransportTest {
         return HttpWire.readResponse(in).readBody(in);
     }
 
+    private static void boundedVideo() throws IOException {
+        String ok = "HTTP/1.1 204 No Content\r\n\r\n";
+        String reject = "HTTP/1.1 422 Unprocessable Entity\r\nContent-Length: 3\r\n\r\nbad";
+        byte[] picture = {1, 2, 3};
+        ByteArrayInputStream in = bytes(ok + ok + ok);
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        ShareWire wire = new ShareWire(" HTTP/1.1\r\nContent-Type: ", in, out);
+        if (!wire.video(picture) || in.available() != 3 * ok.length())
+            throw new AssertionError("first upload waited for its response");
+        if (!wire.video(picture) || in.available() != 2 * ok.length())
+            throw new AssertionError("unbounded upload");
+        if (!wire.drain() || in.available() != ok.length())
+            throw new AssertionError("last response lost at idle");
+        wire.post("frame", null);
+        if (in.available() != 0 || !out.toString(US_ASCII).contains("video/avc"))
+            throw new AssertionError("heartbeat ordering");
+        in = bytes(reject + reject + ok);
+        wire = new ShareWire("", in, out);
+        if (!wire.video(picture) || wire.video(picture) || in.available() != ok.length())
+            throw new AssertionError("did not drain dependent rejection");
+        wire.post("frame", picture);
+        if (in.available() != 0) throw new AssertionError("JPEG misaligned");
+        wire = new ShareWire("", bytes("HTTP/1.1 409 Conflict\r\n\r\n"), out);
+        wire.video(picture);
+        try {
+            wire.drain();
+            throw new AssertionError("continued after session loss");
+        } catch (IOException expected) { /* Session must end. */ }
+    }
+
     private static void shareNegotiation() throws IOException {
         String empty = "HTTP/1.1 204 No Content\r\n\r\n";
         InputStream wire = bytes(empty + "HTTP/1.1 204 No Content\r\nX-iFruit-AVC: 1\r\n\r\n"
@@ -910,6 +940,7 @@ public final class TransportTest {
         uncertainDelivery(true);
         credentials();
         shareNegotiation();
+        boundedVideo();
         multipart();
         latestDuringSlowDecode();
         jpegDimensions();

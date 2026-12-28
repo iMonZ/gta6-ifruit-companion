@@ -54,7 +54,7 @@ struct AndroidTile {
         uint64_t owner = 0, since = 0, revision = 0;
         NativeHandle entity{};
         int previous = -1, target = -1;
-        unsigned draws = 0, restore_wait = 0;
+        unsigned draws = 0, restore_wait = 0, unchanged = 0;
         bool attached = false, held = true, covered = false, restored = false;
         Picture picture;
     } session;
@@ -300,6 +300,12 @@ struct AndroidTile {
 
         const auto rev = android_frame(s.owner, s.revision, this, upload);
         if (!rev) return close("Android tile closed: picture unavailable");
+        // This app owns a persistent target. After the three attachment
+        // draws, avoid issuing the same sprite and two target switches every
+        // tick. Keep checking ownership and expiry above, and periodically
+        // refresh a still picture. New revisions always paint immediately.
+        if (s.attached && rev == s.revision && ++s.unchanged < 8) return true;
+        s.unchanged = 0;
         s.revision = rev;
         if (!paint(*def, s.picture)) return close("Android tile closed: drawing failed");
         if (!s.attached && ++s.draws == 3) {

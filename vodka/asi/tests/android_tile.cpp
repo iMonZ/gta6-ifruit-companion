@@ -171,6 +171,17 @@ extern "C" uint64_t android_frame(uint64_t owner, uint64_t previous, void *ctx, 
 
 int main() {
     {
+        Fixture f;
+        f.attach();
+        for (int i = 0; i < 7; ++i) assert(f.tick());
+        assert(sim.uploads == 1 && sim.draws == 3);
+        assert(f.tick() && sim.draws == 4 && sim.uploads == 1);
+        ++sim.revision;
+        assert(f.tick() && sim.draws == 5 && sim.uploads == 2);
+        assert(f.tick(false, true) && sim.closes == 1);
+        f.detached();
+    }
+    {
         Fixture f(true);
         assert(!f.tick() && !sim.opens);
     }

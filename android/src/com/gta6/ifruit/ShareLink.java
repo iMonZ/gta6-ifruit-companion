@@ -4,14 +4,11 @@ import android.content.Context;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.net.Socket;
-import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** One acknowledged image at a time. No replay, redirects, or cleartext fallback. */
+/** Pinned TLS with bounded, ordered uploads. No replay, redirects, or cleartext fallback. */
 final class ShareLink {
     private final String session = UUID.randomUUID().toString().replace("-", "");
     private final String headers;
@@ -19,8 +16,7 @@ final class ShareLink {
     private final HttpWire.Endpoint endpoint;
     private final Socket raw = new Socket();
     private final AtomicBoolean stopped = new AtomicBoolean();
-    private final InputStream input;
-    private final OutputStream output;
+    private final ShareWire wire;
 
     static boolean ready(Context c) {
         String host = Config.host(c);
@@ -36,9 +32,10 @@ final class ShareLink {
                 + "\r\nX-iFruit-Share: " + session + "\r\nContent-Type: ";
         try {
             Socket connected = endpoint.connect(raw);
-            input = new BufferedInputStream(connected.getInputStream());
-            output = new BufferedOutputStream(connected.getOutputStream());
-            avc = post("start", null, input, output).avc
+            // Coalesce request headers and typical access units in one TLS write.
+            wire = new ShareWire(headers, new BufferedInputStream(connected.getInputStream()),
+                    new BufferedOutputStream(connected.getOutputStream(), 64 * 1024));
+            avc = wire.post("start", null).avc
                     && c.getSharedPreferences("ifruit", Context.MODE_PRIVATE).getBoolean("share_avc", true);
         } catch (IOException | RuntimeException e) {
             raw.close();
@@ -46,30 +43,18 @@ final class ShareLink {
         }
     }
 
-    private HttpWire.Response post(String action, byte[] data, InputStream in, OutputStream out) throws IOException {
-        int n = data == null ? 0 : data.length;
-        if (n > 512 * 1024) throw new IOException("Frame too large");
-        out.write(("POST /api/share/" + action + headers + ("avc".equals(action) ? "video/avc" : "image/jpeg")
-                + "\r\nContent-Length: " + n + "\r\n\r\n")
-                .getBytes(StandardCharsets.US_ASCII));
-        if (n > 0) out.write(data);
-        out.flush();
-        HttpWire.Response response = HttpWire.readResponse(in);
-        if (response.code == 204) return response;
-        if ("avc".equals(action) && response.code == 422 && !response.closeAfter) {
-            response.readBody(in);
-            return response;
-        }
-        throw new IOException("Android tile unavailable");
+    boolean sendAvc(byte[] frame) throws IOException {
+        if (stopped.get()) throw new IOException("Sharing ended");
+        return wire.video(frame);
     }
 
-    boolean sendAvc(byte[] frame) throws IOException {
-        return post("avc", frame, input, output).code == 204;
+    boolean drain() throws IOException {
+        return wire.drain();
     }
 
     void send(byte[] jpeg) throws IOException {
         if (stopped.get()) throw new IOException("Sharing ended");
-        post("frame", jpeg, input, output);
+        wire.post("frame", jpeg);
     }
 
     void close() {
@@ -78,7 +63,7 @@ final class ShareLink {
         // A write can be blocked while Stop is pressed. A separate socket
         // cancels the same session. The host lease also expires on link loss.
         try (Socket stop = new Socket(); Socket tls = endpoint.connect(stop)) {
-            post("stop", null, new BufferedInputStream(tls.getInputStream()), tls.getOutputStream());
+            new ShareWire(headers, tls.getInputStream(), tls.getOutputStream()).post("stop", null);
         } catch (IOException ignored) {}
     }
 }
