@@ -1,0 +1,58 @@
+package main
+
+import (
+	"bytes"
+	"testing"
+	"time"
+)
+
+func TestCameraAck(t *testing.T) {
+	p := picture{part: timedPart(1, "00000031")}
+	s := &videoBody{pending: make(chan picture, 2), flow: &cameraFlow{outstanding: func() int { return 17000 }, started: time.Now()}}
+	for _, q := range [][]byte{timedPart(3, "00000032"), testPart(4)} {
+		s.pending <- picture{part: timedPart(2, "00000031")}
+		s.pending <- picture{part: q}
+		if !bytes.Equal(s.fresher(p).part, q) {
+			t.Fatal("route switch")
+		}
+	}
+	if !bytes.Equal(s.fresher(p).part, p.part) || s.flow.lastBlock.Load() == 0 {
+		t.Fatal("last picture")
+	}
+}
+
+func TestCameraAckHealthySocketKeepsBurst(t *testing.T) {
+	pending := make(chan picture, 1)
+	pending <- picture{part: timedPart(2, "00000031")}
+	p := picture{part: timedPart(1, "00000031")}
+	s := &videoBody{pending: pending, flow: &cameraFlow{outstanding: func() int { return 12 << 10 }}}
+	if !bytes.Equal(s.fresher(p).part, p.part) || len(pending) != 1 {
+		t.Fatal("burst lost at healthy limit")
+	}
+	s.flow.outstanding = func() int { t.Fatal("queried socket for home screen"); return 0 }
+	home := picture{part: testPart(1)}
+	if !bytes.Equal(s.fresher(home).part, home.part) || len(pending) != 1 {
+		t.Fatal("unexpected wait outside camera")
+	}
+}
+
+func TestCameraAckDrainUsesLatestCompletePart(t *testing.T) {
+	pending := make(chan picture, 2)
+	p := picture{part: timedPart(1, "00000031")}
+	q := picture{part: timedPart(2, "00000031")}
+	pending <- q
+	s := &videoBody{pending: pending, flow: &cameraFlow{outstanding: func() int {
+		if len(pending) > 0 {
+			return 25 << 10
+		}
+		return 0
+	}}}
+	if !bytes.Equal(s.fresher(p).part, q.part) {
+		t.Fatal("sent stale picture after queue drained")
+	}
+	close(pending)
+	s.flow.outstanding = func() int { return 32 << 10 }
+	if !bytes.Equal(s.fresher(q).part, q.part) {
+		t.Fatal("lost last picture on close")
+	}
+}

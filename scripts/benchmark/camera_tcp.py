@@ -53,16 +53,11 @@ def stalled_spans(rows):
         yield first, previous
 
 
-def window(rows, alias, start, end, policy):
-    """Require the expected algorithm throughout one uninterrupted recording window."""
-    if end <= start or policy not in ('bbr', 'cubic'):
-        raise ValueError('Invalid sampling window or policy')
+def _samples(rows, alias, start, end):
     selected = [row for row in rows if row['peer'].startswith(alias + ':')
                 and start <= int(row['arrival_us']) < end]
     if len(selected) < 2 or len({row['peer'] for row in selected}) != 1:
         raise ValueError('Need a single continuous peer')
-    if any(row['cc'] != policy for row in selected):
-        raise ValueError('Socket policy mismatch')
     stamps = [int(row['arrival_us']) for row in selected]
     intervals = [b - a for a, b in zip(stamps, stamps[1:])]
     if min(intervals) <= 0 or max(*intervals, stamps[0] - start, end - stamps[-1]) > 500_000:
@@ -79,11 +74,32 @@ def window(rows, alias, start, end, policy):
     retrans = delta('retrans')
     if sent <= 0 or acked <= 0 or not 0 <= retrans <= sent:
         raise ValueError('Invalid TCP counters')
+    return selected, stamps[-1] - stamps[0], sent, acked, retrans
+
+
+def delivery(rows, alias, start, end):
+    """Queue occupancy and TCP data rate for a stable camera socket, including retransmits."""
+    selected, duration, sent, _, retrans = _samples(rows, alias, start, end)
+    queue = sorted(int(row['queue']) for row in selected)
+    if queue[0] < 0:
+        raise ValueError('Negative send queue')
+    return dict(tcp_samples=len(queue), queue_median=statistics.median(queue),
+                queue_p95=queue[math.ceil(.95 * len(queue)) - 1],
+                mbps=round(sent * 8 / duration, 3), retrans_pct=round(100 * retrans / sent, 3))
+
+
+def window(rows, alias, start, end, policy):
+    """Require the expected algorithm throughout one uninterrupted recording window."""
+    if end <= start or policy not in ('bbr', 'cubic'):
+        raise ValueError('Invalid sampling window or policy')
+    selected, duration, sent, acked, retrans = _samples(rows, alias, start, end)
+    if any(row['cc'] != policy for row in selected):
+        raise ValueError('Socket policy mismatch')
     rtt = sorted(float(row['rtt_ms']) for row in selected)
     if not all(math.isfinite(value) and value >= 0 for value in rtt):
         raise ValueError('Invalid RTT')
     holds = [end_us - start_us for start_us, end_us in stalled_spans(selected)]
-    return dict(tcp_samples=len(selected), tcp_window_ms=round((stamps[-1] - stamps[0]) / 1000, 2),
+    return dict(tcp_samples=len(selected), tcp_window_ms=round(duration / 1000, 2),
                 sent_bytes=sent, retrans_bytes=retrans, acked_bytes=acked,
                 median_srtt_ms=round(statistics.median(rtt), 3),
                 p95_srtt_ms=rtt[math.ceil(.95 * len(rtt)) - 1], peak_srtt_ms=rtt[-1],

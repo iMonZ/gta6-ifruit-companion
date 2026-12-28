@@ -1,6 +1,6 @@
 import unittest
 
-from camera_tcp import FIELDS, paired_holds, parse, stalled_spans, window
+from camera_tcp import FIELDS, delivery, paired_holds, parse, stalled_spans, window
 
 
 class CameraTCPTest(unittest.TestCase):
@@ -18,6 +18,18 @@ class CameraTCPTest(unittest.TestCase):
     def setUp(self):
         self.rows = [dict(zip(FIELDS, [i * 150000, 'a:55', 2000, i, 200000 * i, 10 * i,
                                        190000 * i, 'cubic', 1000, 34, 8])) for i in range(1, 8)]
+
+    def test_delivery(self):
+        for i, row in enumerate(self.rows):
+            row['queue'] = 1234 * i
+        self.assertEqual(delivery(self.rows, 'a', 300000, 900000),
+                         dict(tcp_samples=4, queue_median=3085, queue_p95=4936,
+                              mbps=10.667, retrans_pct=0.005))
+        self.rows[2]['queue'] = -1
+        with self.assertRaises(ValueError):
+            delivery(self.rows, 'a', 300000, 900000)
+        with self.assertRaises(ValueError):
+            delivery(self.rows, 'a', 900000, 300000)
 
     def test_interval(self):
         self.rows[0]['cc'] = self.rows[-1]['cc'] = 'bbr'
@@ -60,3 +72,37 @@ class CameraTCPTest(unittest.TestCase):
         for partial in (self.rows[:2], self.rows[-2:], self.rows[::4], []):
             with self.assertRaises(ValueError):
                 window(partial, 'a', 0, 1200000, 'cubic')
+
+
+class CameraQueueReplay(unittest.TestCase):
+    def test_cadence_uses_exact_intervals(self):
+        from camera_ack import cadence
+
+        metrics = cadence([0, 100_000, 250_000, 500_000, 750_001])
+        self.assertEqual(metrics['over250'], 1)
+        self.assertEqual(metrics['excess250_ms'], 0.001)
+        self.assertEqual(metrics['excess100_ms'], 350.001)
+        for pts in ([], [1, 2], [0, 0], [0, 100, 2]):
+            with self.assertRaises(ValueError):
+                cadence(pts)
+
+    def test_report_replays_from_socket_and_handoff_samples(self):
+        import csv
+        import gzip
+        import json
+        from pathlib import Path
+        from camera_ack import observations
+
+        docs = Path(__file__).resolve().parents[2] / 'docs'
+        with gzip.open(docs / 'camera-queue.json.gz', 'rt') as source:
+            traces = json.load(source)
+        with (docs / 'camera-queue.csv').open(newline='') as source:
+            summary = list(csv.DictReader(source))
+        order = ['base', 'ack', 'ack', 'base', 'ack', 'base', 'base', 'ack']
+        expected = {(trial, policy, device) for trial, policy in enumerate(order, 1)
+                    for device in ('Fold7', 'REDMAGIC')}
+        for metrics, row in zip(observations(traces), summary, strict=True):
+            expected.remove((metrics['trial'], metrics['policy'], metrics['device']))
+            for key, value in metrics.items():
+                self.assertEqual(row[key], str(value), (metrics['trial'], metrics['device'], key))
+        self.assertFalse(expected)

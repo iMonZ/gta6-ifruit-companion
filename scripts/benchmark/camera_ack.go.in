@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package main
+
+import (
+	"log"
+	"net"
+	"syscall"
+	"time"
+	"unsafe"
+)
+
+func outstandingCamera(tcp *net.TCPConn) func() int {
+	raw, err := tcp.SyscallConn()
+	if err != nil {
+		return nil
+	}
+	return func() int {
+		var count int32
+		var errno syscall.Errno
+		err := raw.Control(func(fd uintptr) {
+			_, _, errno = syscall.Syscall(syscall.SYS_IOCTL, fd, syscall.TIOCOUTQ, uintptr(unsafe.Pointer(&count)))
+		})
+		if err != nil || errno != 0 {
+			return 0
+		}
+		return int(count)
+	}
+}
+
+func (s *videoBody) fresher(p picture) picture {
+	f := s.flow
+	if f == nil || f.outstanding == nil {
+		return p
+	}
+	route := cameraRoute(p.part)
+	if route == "" || f.outstanding() <= 12<<10 {
+		return p
+	}
+	// Only the downstream reader waits. Keep accepting complete replacements.
+	started := time.Now()
+	tick := time.NewTicker(6 * time.Millisecond)
+	defer tick.Stop()
+	pending := s.pending
+	replaced := 0
+	defer func() {
+		elapsed := time.Since(started)
+		if elapsed >= 80*time.Millisecond {
+			f.lastBlock.Store(int64(time.Since(f.started)))
+		}
+		if f.trace {
+			log.Printf("camera wait us=%d replaced=%d", elapsed.Microseconds(), replaced)
+		}
+	}()
+	for {
+		select {
+		case next, ok := <-pending:
+			if !ok {
+				return p
+			}
+			p = next
+			replaced++
+			if cameraRoute(next.part) != route {
+				return p
+			}
+		case <-tick.C:
+		}
+		if time.Since(started) >= 120*time.Millisecond || f.outstanding() <= 12<<10 {
+			return p
+		}
+	}
+}

@@ -350,3 +350,19 @@ The last command prints the timestamps that the current queue admits for one cli
 * `admitted` contains the output from the build 28 Java replay. `saved` contains actual MP4 packet timestamps from FFprobe. Verify no queue overflow, identical counts and agreement within 1 ms before matching. The match uses exact pre-mux times and rejects ambiguous source pictures. Count pauses strictly longer than 250 ms on the saved clock. Frame indices start at zero.
 * `handoffs` pairs host publication time with decoder handoff. Host times use the desktop start mark as zero. The first handset uptime probe sets the handset origin. Subtract these same origins from `clocks`. Set `stop` to the window duration on the desktop. For each continuous route, estimate the host origin of the publication clock using the minimum desktop observation time minus the corresponding publication stamp. This leaves out the shortest desktop delivery delay.
 * `opening` has no source ID for the initial still. `host_only` means the desktop saw at least one intermediate picture the phone did not read. `reader` means the phone received intermediate pictures and none were unique to the desktop. `neither` means neither viewer observed an intermediate picture. Per-viewer pacing, transport delays and publication stalls can all affect these counts. A missing ID alone cannot identify packet loss.
+
+## Linux camera send queue comparison
+
+[Build the test relay](build_camera_ack.py) in a private directory on Linux. Supply the same APK assets and Go version as the packaged relay. The builder uses a temporary Go overlay and runs its race tests. No global TCP settings change.
+
+```bash
+lab=$(mktemp -d)
+python3 scripts/benchmark/build_camera_ack.py "$lab/ack"
+python3 scripts/benchmark/camera_ack.py docs/camera-queue.json.gz
+```
+
+Use the 44 Hz [camera replay](clip_source.py) with `--host-clock`, identical input footage and a fresh private test pairing. Leave both `IFRUIT_CAMERA_PACING=1` and `IFRUIT_CAMERA_TRACE=1` enabled. Restart the fixture, relay and separate Android preview for each trial. Use the packaged Linux relay for A and the test binary for B. Run A B B A B A A B with the same two phones. Only timed camera pictures sent on secure TCP connections use the experimental queue check.
+
+For each trial, take clock probes, record both phones together for 22 seconds and collect the handoffs as in the [clock experiment](#camera-pro-recording-clock-and-viewfinder-freshness). Sample Linux `ss -Hnti` on the camera port every 150 ms during the window. Use the long-running stream connection on each handset. Require a single stable peer and increasing sample times. Read the sender queue from the Send-Q column, and use `bytes_sent`, `bytes_acked` and `bytes_retrans` from the TCP information. Reject missing coverage or counter resets. Check for an active candidate using the relay's `camera wait` messages. Run [clips.py](clips.py) with `--motion` on all saved movies.
+
+The compressed archive uses one object per clip. Each has a trial number, policy and device name. Handoffs and clocks use the same local origins as the live camera traces. After checking connection continuity, use `camera:1` in place of each peer, subtract the first value from each TCP counter, and store socket sample times relative to the desktop start mark. Store the MP4 packet times in microseconds as `pts`. The replay command recomputes the age, send queue and excess interval fields of [the results](../../docs/camera-queue.csv). The source clip, credentials, device addresses and raw logs stay private.
