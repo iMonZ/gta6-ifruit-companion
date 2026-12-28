@@ -63,8 +63,10 @@ def check_packaged_pairing(opener, desktop, port, mobile, apk):
     old_secure = parse_qs(issue('secure-qr').query, strict_parsing=True)['code'][0]
     web = issue('qr')
     assert web.geturl().split('#')[0] == f'http://127.0.0.1:{port}/setup' and web.fragment
-    with opener.open(f'http://127.0.0.1:{port}/iFruitCompanion.apk', timeout=5) as response:
-        assert response.read() == apk.read_bytes()
+    for base in (desktop, f'http://127.0.0.1:{port}/'):
+        with opener.open(base + 'iFruitCompanion.apk', timeout=5) as response:
+            assert response.getheader('Content-Disposition') == 'attachment; filename="iFruitCompanion.apk"'
+            assert response.read() == apk.read_bytes()
     secure = issue('secure-qr')
     assert (secure.scheme, secure.netloc) == ('ifruit', 'pair')
     query = parse_qs(secure.query, strict_parsing=True)
@@ -101,6 +103,18 @@ def check_packaged_pairing(opener, desktop, port, mobile, apk):
     print('Packaged APK, web and Android QR targets, lifetimes, certificate pin, replacement and single use passed')
 
 
+def set_android_port(http, url, value, expected=200):
+    req = urllib.request.Request(url + 'android-port?port=' + value, data=b'', headers={
+        'Origin': url.rstrip('/'), 'X-iFruit-Setup': '1'})
+    try:
+        with http.open(req, timeout=4) as response:
+            assert response.status == expected, response.status
+            return json.load(response)
+    except urllib.error.HTTPError as error:
+        error.close()
+        assert error.code == expected, (error.code, expected)
+
+
 def run(packaged):
     with tempfile.TemporaryDirectory() as tmp, HTTPServer(('127.0.0.1', 0), Game) as game, ExitStack() as stack:
         # Android can poll the game while the browser fixture requests status.
@@ -130,6 +144,7 @@ def run(packaged):
         for endpoint, expected, pair in (
                 ('default', True, True), ('default', False, False),
                 ('custom', True, True), ('custom', False, False),
+                ('switch', True, True), ('saved', False, False),
                 ('default', True, True), ('unpair', False, False),
                 ('default', True, True), ('missed', False, False),
                 ('rotated', True, False),
@@ -170,6 +185,29 @@ def run(packaged):
                     while time.monotonic() < deadline and not (output.exists() and output.stat().st_size):
                         time.sleep(.01)
                     assert (output.read_text() if output.exists() else None) == (url if expected else None)
+                    if endpoint == 'custom':
+                        set_android_port(http, url, 'default', 409)
+                    if endpoint == 'switch':
+                        for bad in ('', '0', '1023', '65536', port, '8.2', '+8000', '9012&port=9013'):
+                            set_android_port(http, url, bad, 400)
+                        with socket.socket() as occupied:
+                            occupied.bind(('127.0.0.1', 0))
+                            occupied.listen()
+                            set_android_port(http, url, str(occupied.getsockname()[1]), 409)
+                        with socket.create_connection(('127.0.0.1', int(port) + 1000), timeout=2):
+                            pass
+                        assert set_android_port(http, url, str(mobile))['address'] == f'127.0.0.1:{mobile}'
+                        assert proc.poll() is None
+                        with socket.socket() as probe:
+                            assert probe.connect_ex(('127.0.0.1', int(port) + 1000)) != 0
+                        if packaged:
+                            check_packaged_pairing(http, url, port, mobile, release / 'iFruitCompanion.apk')
+                        print('Live Android port change, conflict recovery and old listener shutdown passed')
+                    if endpoint == 'saved':
+                        assert f'id="android-address">127.0.0.1:{mobile}<'.encode() in page
+                        assert set_android_port(http, url, 'default')['port'] == int(port) + 1000
+                        assert not Path(str(config) + '.android-port').exists()
+                        print('Saved Android port and default restoration passed')
                     if endpoint == 'missed':
                         # Reproduce a committed rotation with no acknowledgement to the relay.
                         replacement = config.with_suffix('.new')
@@ -220,7 +258,7 @@ def run(packaged):
                         proc.kill()
                         raise
             addresses = [desktop, port]
-            if endpoint == 'custom':
+            if endpoint in ('custom', 'switch', 'saved'):
                 addresses.append(mobile)
             for address in addresses:
                 with socket.socket() as probe:

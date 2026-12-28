@@ -43,7 +43,7 @@ The managed relay now checks the game file before issuing or redeeming codes and
 3. For normal removal, use **Unpair all devices** on REDMAGIC for PengVIn and on Fold7 for Vodka. Watch the game configuration change, check both old phone credentials against the restarted relay, read the other phone's status twice and pair both phones again. Probe about every 40 ms for this case.
 4. Close the isolated processes and compare the original game saves against the pre-run hashes. Remove the preview apps.
 
-The desktop used Linux. Vodka ran under Proton Experimental with VISE. Both phones used router Wi-Fi for the app, without ADB forwarding or reverse tunnels. The Fold7 used wireless ADB for instrumentation and REDMAGIC used USB. Both timed out connecting to TCP 9768 while TCP 53317 was reachable, so both game launches used `IFRUIT_ANDROID_PORT=53317`. No firewall change was made. The cause of the port-specific timeout is unconfirmed.
+The desktop used Linux. Vodka ran under Proton Experimental with VISE. Both phones used router Wi-Fi for the app, without ADB forwarding or reverse tunnels. The Fold7 used wireless ADB for instrumentation and REDMAGIC used USB. Both timed out connecting to TCP 9768 while TCP 53317 was reachable, so both game launches used `IFRUIT_ANDROID_PORT=53317`. No firewall change was made. A [follow-up check](android-port.md) found UFW drops on the default ports and tested changing the Android port from desktop setup.
 
 ### Results with the final build 33 relay
 

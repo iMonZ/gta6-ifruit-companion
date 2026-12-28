@@ -99,7 +99,7 @@ func (t *ticket) invalidate() {
 }
 
 type relay struct {
-	android       *androidRelay
+	mobile        mobilePorts
 	creds         credentials
 	configPath    string
 	public, local string
@@ -110,7 +110,6 @@ type relay struct {
 	port          int
 	qr            ticket
 	proxy         *httputil.ReverseProxy
-	paired        func()
 	onUnpair      func()
 	unpair        func() error
 	ips           []string
@@ -160,6 +159,16 @@ func protect(w http.ResponseWriter) {
 	h.Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' ws: wss:; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 }
 
+func serveAPK(w http.ResponseWriter, r *http.Request) {
+	if !validAPK(apk) {
+		http.Error(w, "APK verification failed", 500)
+		return
+	}
+	w.Header().Set("Content-Type", "application/vnd.android.package-archive")
+	w.Header().Set("Content-Disposition", `attachment; filename="iFruitCompanion.apk"`)
+	http.ServeContent(w, r, "iFruitCompanion.apk", time.Time{}, bytes.NewReader(apk))
+}
+
 func page(w http.ResponseWriter, b []byte) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Write(b)
@@ -185,6 +194,15 @@ func (s *relay) admin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid origin", 403)
 		return
 	}
+	if r.Method == "POST" && r.URL.Path == "/android-port" {
+		s.changeMobile(w, r)
+		return
+	}
+	if r.Method == "GET" && r.URL.Path == "/iFruitCompanion.apk" {
+		serveAPK(w, r)
+		return
+	}
+	a, mobile := s.mobileSnapshot()
 	switch {
 	case r.Method == "POST" && (r.URL.Path == "/qr" || r.URL.Path == "/secure-qr") && !s.pairingCurrent():
 		http.Error(w, "pairing unavailable, reopen setup", http.StatusServiceUnavailable)
@@ -203,6 +221,7 @@ func (s *relay) admin(w http.ResponseWriter, r *http.Request) {
 		}
 		json.NewEncoder(w).Encode(map[string]any{
 			"ips":      s.ips,
+			"android":  mobile,
 			"address":  s.public,
 			"scheme":   s.effScheme(),
 			"tlsMode":  mode,
@@ -224,15 +243,18 @@ func (s *relay) admin(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"ok": true})
 	case r.Method == "GET" && r.URL.Path == "/":
 		setup := bytes.ReplaceAll(desktop, []byte("PUBLIC_ADDRESS"), []byte(s.effHost()))
-		address := "Unavailable. Check IFRUIT_ANDROID_PORT and restart the relay."
-		if s.android != nil {
-			address = s.android.public
+		address := "Unavailable. Open Android connection help."
+		if mobile.Locked {
+			address = "Unavailable. Check IFRUIT_ANDROID_PORT and restart the relay."
+		}
+		if a != nil {
+			address = a.public
 		} else {
 			setup = bytes.ReplaceAll(setup, []byte(`id="secure"`), []byte(`id="secure" disabled`))
 		}
 		page(w, bytes.ReplaceAll(setup, []byte("ANDROID_ADDRESS"), []byte(address)))
-	case r.Method == "POST" && r.URL.Path == "/secure-qr" && s.android != nil:
-		link, err := s.android.issue("0")
+	case r.Method == "POST" && r.URL.Path == "/secure-qr" && a != nil:
+		link, err := a.issue("0")
 		if err != nil {
 			http.Error(w, "QR unavailable", 500)
 			return
@@ -259,8 +281,8 @@ func (s *relay) admin(w http.ResponseWriter, r *http.Request) {
 		w.Write(png)
 	case r.Method == "GET" && r.URL.Path == "/state":
 		ticket := &s.qr
-		if r.URL.Query().Get("android") == "1" && s.android != nil {
-			ticket = &s.android.ticket
+		if r.URL.Query().Get("android") == "1" && a != nil {
+			ticket = &a.ticket
 		}
 		ticket.mu.Lock()
 		defer ticket.mu.Unlock()
@@ -314,22 +336,14 @@ func (s *relay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/svg+xml; charset=utf-8")
 		w.Write(iconSVG)
 	case r.Method == "GET" && r.URL.Path == "/iFruitCompanion.apk":
-		if !validAPK(apk) {
-			http.Error(w, "APK verification failed", 500)
-			return
-		}
-		w.Header().Set("Content-Type", "application/vnd.android.package-archive")
-		w.Header().Set("Content-Disposition", `attachment; filename="iFruitCompanion.apk"`)
-		http.ServeContent(w, r, "iFruitCompanion.apk", time.Time{}, bytes.NewReader(apk))
+		serveAPK(w, r)
 	case r.Method == "POST" && r.URL.Path == "/pair":
 		if !s.qr.consume(r.Header.Get("Authorization"), time.Now()) || !s.pairingCurrent() {
 			http.Error(w, "invalid or expired pairing", 403)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		if s.paired != nil {
-			s.paired()
-		}
+		s.paired()
 		json.NewEncoder(w).Encode(struct {
 			credentials
 			Port int `json:"port"`
@@ -414,7 +428,7 @@ func (s *relay) connect(network, address string) {
 				body.preamble = resp.Request.Header.Get("Accept") == "multipart/x-mixed-replace" && resp.ContentLength < 0
 				resp.Body = body
 			}
-			if resp.StatusCode == 200 && resp.Request.URL.Path == "/api/status" && s.paired != nil {
+			if resp.StatusCode == 200 && resp.Request.URL.Path == "/api/status" {
 				s.paired()
 			}
 			if resp.Request.URL.Path == "/api/unpair" && resp.StatusCode >= 200 && resp.StatusCode < 300 {

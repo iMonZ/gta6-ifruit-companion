@@ -3,16 +3,49 @@
 <title>iFruit · Connect a phone</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 0 100%,#153942,transparent 60%),#090d17;color:#f4f7ff;font:16px/1.5 system-ui;min-height:100svh;display:grid;place-items:center}
-main{display:flex;align-items:center;gap:44px;padding:42px;background:#111927;border:1px solid #2a374b;border-radius:32px;max-width:850px;margin:18px}
-section{flex:1}img{width:min(340px,74vw);border-radius:20px;image-rendering:pixelated;background:white}h1{font-size:clamp(34px,5vw,54px);line-height:1.04;letter-spacing:-.055em;margin:.45em 0}
+main{display:flex;align-items:center;gap:40px;padding:36px;background:#111927;border:1px solid #2a374b;border-radius:32px;max-width:940px;margin:18px}
+section{flex:1;min-width:0}code{overflow-wrap:anywhere}button:disabled{opacity:.5;cursor:default}img{width:min(340px,74vw);border-radius:20px;image-rendering:pixelated;background:white}h1{font-size:clamp(32px,4vw,42px);line-height:1.04;letter-spacing:-.055em;margin:.45em 0}
 p{color:#b6c4d6}b{color:#74eadc}small{color:#ffac98;font-weight:700;letter-spacing:.12em}button{font:inherit;color:#101925;background:#77e9db;border:0;border-radius:30px;padding:10px 20px;cursor:pointer;font-weight:650}code{user-select:all}
-@media(max-width:740px){main{flex-direction:column;gap:16px;padding:24px}h1{font-size:34px}}
+a{color:#85e8de;text-underline-offset:.2em}
+#status{font-variant-numeric:tabular-nums;font-size:15px;color:#cee3f7;margin:16px 0 10px}
+#new{color:#e5f1ff;background:#26374b}
+#unpair{font-size:14px;padding:8px 14px}
+#actions{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 18px}
+select{background:#182638;color:inherit;border:1px solid #61758e;max-width:100%}
+details{border-top:1px solid #314154;padding:12px 0}
+details:last-of-type{margin-bottom:8px}
+#download{font-size:14px}
+#port-result.success{color:#8ef0ca}
+summary{color:#81ecdf;cursor:pointer;font-weight:600}
+details p{font-size:14px;line-height:1.45;margin:10px 0}
+#port-entry{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#port-entry input{font:inherit;color:inherit;width:94px;padding:8px;border-radius:8px;background:#090d17;border:1px solid #697d94}
+#port-entry button{padding:8px 14px;font-size:15px}
+#reset-port{background:#23354a;color:inherit}
+#port-result{color:#ffcaab;margin-bottom:0}
+#port-result:empty{display:none}
+@media(max-width:820px){main{flex-direction:column;gap:16px;padding:24px;max-width:calc(100vw - 24px);margin:12px}section{width:100%}h1{font-size:34px}}
 </style>
 <main><section><small>iFruit &nbsp; / &nbsp; COMPANION</small>
 <h1>Connect your phone</h1>
-<p>Scan with your camera on the same trusted network. Install the app if needed, then return to that page and tap <b>Open &amp; pair</b>.</p>
+<p id="instructions">Scan the code on the same trusted network. Install the app if needed, then return to the page and tap <b>Open &amp; pair</b>.</p>
 <p>Web and installation · <code>PUBLIC_ADDRESS</code><br>
 Android app · <code id="android-address">ANDROID_ADDRESS</code></p>
+<p id="status" role="status">Preparing a private code…</p>
+<div id="actions"><button id="secure">Pair Android securely</button><button id="new">New pairing code (web)</button></div>
+<p id="download">Can’t open the install page? <a href="/iFruitCompanion.apk" download>Save the APK on this PC</a> and transfer it to your phone.</p>
+<details id="android-options" hidden>
+<summary>Android connection help</summary>
+<p id="port-help">If pairing times out, check that your phone and PC are on the same trusted network. Choose a free TCP port your firewall allows. UDP on the same port is optional for video.</p>
+<div id="port-entry">
+<label for="android-port">Port</label>
+<input id="android-port" type="text" inputmode="numeric" maxlength="5" aria-describedby="port-help port-result">
+<button id="apply-port" type="button">Apply</button>
+<button id="reset-port" type="button">Use default</button>
+</div>
+<p id="port-result" role="status"></p>
+</details>
+<details><summary>Network and web security</summary>
 <p><select aria-label="Private network" id="network" hidden style="font:inherit;padding:6px;border-radius:8px"></select>
 <select aria-label="Connection security" id="tls-mode" style="font:inherit;padding:6px;border-radius:8px">
 <option value="http">HTTP (LAN)</option>
@@ -20,8 +53,8 @@ Android app · <code id="android-address">ANDROID_ADDRESS</code></p>
 <option value="tailscale">HTTPS (Tailscale)</option>
 </select></p>
 <p id="custom-ip-row" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><input id="custom-ip" type="text" placeholder="Custom private IPv4" aria-label="Custom private IPv4" style="font:inherit;padding:6px 10px;border-radius:8px;border:1px solid #2a374b;background:#090d17;color:#f4f7ff;width:190px"><button id="use-ip" type="button" style="background:#1c293d;color:#f4f7ff;padding:6px 14px">Use IP</button></p>
-<p id="status" role="status">Preparing a private code…</p>
-<div style="display:flex;gap:10px;flex-wrap:wrap"><button id="secure">Pair Android securely</button><button id="new">New pairing code (web / install)</button><button id="unpair" type="button" style="background:#3d1d24;color:#ffb4a8">Unpair all devices</button></div></section>
+</details>
+<button id="unpair" type="button" style="background:#3d1d24;color:#ffb4a8">Unpair all devices</button></section>
 <img id="qr" alt="Single-use pairing QR" hidden></main>
 <script>
 const qr=document.querySelector('#qr'),info=document.querySelector('#status');
@@ -34,9 +67,68 @@ fetch('/interfaces').then(r=>r.json()).then(ips=>{
  for(const ip of ips)network.add(new Option(ip,ip,false,ip==='PUBLIC_ADDRESS'.split(':')[0]));
  network.hidden=false;
 });
+const instructions=document.querySelector('#instructions'),webInstructions=instructions.textContent;
+const portBox=document.querySelector('#android-port'),portResult=document.querySelector('#port-result');
+const applyPort=document.querySelector('#apply-port'),resetPort=document.querySelector('#reset-port');
+let mobile;
+function displayPort(state){
+ mobile=state;
+ const options=document.querySelector('#android-options');
+ options.hidden=false;
+ portBox.value=state.port||'';
+ resetPort.hidden=!state.default;
+ resetPort.textContent='Use default '+(state.default||'');
+ if(!state.address)options.open=true;
+ if(state.locked){
+  portBox.disabled=applyPort.disabled=resetPort.disabled=true;
+  portResult.textContent='Your launcher sets IFRUIT_ANDROID_PORT. Change or remove that setting and restart the game to use this control.';
+ }else if(!state.address){
+  portResult.textContent='Android is unavailable. Check whether the port is in use, then retry or choose another port.';
+ }
+}
+async function changePort(value){
+ if(!mobile||mobile.locked||applyPort.disabled||unpair.disabled)return;
+ portResult.className='';
+ const port=value==='default'?mobile.default:Number(value);
+ if((value!=='default'&&!/^[0-9]{1,5}$/.test(value))||port<1024||port>65535||port===Number('PUBLIC_ADDRESS'.split(':').pop())){
+  portResult.textContent='Enter a port from 1024 to 65535, different from the web port.';return;
+ }
+ if(port===mobile.port&&mobile.address){
+  portResult.textContent='This port is already active. Choose Pair Android securely for a fresh code.';return;
+ }
+ if(!window.confirm('Use Android port '+port+'? Connected phones will disconnect. Scan the new code on each phone. Firewall rules stay unchanged.'))return;
+ const controls=[applyPort,resetPort,portBox,network,tlsSel,unpair,document.querySelector('#use-ip'),document.querySelector('#new'),document.querySelector('#secure')];
+ const enabled=controls.filter(control=>!control.disabled);
+ for(const control of enabled)control.disabled=true;
+ portResult.textContent='Checking port '+port+'…';
+ let updated;
+ try{
+  const r=await fetch('/android-port?port='+value,{method:'POST',headers:{'X-iFruit-Setup':'1'},redirect:'error'});
+  if(!r.ok){
+   portResult.textContent=r.status===409?'Port unavailable. Try another port.':r.status===400?'Check the port number and try again.':'Could not save the Android port. Check the game settings folder and reopen setup.';
+   return;
+  }
+  updated=await r.json();
+  if(updated.port!==port||!updated.address)throw Error();
+ }catch{
+  portResult.textContent='Could not confirm the change. Reload setup to check the active port.';return;
+ }finally{
+  for(const control of enabled)control.disabled=false;
+ }
+ displayPort(updated);
+ document.querySelector('#android-address').textContent=updated.address;
+ document.querySelector('#secure').disabled=false;
+ portResult.className='success';
+ portResult.textContent='Port '+port+' is active. Pair each phone again.';
+ await issue(true);
+}
+applyPort.onclick=()=>changePort(portBox.value.trim());
+resetPort.onclick=()=>changePort('default');
+portBox.onkeydown=e=>{if(e.key==='Enter')applyPort.click();};
 fetch('/network').then(r=>r.ok?r.json():null).then(n=>{
  if(!n)return;
  if(n.tlsMode)tlsSel.value=n.tlsMode;
+ if(n.android)displayPort(n.android);
 }).catch(()=>{});
 async function switchAddr(ip){
  if(!ip)return;
@@ -84,6 +176,7 @@ async function issue(android=false){
  const image=await res.blob();
  if(request!==generation)return;
  URL.revokeObjectURL(qr.src);qr.src=URL.createObjectURL(image);
+ instructions.textContent=android?'With iFruit Companion installed, scan this code on your phone. Check the PC address and tap Pair this phone.':webInstructions;
  qr.hidden=false;active=true;await check();
  }catch{if(request===generation)info.textContent='Start the game and open the setup page again.'}
 }
@@ -96,7 +189,7 @@ async function check(){
  if(!state.seconds||state.paired){
  qr.hidden=true;active=false;
  info.textContent=state.paired?'Code accepted. Finish connecting on your phone.':'Code expired. Create a new one.';
- }else info.textContent=(secure?'Use iFruit Companion 0.9 or later · Encrypted · ':'')+'Expires in '+Math.floor(state.seconds/60)+':'+String(state.seconds%60).padStart(2,'0')+' · Single use';
+ }else info.textContent=(secure?'Encrypted Android · ':'')+'Expires in '+Math.floor(state.seconds/60)+':'+String(state.seconds%60).padStart(2,'0')+' · Single use';
  }catch{if(request!==generation||!active)return;qr.hidden=true;active=false;info.textContent='Relay disconnected. Reopen setup after the game starts.'}
 }
 document.querySelector('#secure').onclick=()=>issue(true);

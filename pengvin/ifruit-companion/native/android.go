@@ -182,9 +182,7 @@ func (a *androidRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid pairing", 403)
 			return
 		}
-		if a.parent.paired != nil {
-			a.parent.paired()
-		}
+		a.parent.paired()
 		_, p, _ := net.SplitHostPort(a.public)
 		port, _ := strconv.Atoi(p)
 		w.Header().Set("Content-Type", "application/json")
@@ -297,26 +295,4 @@ func androidPort(base int, override string) (int, error) {
 		return 0, errors.New("IFRUIT_ANDROID_PORT must be 1024–65535 and different from the web port")
 	}
 	return int(port), nil
-}
-
-func (s *relay) startAndroid(ctx context.Context, ip, dir string, mobile int) (net.Listener, error) {
-	listener, err := net.Listen("tcp4", endpoint(ip, mobile))
-	if err != nil {
-		return nil, err
-	}
-	cfg, err := ensureSelfSignedTLS(dir, []string{ip})
-	if err != nil {
-		listener.Close()
-		return nil, err
-	}
-	a, err := newAndroid(s, listener.Addr().String(), cfg)
-	if err != nil {
-		listener.Close()
-		return nil, err
-	}
-	a.videoContext = ctx
-	s.android = a
-	go serveWithTLS(listener, cfg, a)
-	go a.poll(ctx)
-	return listener, nil
 }

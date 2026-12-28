@@ -1050,3 +1050,64 @@ test('forget invalidates a pending save even while its status body is being read
   assert.equal(p.ids.setup.hidden, false);
   assert.equal(p.streams.at(-1), null);
 });
+
+test('desktop port edit respects launcher settings and issues a fresh encrypted code only on success', async () => {
+  const desktop = readFileSync(__dirname + '/../pengvin/ifruit-companion/native/assets/desktop.html','utf8')
+    .replaceAll('PUBLIC_ADDRESS','192.168.1.8:8768');
+  for (const locked of [true, false]) {
+    const fields = {}, calls = [];
+    let allow = false, busy = true;
+    const state = port => ({address:'192.168.1.8:'+port,port,default:9768,locked});
+    vm.runInNewContext(desktop.split('<script>')[1].split('</script>')[0], {
+      document:{querySelector:key => fields[key] ??= {}},
+      window:{confirm:() => allow},
+      URL:{revokeObjectURL(){},createObjectURL:() => 'qr'},
+      setInterval(){},
+      fetch:async (url, options) => {
+        calls.push(url);
+        if (url === '/interfaces') return {ok:true,json:async () => []};
+        if (url === '/network') return {ok:true,json:async () => ({android:state(9768)})};
+        if (url.startsWith('/android-port?')) {
+          assert.equal(options.method,'POST');
+          assert.equal(options.headers['X-iFruit-Setup'],'1');
+          return busy ? {ok:false,status:409} : {
+            ok:true,json:async () => state(url.endsWith('default') ? 9768 : 50123)
+          };
+        }
+        if (url === '/qr' || url === '/secure-qr') return {ok:true,blob:async () => ({})};
+        return {ok:true,json:async () => ({seconds:60})};
+      }
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    const apply = fields['#apply-port'].onclick;
+    const port = fields['#android-port'];
+    assert.equal(port.value,9768);
+    port.value='50123';
+    await apply();
+    assert.ok(!calls.some(url => url.startsWith('/android-port?')));
+    allow=true;
+    if (locked) {
+      assert.ok(port.disabled && fields['#reset-port'].disabled);
+      await apply();
+      assert.ok(!calls.some(url => url.startsWith('/android-port?')));
+      continue;
+    }
+    for (const bad of ['','80','8768','65536','1e4','hello']) {
+      port.value=bad;
+      await apply();
+    }
+    assert.ok(!calls.some(url => url.startsWith('/android-port?')));
+    port.value='50123';
+    await apply();
+    assert.ok(!calls.includes('/secure-qr'));
+    assert.match(fields['#port-result'].textContent,/unavailable/);
+    busy=false;
+    await apply();
+    assert.equal(fields['#android-address'].textContent,state(50123).address);
+    assert.match(fields['#status'].textContent,/Encrypted/);
+    assert.equal(fields['#qr'].hidden,false);
+    await fields['#reset-port'].onclick();
+    assert.equal(fields['#android-address'].textContent,state(9768).address);
+    assert.equal(calls.filter(url => url === '/secure-qr').length,2);
+  }
+});

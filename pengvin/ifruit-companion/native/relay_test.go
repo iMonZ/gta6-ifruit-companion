@@ -68,14 +68,14 @@ func TestSetupBoundaries(t *testing.T) {
 		return w
 	}
 	setup := func() string { return request(true, "GET", s.local, "/", "", "").Body.String() }
-	if page := setup(); !strings.Contains(page, "Unavailable. Check IFRUIT_ANDROID_PORT") || !strings.Contains(page, `id="secure" disabled`) {
+	if page := setup(); !strings.Contains(page, "Unavailable. Open Android connection help") || !strings.Contains(page, `id="secure" disabled`) {
 		t.Fatal("setup must report a missing Android listener")
 	}
-	s.android = &androidRelay{public: "192.168.1.8:53317"}
+	s.mobile.active = &androidRelay{public: "192.168.1.8:53317"}
 	if page := setup(); !strings.Contains(page, "192.168.1.8:53317") || !strings.Contains(page, s.public) || !strings.Contains(page, `id="secure">`) {
 		t.Fatal("setup must distinguish the Android endpoint from the web endpoint")
 	}
-	s.android = nil
+	s.mobile.active = nil
 	for _, addr := range []string{"evil.test", s.public, s.local} {
 		if request(true, "POST", addr, "/qr", "http://evil.test", "").Code != 403 && addr != s.local {
 			t.Fatal("invalid local host")

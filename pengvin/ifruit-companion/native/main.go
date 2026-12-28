@@ -4,7 +4,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
@@ -477,44 +476,13 @@ func runRelayWithTLS(ctx context.Context, path, socket string, vodka int, addres
 		triggerRestart()
 		return nil
 	}
-	// Keep existing pairing markers valid for the default endpoint. A change
-	// to just the Android port still requires a fresh QR on the handset.
-	identity := fmt.Sprintf("%s/%s/%s", s.origin(), s.creds.Token, s.creds.PIN)
-	mobilePort, mobileErr := androidPort(s.port, os.Getenv("IFRUIT_ANDROID_PORT"))
-	if mobileErr != nil {
-		identity += "/android-unavailable"
-	} else if mobilePort != s.port+1000 {
-		identity += "/android-" + strconv.Itoa(mobilePort)
-	}
-	fingerprint := sha256.Sum256([]byte(identity))
-	last, _ := os.ReadFile(marker)
-	var once sync.Once
-	s.paired = func() {
-		once.Do(func() {
-			if !bytes.Equal(last, fingerprint[:]) {
-				if err := os.WriteFile(marker, fingerprint[:], 0600); err != nil {
-					log.Print("Unable to remember paired device")
-				}
-			}
-		})
-	}
 	log.Printf("Desktop setup http://%s • phone %s", s.local, s.origin())
-	androidCtx, stopAndroid := context.WithCancel(ctx)
-	defer stopAndroid()
-	var mobile net.Listener
-	if mobileErr == nil {
-		mobile, mobileErr = s.startAndroid(androidCtx, ip, certDir, mobilePort)
-	}
-	if mobileErr != nil {
-		log.Printf("Android HTTPS unavailable: %v", mobileErr)
-	} else {
-		defer mobile.Close()
-		log.Printf("Android HTTPS listening on %s", mobile.Addr())
-	}
+	remembered := s.initializeMobile(ctx, ip, os.Getenv("IFRUIT_ANDROID_PORT"))
+	defer s.mobile.close()
 	done := make(chan error, 2)
 	go func() { done <- serve(admin, http.HandlerFunc(s.admin)) }()
 	go func() { done <- serveWithTLS(listener, tlsCfg, s) }()
-	if !bytes.Equal(last, fingerprint[:]) && os.Getenv("IFRUIT_NO_BROWSER") != "1" {
+	if !remembered && os.Getenv("IFRUIT_NO_BROWSER") != "1" {
 		go openBrowser("http://" + s.local + "/")
 	}
 	// A failed listener or lost adapter exits the helper. The owning mod

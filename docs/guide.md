@@ -86,8 +86,8 @@ See the [standalone guide](../vodka/README.md) for build and frame-rate options.
 
 ### Scan the QR
 
-1. **On your PC**, open [desktop setup](http://127.0.0.1:18767/) while the game is running. It usually opens automatically the first time. Pick a private LAN or Tailscale IPv4 address your phone can reach.
-2. **To install the app**, scan the initial QR or choose **New pairing code (web / install)**. Tap **Download Android APK**. The PC serves the signed app even without internet access. Allow installation from your browser if prompted. Install updates over the existing app to keep your pairing. If you prefer the browser, choose **Use the web companion** and skip to step 4.
+1. **On your PC**, open [desktop setup](http://127.0.0.1:18767/) while the game is running. It usually opens automatically the first time. Under **Network and web security**, pick a private LAN or Tailscale IPv4 address your phone can reach.
+2. **To install the app**, scan the initial QR or choose **New pairing code (web)**. Tap **Download Android APK**. The PC serves the signed app even without internet access. If the phone cannot open the install page, choose **Save the APK on this PC** in desktop setup and transfer the file to your phone. Allow installation from your browser if prompted. Install updates over the existing app to keep your pairing. If you prefer the browser, choose **Use the web companion** and skip to step 4.
 3. **To pair Android securely**, click **Pair Android securely** on the PC. Alternatively, open the in-game **Android** tile on a [supported runner](../android/README.md#share-android-with-the-in-game-phone) and press **Select** again. Leave the tile open. Scan the new QR with a scanner that can open `ifruit://` links. Check the PC address in iFruit Companion and tap **Pair this phone**.
 4. Bring the game back into focus. On later launches, open the paired app or browser. See [driving and navigation](driving.md) for the standby dashboard.
 
@@ -97,6 +97,14 @@ See the [standalone guide](../vodka/README.md) for build and frame-rate options.
 | Web / install | 5 minutes | Installs the app or pairs a browser. **Open & pair** uses the web connection for compatibility and cannot start screen sharing. |
 
 Each code pairs one client. Scanning and downloading the APK leave the code unused. Issuing a new code of the same type replaces the previous one. Android keeps its last working pairing until a new connection succeeds.
+
+### If Android pairing times out
+
+1. Check that both devices are on the same trusted network and the **Android app** address in [desktop setup](http://127.0.0.1:18767/) belongs to this PC.
+2. Open **Android connection help**. Choose a free TCP port your firewall already allows from your phone, between 1024 and 65535 and different from the web port. UDP on that port is optional for video. Keep access limited to trusted devices.
+3. Click **Apply** and confirm. This disconnects Android clients. Scan the new secure QR and tap **Pair this phone**. Click **Pair Android securely** for a fresh code for each additional phone.
+
+The game remembers the port. **Use default** restores the web port plus 1000 (normally 9768). Changing ports leaves firewall rules, web setup and credentials alone. Use **Unpair all devices** to revoke access. If the launcher sets `IFRUIT_ANDROID_PORT`, remove or change that override and restart the game to change the port.
 
 ### Pair manually
 
@@ -129,7 +137,7 @@ The desktop page puts a random 128-bit code in the mobile URL fragment. The phon
 
 The relay looks for an existing compatible service or the default LAN route. Changing the network adapter in desktop setup restarts the helper and invalidates pending codes. Set `IFRUIT_ADDRESS` before launch to pin a private IPv4 address. The helper rejects wildcard and public addresses.
 
-If Android pairing times out while web setup works, compare the **Android app** address in desktop setup with the address on your phone. The native relay defaults to the web port plus 1000. To use another reachable port, set `IFRUIT_ANDROID_PORT` before starting the game or standalone relay. Choose a free port between 1024 and 65535, different from the web port. Restart and scan a fresh secure QR. This setting does not change your firewall. Keep access limited to the trusted LAN.
+[Android connection help](#if-android-pairing-times-out) saves a custom port beside the game's pairing file with the suffix `.android-port`. A launcher or standalone relay can override this with `IFRUIT_ANDROID_PORT` at startup.
 
 If a compatible relay already owns port 8768, the game leaves it running. QR setup uses another available port and Android saves the normal relay port. If the firewall blocks the temporary port, pair manually or stop the old service before launching. The game leaves unrelated services alone.
 
@@ -282,8 +290,8 @@ Leave Android open on **Waiting for the game…**. It waits for the game and vid
 | What you see | What to try |
 | --- | --- |
 | No QR on the PC | After pairing, the browser usually stays closed. Open [desktop setup](http://127.0.0.1:18767/) while the game runs. Check port 18767, PengVIn's network permission and any old Python relay. |
-| Expired or used code | Choose **Pair Android securely** for the installed app or **New pairing code (web / install)** for a browser. Scan the fresh QR. |
-| Phone cannot connect | Check the selected PC address, firewall and port shown on the PC. The defaults are TCP 8768 for web and TCP 9768 for secure Android, with optional UDP 9768 for video. On the handset, `127.0.0.1` points to the phone itself unless you set up forwarding. |
+| Expired or used code | Choose **Pair Android securely** for the installed app or **New pairing code (web)** for a browser. Scan the fresh QR. |
+| Phone cannot connect | Check the selected PC address, firewall and port shown on the PC. See [Android connection help](#if-android-pairing-times-out). The defaults are TCP 8768 for web and TCP 9768 for secure Android, with optional UDP 9768 for video. On the handset, `127.0.0.1` points to the phone itself unless you set up forwarding. |
 | Browser opens but the game is offline | Run only one game. Check that its integration is enabled and its socket or local game port is available. |
 | HTTP 401 | Verify the token and all four PIN digits against the running game's pairing file. |
 | HTTP 503 with `loading` or `unfocused` | Return focus to the game, dismiss desktop overlays and check whether the mission allows phone use. A rejected wake queues no input. |
