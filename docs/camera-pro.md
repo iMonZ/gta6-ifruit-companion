@@ -13,11 +13,11 @@ Gyro smoothing affects how the game responds to hand movement. It cannot remove 
 
 ## Check a recording
 
-In build 23, open **Last clip → Details** to pause playback and inspect the recording. The longest frame interval tells you where to look for a pause. For example, “600 ms at 3.20 s” means the frame shown 3.2 seconds into the clip stayed on screen for 0.6 seconds before the next frame. That adds 350 ms to the total waiting time beyond 250 ms. Intervals at or below the threshold contribute zero.
+From build 23 onward, open **Last clip → Details** to pause playback and inspect the recording. The longest frame interval tells you where to look for a pause. For example, “600 ms at 3.20 s” means the frame shown 3.2 seconds into the clip stayed on screen for 0.6 seconds before the next frame. That adds 350 ms to the total waiting time beyond 250 ms. Intervals at or below the threshold contribute zero.
 
 The app measures the saved video from its first frame to its last frame. It excludes any hold after the last frame. These numbers cannot diagnose the network or distinguish two identical pictures. They describe the clip at save time. Older clips without saved timing details still play.
 
-The app reopens the pending MP4 on a worker thread before it appears in Movies. It checks for a single 512 × 512 AVC track, a sync sample at time zero, positive sample sizes, increasing timestamps, the expected frame count and a final timestamp within 1 ms of the encoder span. It discards failed recordings and keeps the last successful entry. This checks the MP4 structure. Full decoding is a separate test.
+The app reopens the pending MP4 on a worker thread before it appears in Movies. It checks for a single 512 × 512 AVC track, a sync sample at time zero, positive sample sizes, increasing timestamps, the expected frame count and a final timestamp within 1 ms of the encoder span. If verification fails, the previous Last clip remains available. This checks the MP4 structure. Full decoding is a separate test.
 
 ## Physical keys
 
@@ -35,11 +35,21 @@ Hold a button for a single action. The shortcuts require a live, focused camera 
 ## Recovery and privacy
 
 - **Waiting for a verified camera frame** means the plugin has not supplied a fresh camera picture matching the active screen. Check that the game has focus. Reopen the camera. The recording path needs PengVIn with frame routes or the updated Vodka VISE plugin. Untagged streams, including the legacy standalone source kit, can still use photos and zoom.
-- Switching away from the camera, backgrounding the app, opening a dialog or losing a fresh stream ends recording. Check **Movies/iFruit** for the completed portion. Recording never resumes automatically. An OS process kill before finalization can lose the open clip.
+- Switching away from the camera, backgrounding the app, opening a dialog or losing a fresh stream ends recording. Check **Movies/iFruit** for the completed portion. Recording never resumes automatically. If Android stops the process, look for **Recover** when you next open the camera.
 - **Recording stopped** with a **Last clip** button means storage ran low and the app saved the playable portion. Tap **Last clip** to check it. **Storage low** means no new clip was saved. A failed attempt keeps your previous Last clip shortcut.
-- Free up space on the handset, then tap **Record** to start another clip. The app requires more than 64 MiB free to start. It checks again roughly once per second of incoming video. Allow more room for the video itself. The threshold cannot guarantee space if another app fills the disk between checks.
-- If saving still fails, check Android media settings. A hard write failure can lose the open clip. The app only clears its own unfinished media entry. Clips under a quarter second or missing a first keyframe are discarded.
+- Free up space on the handset, then tap **Record** to start another clip. The app requires more than 64 MiB free to start. It checks again roughly once per second of incoming video. From build 25, allow roughly twice the size of your clip in addition to that reserve. During saving, the private draft and the final MP4 briefly coexist. The threshold cannot guarantee space if another app fills the disk between checks.
+- If saving still fails, check Android media settings and make sure **Movies/iFruit** is a folder. A recording needs a first keyframe and at least a quarter second of video.
 - The player opens the last clip made by this installation. After a move or deletion, use your gallery app to locate other files. A new successful recording updates the shortcut.
+
+### Recover an interrupted recording
+
+In build 25, tap **Recover** in Camera or **Recover interrupted recording** near the top of Setup. You can use Setup without opening the game.
+
+- **Save clip** saves the complete portion to **Movies/iFruit**. Open **Last clip** in Camera to check it. The end may be missing. If saving fails, free up space or fix the destination, then try again.
+- **Later** leaves the draft on this device. You can still play the previous clip. Resolve the draft before starting another recording.
+- **Discard** asks for confirmation. Tap **Keep** to cancel. Saved videos are unaffected.
+
+The app stores one draft in its private, backup-excluded directory. Clearing app data or uninstalling removes the draft. The app cannot recover recordings from older builds, restore frames the encoder never returned or guarantee recovery after power loss.
 
 ## Reproduction
 
@@ -48,9 +58,13 @@ Run `bash scripts/check.sh` for the JVM and host regression suites. With a signe
 ```sh
 IFRUIT_TEST_BUNDLED_APK=1 python3 android/tests/camera_emulator.py
 IFRUIT_TEST_BUNDLED_APK=1 python3 android/tests/camera_emulator.py --storage
+IFRUIT_TEST_BUNDLED_APK=1 python3 android/tests/camera_emulator.py --interruption
+IFRUIT_TEST_BUNDLED_APK=1 python3 android/tests/camera_emulator.py --destination
 ```
 
-Run these separately. The storage test uses `fallocate` inside a fresh Android emulator to leave about 48 MiB free on its small virtual data partition. It checks the emulator identity and available temporary space first. It releases its reservation in a cleanup block and the harness discards the entire AVD. Set `TMPDIR` to a local directory with at least 10 GiB available if your normal temporary directory is small. Never reproduce this by filling a physical phone.
+Run these separately. To test an upgrade, set `IFRUIT_UPGRADE_FROM` to a trusted build 24 APK signed with the same key and run the first command. It records a clip before updating, then checks that the new app reconnects and plays the original file with its recording details.
+
+The interruption test stops the app process during capture. The destination test temporarily puts a file where the output directory should be. The storage test uses `fallocate` inside a fresh Android emulator to leave about 48 MiB free on its small virtual data partition. It checks the emulator identity and available temporary space first. It releases its reservation in a cleanup block and the harness discards the entire AVD. Set `TMPDIR` to a local directory with at least 10 GiB available if your normal temporary directory is small. Never reproduce this by filling a physical phone.
 
 The test uses the APK served by a private relay and a disposable emulator. It feeds a moving marker in the top square and a magenta control panel below it. It inspects the track, timestamps and decoded pixels and checks that an unrelated next screen stays out of the recording. Its loopback connection and generated frames are for functional testing. They cannot measure physical Wi-Fi performance.
 
@@ -246,3 +260,34 @@ Both handsets recorded the same 300-picture moving PengVIn sequence looped at 44
 [Measurements for both clips](camera-endurance.csv) include network reads, queue counts, decoded motion, file sizes and memory observations. Each file matched its transfer hash and decoded completely. **Details** matched the independently measured frame count, maximum gap, pause count and excess time to within display rounding. Each file contained the initial picture and every admitted frame, with zero queue overflows. Long pauses still affected both recordings.
 
 The command interval ran from dispatching the start taps to completing the stop taps. The table uses the actual media durations, including the last frame. Each preview retained one process ID across 12 samples at 15-second intervals. Sampled resident memory ranged from 216 to 234 MiB on Fold7 and 240 to 247 MiB on REDMAGIC. A single run cannot establish long-term memory stability or thermal performance. During recording we could not reliably read the live controls using UI automation. We verified the files, logs and playback details after stopping. We removed the temporary clips and packages after verification.
+
+## Interrupted recordings · build 25
+
+On Android 16, force-stopping build 24 during recording left a 136,520-byte pending file in Movies/iFruit. Relaunching the app left that file in place and offered no recovery.
+
+Build 25 writes complete AVC samples to a private draft on the recording worker. Each record includes the presentation time, keyframe flag and a checksum. The worker flushes the Java buffer after each picture. It stops reading at the first incomplete or damaged record and never joins across a gap. Saving packages the samples into an MP4 without re-encoding. The app tracks the MediaStore destination during finalization so it can distinguish its pending output from an already published clip. It verifies the track before publishing and keeps the draft until the Last clip shortcut is saved.
+
+The JVM test truncates a fixture at every byte boundary and flips a bit in every byte of its sample records. The signed Android 16 test force-stopped the app twice during recording. The first restart showed **Recover** and left the previous video unchanged. After **Later**, we paused the simulated game and saved through Setup. FFmpeg decoded 40 frames over 3.11 seconds with 12 marker positions. The player reported the same count. After the second restart we cancelled a discard, confirmed it on the next attempt and recorded another 23 frames. Both earlier videos retained their SHA-256 digests. No pending file remained.
+
+With about 48 MiB free on the virtual disk, the signed build saved a 26-frame partial clip. It refused new recordings from both the button and Volume Down, kept the existing clip intact and saved a new 23-frame clip after space was released.
+
+The destination test placed a regular file where the Movies/iFruit folder should be. Android created a pending entry but refused to open its backing file. Retrying against the same entry still failed after the obstruction was removed. The revised build checks the owner, path, name and pending flag before replacing a tracked pending entry. After another failed attempt with the obstruction present, removing it and tapping **Save clip** yielded 23 decoded frames over 1.78 seconds. The emulator also passed normal recording, volume keys, playback details, route change, untagged frame rejection and background save.
+
+The in-place upgrade test paired build 24 and recorded 23 frames. We installed the signed build 25 APK over it in the same Android 16 emulator. The app reconnected without pairing again. **Last clip** played the earlier video, its details still reported 23 frames and the file digest matched. The updated app then recorded a new clip.
+
+### Physical recovery and three-minute replay
+
+Both phones used the [same moving PengVIn replay and router setup as build 24](#three-minute-recording-check--build-24). The separate build 25 preview apps used the code before the pending-entry retry fix. The phones had writable output directories and normal free space. The revised pending-entry behavior was tested in the signed emulator build only. The replay used the packaged Linux relay over HTTPS with no ADB forwarding or reverse mapping on either physical phone. Fold7 used wireless ADB and REDMAGIC used USB ADB. Emulator and host tests ran during parts of this replay.
+
+| Handset | Stop | File duration | Frames | Average FPS | Intervals over 250 ms | Worst gap | Time beyond 250 ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fold7 | Manual | 181.14 s | 2,390 | 13.19 | 85 | 1,566 ms | 25.70 s |
+| REDMAGIC 9 Pro | Manual | 180.92 s | 2,607 | 14.41 | 68 | 1,266 ms | 15.38 s |
+| Fold7 | Process stopped | 15.25 s | 216 | 14.16 | 6 | 682 ms | 1.02 s |
+| REDMAGIC 9 Pro | Process stopped | 15.22 s | 232 | 15.24 | 3 | 568 ms | 0.61 s |
+
+After checking the three-minute clips, we recorded again and force-stopped both preview processes about 15 seconds after the start taps. Neither handset exposed a new clip before we chose **Recover → Save clip**. FFmpeg decoded all 5,445 frames across the four files. The in-app details agreed with the independent frame counts, longest intervals, pause counts and excess time within display rounding. Every transfer matched the phone's SHA-256 digest. We removed only the verified preview clips and temporary packages and confirmed both original apps remained installed.
+
+The [recording measurements](camera-recovery.csv) leave unavailable fields blank for interrupted clips. Both full recordings included the initial picture plus every sample admitted by the recording queue. Neither queue overflowed. The longest network reads exceeded 900 ms on both phones. Each full recording had fewer pauses over 250 ms than in the build 24 replay, but the total time beyond that threshold rose on both. One run under varying load cannot establish a change in performance. These trials do not measure live gameplay or identify where each pause originated.
+
+Power loss, interruption during the final MediaStore update, revoked media access, physical folding during recording and low space on real handsets remain unverified.

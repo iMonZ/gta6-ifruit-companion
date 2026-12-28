@@ -1,0 +1,202 @@
+package com.gta6.ifruit;
+
+import android.content.ContentResolver;
+import android.content.ContentUris;
+import android.content.ContentValues;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.database.Cursor;
+import android.media.MediaCodec;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
+import android.media.MediaMuxer;
+import android.net.Uri;
+import android.os.Environment;
+import android.os.ParcelFileDescriptor;
+import android.provider.MediaStore;
+
+import java.io.*;
+import java.nio.ByteBuffer;
+
+import static android.provider.MediaStore.MediaColumns.*;
+import static com.gta6.ifruit.ClipPolicy.SIDE;
+
+/** One private recording per app. All operations run on CameraClip's serial worker. */
+final class ClipStore {
+    private static final String DEST = "Movies/iFruit/";
+    private static final String ROW = "draft_media_id", NAME = "draft_media_name";
+    private static final Uri VIDEOS = MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
+    private final Context app;
+    private final SharedPreferences prefs;
+    private final ContentResolver store;
+    final File draft;
+
+    ClipStore(Context context) {
+        app = context.getApplicationContext();
+        prefs = app.getSharedPreferences("ifruit", Context.MODE_PRIVATE);
+        store = app.getContentResolver();
+        draft = new File(app.getNoBackupFilesDir(), "camera-v1.draft");
+    }
+
+    boolean space() {
+        // Leave room for the public MP4 while the private copy still exists.
+        long available = Math.min(draft.getParentFile().getUsableSpace(),
+                Environment.getExternalStorageDirectory().getUsableSpace());
+        return ClipPolicy.enoughSpace(available - draft.length());
+    }
+
+    void create() throws IOException {
+        if (draft.exists() || !prefs.edit().remove(ROW).remove(NAME).commit() || !draft.createNewFile())
+            throw new IOException("Could not reserve recording");
+    }
+
+    private Uri destination() {
+        long id = prefs.getLong(ROW, -1);
+        return id < 0 ? null : ContentUris.withAppendedId(VIDEOS, id);
+    }
+
+    // A kill can also interrupt muxing or occur just after publication. Never
+    // replace or delete an existing public file, even if a media ID was reused.
+    private enum State { MISSING, PENDING, SAVED }
+
+    private State state(Uri row) throws IOException {
+        if (row == null) return State.MISSING;
+        String[] columns = {IS_PENDING, OWNER_PACKAGE_NAME, RELATIVE_PATH, DISPLAY_NAME};
+        try (Cursor c = store.query(row, columns, null, null, null)) {
+            if (c == null) throw new IOException("Cannot query Movies");
+            if (!c.moveToFirst()) return State.MISSING; // Pending entries can expire.
+            if (!app.getPackageName().equals(c.getString(1))
+                    || !DEST.equals(c.getString(2)) || !prefs.getString(NAME, "").equals(c.getString(3)))
+                throw new IOException("Recording destination changed");
+            return c.getInt(0) == 1 ? State.PENDING : State.SAVED;
+        }
+    }
+
+    private Uri insert() throws IOException {
+        ContentValues values = new ContentValues();
+        String name = "iFruit-" + System.currentTimeMillis() + ".mp4";
+        values.put(DISPLAY_NAME, name);
+        values.put(MIME_TYPE, "video/mp4");
+        values.put(RELATIVE_PATH, DEST);
+        values.put(IS_PENDING, 1);
+        Uri row = store.insert(VIDEOS, values);
+        if (row == null) throw new IOException("No media entry");
+        if (!prefs.edit().putLong(ROW, ContentUris.parseId(row)).putString(NAME, name).commit()) {
+            store.delete(row, IS_PENDING + "=1", null);
+            throw new IOException("Unable to track pending video");
+        }
+        return row;
+    }
+
+    boolean recoverable() throws IOException {
+        try (InputStream file = new BufferedInputStream(new FileInputStream(draft))) {
+            ClipDraft.Reader reader = new ClipDraft.Reader(file);
+            while (!reader.playable() && reader.next()) { /* Require a playable prefix. */ }
+            return reader.playable();
+        } catch (EOFException truncated) {
+            return false;
+        }
+    }
+
+    private void deletePending(Uri row) throws IOException {
+        String match = IS_PENDING + "=1 AND " + OWNER_PACKAGE_NAME + "=? AND "
+                + RELATIVE_PATH + "=? AND " + DISPLAY_NAME + "=?";
+        if (store.delete(row, match, new String[]{app.getPackageName(), DEST, prefs.getString(NAME, "")}) != 1)
+            throw new IOException("Pending destination changed");
+    }
+
+    void discard() throws IOException {
+        Uri row = destination();
+        if (row != null) {
+            try {
+                if (state(row) == State.PENDING) deletePending(row);
+            } catch (IOException | RuntimeException ignored) {
+                // Leave an inaccessible pending item to MediaStore expiry.
+            }
+        }
+        removeDraft();
+    }
+
+    private void removeDraft() throws IOException {
+        if (draft.exists() && !draft.delete()) throw new IOException("Could not clear private recording");
+        prefs.edit().remove(ROW).remove(NAME).apply();
+    }
+
+    // expected == 0 only for an explicitly requested recovery. A normal
+    // recording must retain every sample the encoder handed to the writer.
+    void publish(int expected) throws IOException {
+        Uri row = destination();
+        State destination = state(row);
+        boolean write = destination != State.SAVED;
+        if (expected == 0 && write && !space()) throw new IOException("Free space before recovery");
+        try (InputStream file = new BufferedInputStream(new FileInputStream(draft))) {
+            ClipDraft.Reader reader = new ClipDraft.Reader(file);
+            if (write) {
+                // A failed open may have left a MediaStore row with no backing
+                // directory. Only a fresh insert creates the directory again.
+                if (destination == State.PENDING) deletePending(row);
+                row = insert();
+                try (ParcelFileDescriptor fd = store.openFileDescriptor(row, "rwt")) {
+                    if (fd == null) throw new IOException("Cannot open Movies");
+                    mux(fd, reader);
+                }
+            } else {
+                while (reader.next()) { /* Count the original complete samples. */ }
+            }
+            if (!reader.playable() || (expected != 0 && expected != reader.count))
+                throw new IOException("Recording incomplete");
+            String details = verify(row, reader.count, reader.time);
+            if (write) {
+                ContentValues values = new ContentValues();
+                values.put(IS_PENDING, 0);
+                if (store.update(row, values, IS_PENDING + "=1", null) != 1)
+                    throw new IOException("Could not finish recording");
+            }
+            if (!prefs.edit().putString("last_clip", row.toString())
+                    .putString("last_clip_details", details).commit())
+                throw new IOException("Could not update last clip");
+            removeDraft();
+        }
+    }
+
+    private static void mux(ParcelFileDescriptor file, ClipDraft.Reader reader) throws IOException {
+        MediaFormat format = MediaFormat.createVideoFormat("video/avc", SIDE, SIDE);
+        format.setByteBuffer("csd-0", ByteBuffer.wrap(reader.sps));
+        if (reader.pps.length != 0) format.setByteBuffer("csd-1", ByteBuffer.wrap(reader.pps));
+        MediaMuxer mux = new MediaMuxer(file.getFileDescriptor(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+        try {
+            int track = mux.addTrack(format);
+            mux.start();
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            while (reader.next()) {
+                info.set(0, reader.length, reader.time, reader.key ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0);
+                mux.writeSampleData(track, ByteBuffer.wrap(reader.data, 0, reader.length), info);
+            }
+            mux.stop();
+        } finally {
+            mux.release();
+        }
+    }
+
+    private String verify(Uri uri, int encoded, long spanUs) throws IOException {
+        MediaExtractor reader = new MediaExtractor();
+        try {
+            reader.setDataSource(app, uri, null);
+            if (reader.getTrackCount() != 1) throw new IOException("Unexpected track count");
+            MediaFormat format = reader.getTrackFormat(0);
+            if (!"video/avc".equals(format.getString(MediaFormat.KEY_MIME))
+                    || format.getInteger(MediaFormat.KEY_WIDTH) != SIDE
+                    || format.getInteger(MediaFormat.KEY_HEIGHT) != SIDE)
+                throw new IOException("Invalid viewfinder track");
+            reader.selectTrack(0);
+            ClipPolicy.Timeline saved = new ClipPolicy.Timeline();
+            do {
+                if (!saved.add(reader.getSampleTime(), reader.getSampleSize(),
+                        (reader.getSampleFlags() & MediaExtractor.SAMPLE_FLAG_SYNC) != 0))
+                    throw new IOException("Invalid video sample");
+            } while (reader.advance());
+            if (!saved.complete(encoded, spanUs)) throw new IOException("Incomplete recording");
+            return saved.details();
+        } finally { reader.release(); }
+    }
+}

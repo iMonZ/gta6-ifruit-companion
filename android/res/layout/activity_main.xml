@@ -343,6 +343,9 @@
                 android:paddingHorizontal="24dp" android:paddingTop="56dp" android:paddingBottom="30dp">
                 <TextView style="@style/Label" android:text="iFruit" android:textStyle="bold"
                     android:letterSpacing="-0.045" android:textSize="46sp"/>
+                <Button android:id="@+id/recoverDraft" style="@style/Action"
+                    android:text="Recover interrupted recording" android:visibility="gone"
+                    android:layout_width="match_parent" android:layout_weight="0" android:layout_marginTop="12dp"/>
                 <TextView style="@style/Label" android:text="Connect your phone" android:textSize="22sp"
                     android:layout_marginTop="38dp" android:fontFamily="sans-serif-medium"/>
                 <TextView android:id="@+id/manualHint" style="@style/Hint" android:layout_marginTop="6dp" android:layout_marginBottom="8dp"

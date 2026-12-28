@@ -1,0 +1,5 @@
+test,phone,frames,seconds,fps,median_ms,p95_ms,max_ms,over250,excess250_ms,received,timed,sampled,overflow,encoded,maxReadUs,readsOver100ms,maxHandoffUs,handoffsOver100ms,changed_pairs,file_bytes,rss_min_kib,rss_max_kib,tcp_samples,max_srtt_ms
+manual,Fold7,2390,181.140856,13.19,45.46,136.37,1566.35,85,25695.241,2730,2714,2389,0,2390,909893,340,1399,0,2361,67464758,221924,239020,1154,716.277
+manual,REDMAGIC,2607,180.922778,14.41,45.46,113.63,1266.09,68,15384.059,2937,2930,2606,0,2607,925088,347,10153,0,2579,38732741,247860,254100,1154,628.774
+interrupted,Fold7,216,15.2493,14.16,45.46,159.09,681.82,6,1022.744,,,,,,,,,,213,5480804,,,,
+interrupted,REDMAGIC,232,15.221244,15.24,45.46,136.37,568.18,3,613.633,,,,,,,,,,229,3414860,,,,

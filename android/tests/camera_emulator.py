@@ -93,11 +93,127 @@ def storage_notice(title, expected):
     return ET.fromstring(text)
 
 
-def storage_test(buttons):
+def require_avd():
     # Only the emulator launched by this invocation may be put under pressure.
     if (emulator.NAME not in adb('emu', 'avd', 'name').decode().splitlines()
             or shell('getprop ro.kernel.qemu') != '1' or not emulator.SERIAL.startswith('emulator-')):
         raise RuntimeError('Disposable emulator required')
+
+
+def choose(label):
+    tap(next(n for n in ET.fromstring(dialog()).iter('node') if n.get('text', '').lower() == label))
+
+
+def destination_test(buttons):
+    # A regular file in place of the output folder forces a real MediaStore failure.
+    require_avd()
+    target = '/sdcard/Movies/iFruit'
+    shell(f'test ! -e {target} && set -C && echo avd-test > {target}')
+    record = buttons['camRecord']
+    try:
+        tap(record)
+        time.sleep(1.6)
+        assert recording(record)
+        tap(record)
+        wait_for(lambda: views()['camRecord'].get('text') == 'Recover')
+        assert not saved() and views()['camReview'].get('enabled') == 'false'
+        capture('unavailable')
+        tap(views()['camRecord'])
+        choose('save clip')
+        wait_for(lambda: views()['camRecord'].get('text') == 'Recover')
+        assert not saved()
+    finally:
+        shell(f'test -f {target} && test "$(cat {target})" = avd-test && rm {target}')
+    tap(views()['camRecord'])
+    choose('save clip')
+    wait_for(lambda: len(saved()) == 1)
+    path, = saved()
+    decode(path, 'destination-retry')
+    assert not shell('ls -a /sdcard/Movies/iFruit | grep pending || true')
+    assert views()['camReview'].get('enabled') == 'true'
+    print('Blocked destination, failed retry and successful recovery passed')
+
+
+def interruption_test(f, buttons):
+    require_avd()
+    record = buttons['camRecord']
+
+    def interrupt():
+        before = saved()
+        tap(views()['camRecord'])
+        time.sleep(3)
+        assert recording(record)
+        shell('am force-stop ' + APP)
+        assert saved() == before
+        assert not shell('ls -a /sdcard/Movies/iFruit | grep pending || true')
+        shell('am start -W -n ' + APP + '/.MainActivity')
+        wait_for(lambda: 'camRecord' in views(), 15)
+        ui = views()
+        assert ui['camRecord'].get('content-desc') == 'Recover interrupted recording'
+        assert ui['camReview'].get('enabled') == 'true'
+        assert saved() == before
+        tap(ui['camRecord'])
+        assert 'Interrupted recording' in dialog()
+
+    before = saved()
+    tap(record)
+    time.sleep(1.6)
+    assert recording(record)
+    tap(record)
+    wait_for(lambda: len(saved() - before) == 1)
+    prior, = saved() - before
+    digest = shell('sha256sum', prior)
+    baseline = saved()
+    interrupt()
+    capture('recover')
+    choose('later')
+    assert saved() == baseline
+    button = views()['camRecord']
+    assert button.get('text') == 'Recover'
+    f.paused = True
+    wait_for(lambda: 'standbySetup' in views())
+    tap(views()['standbySetup'])
+    tap(views()['recoverDraft'])
+    choose('save clip')
+    wait_for(lambda: len(saved() - baseline) == 1)
+    path, = saved() - baseline
+    stamps = decode(path, 'recovered')
+    assert stamps[-1] >= 2
+    assert 'recoverDraft' not in views()
+    f.paused = False
+    shell('input keyevent BACK')
+    wait_for(lambda: 'camRecord' in views())
+    tap(views()['camReview'])
+    wait_for(lambda: 'replay' in dialog().lower(), 25)
+    choose('details')
+    assert f'{len(stamps)} frames over' in dialog()
+    choose('done')
+    choose('close')
+    wait_for(lambda: 'camRecord' in views())
+    baseline = saved()
+    recovered = shell('sha256sum', path)
+    interrupt()
+    choose('discard')
+    choose('keep')
+    tap(views()['camRecord'])
+    choose('discard')
+    choose('discard')
+    assert 'Record' in views()['camRecord'].get('text')
+    assert saved() == baseline
+    tap(record)
+    time.sleep(1.6)
+    assert recording(record)
+    tap(record)
+    wait_for(lambda: len(saved() - baseline) == 1)
+    new, = saved() - baseline
+    decode(new, 'after-discard')
+    assert shell('sha256sum', prior) == digest and shell('sha256sum', path) == recovered
+    assert not shell('ls -a /sdcard/Movies/iFruit | grep pending || true')
+    print('Force-stop, defer, recover, review, cancel discard, discard and record again passed')
+
+
+def storage_test(buttons):
+    require_avd()
     mib = 1024 ** 2
     free = free_bytes('/data/local/tmp')
     if not 256 * mib < free < 8 * 1024 * mib or abs(free - free_bytes('/sdcard')) > 4 * mib:
@@ -168,10 +284,42 @@ def storage_test(buttons):
     print('Recovered after freeing space')
 
 
-def exercise(f, port, code, local, apk, *, storage=False):
+def upgrade_test(buttons, apk):
+    require_avd()
+    before = saved()
+    record = buttons['camRecord']
+    tap(record)
+    time.sleep(1.6)
+    assert recording(record)
+    tap(record)
+    wait_for(lambda: len(saved() - before) == 1)
+    path, = saved() - before
+    digest = shell('sha256sum', path)
+    stamps = decode(path, 'before-update')
+    assert views()['camReview'].get('enabled') == 'true'
+    shell('am force-stop ' + APP)
+    adb('install', '--no-incremental', '-r', apk)
+    shell('am start -W -n ' + APP + '/.MainActivity')
+    wait_for(lambda: 'camRecord' in views(), 15)
+    ui = views()
+    assert ui['camReview'].get('enabled') == 'true'
+    assert ui['camRecord'].get('content-desc') == 'Record silent game video'
+    tap(ui['camReview'])
+    wait_for(lambda: 'replay' in dialog().lower(), 25)
+    choose('details')
+    assert f'{len(stamps)} frames over' in dialog()
+    choose('done')
+    choose('close')
+    assert shell('sha256sum', path) == digest
+    print('Upgrade preserved pairing, Last clip, video bytes and recording details')
+    return views()
+
+
+def exercise(f, port, code, local, apk, *, storage=False, interruption=False, destination=False):
     shell('settings put secure immersive_mode_confirmations confirmed')
     shell('wm dismiss-keyguard')
-    adb('install', '--no-incremental', '-r', apk)
+    previous = os.environ.get('IFRUIT_UPGRADE_FROM')
+    adb('install', '--no-incremental', '-r', previous or apk)
     adb('reverse', 'tcp:' + port, 'tcp:' + port)
     link = 'ifruit://pair?host=' + urllib.parse.quote('http://127.0.0.1:' + port, safe='') + '&code=' + code
     shell('am', 'start', '-W', '-a', 'android.intent.action.VIEW',
@@ -218,6 +366,12 @@ def exercise(f, port, code, local, apk, *, storage=False):
     try:
         buttons = views()
         assert buttons['camReview'].get('enabled') == 'false'
+        if previous:
+            buttons = upgrade_test(buttons, apk)
+        if destination:
+            return destination_test(buttons)
+        if interruption:
+            return interruption_test(f, buttons)
         if storage:
             return storage_test(buttons)
         before = saved()
@@ -253,8 +407,8 @@ def exercise(f, port, code, local, apk, *, storage=False):
         interval = int(re.search(r'Longest frame interval (\d+) ms', text)[1])
         assert abs(interval - longest * 1000) <= 1
         capture('details')
-        shell('input keyevent BACK')
-        shell('input keyevent BACK')
+        choose('done')
+        choose('close')
         wait_for(lambda: 'camRecord' in views())
         before = saved()
         shell('input keyevent --longpress KEYCODE_VOLUME_DOWN')
@@ -307,9 +461,9 @@ def exercise(f, port, code, local, apk, *, storage=False):
         worker.join(2)
 
 
-def checked(*args, storage=False):
+def checked(*args, storage=False, interruption=False, destination=False):
     try:
-        exercise(*args, storage=storage)
+        exercise(*args, storage=storage, interruption=interruption, destination=destination)
     except Exception:
         # An offline emulator cannot provide diagnostics. Keep the original failure.
         try:
@@ -322,6 +476,11 @@ def checked(*args, storage=False):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--storage', action='store_true', help='test low space in the disposable emulator')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--interruption', action='store_true', help='force-stop during recording in the disposable emulator')
+    mode.add_argument('--destination', action='store_true', help='block the output directory in the disposable emulator')
+    mode.add_argument('--storage', action='store_true', help='test low space in the disposable emulator')
     args = parser.parse_args()
-    emulator.main(lambda *params: checked(*params, storage=args.storage))
+    if any(vars(args).values()) and os.environ.get('IFRUIT_UPGRADE_FROM'):
+        parser.error('Use IFRUIT_UPGRADE_FROM with the normal camera test only')
+    emulator.main(lambda *params: checked(*params, **vars(args)))

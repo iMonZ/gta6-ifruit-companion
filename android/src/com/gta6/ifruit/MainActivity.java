@@ -119,9 +119,9 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     private final VolumeShutter volumeKeys = new VolumeShutter();
     private CheckBox volumeShutter, volumeRecord;
     private boolean volumeRecordEnabled;
-    private Button record, review;
+    private Button record, review, recoverDraft;
     private CameraClip clip;
-    private boolean preparing, saving;
+    private boolean preparing, saving, draftPending, checkingDraft = true;
     private long recordingAt;
     private boolean volumeShutterEnabled;
     private Button camGyro, camGyroGear;
@@ -436,9 +436,17 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         cameraBar = findViewById(R.id.cameraBar);
         record = findViewById(R.id.camRecord);
         review = findViewById(R.id.camReview);
+        recoverDraft = findViewById(R.id.recoverDraft);
+        recoverDraft.setOnClickListener(v -> offerRecovery());
         review.setOnClickListener(v -> reviewClip());
         bindCameraButton(R.id.camRecord, "record");
         updateRecorder();
+        CameraClip.checkDraft(this, available -> {
+            if (isDestroyed()) return;
+            draftPending = available;
+            checkingDraft = false;
+            updateRecorder();
+        });
         camGyro = findViewById(R.id.camGyro);
         camGyroGear = findViewById(R.id.camGyroGear);
         updateGyroGear();
@@ -1989,8 +1997,28 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
                     displayed.image.getWidth(), displayed.image.getHeight(), now());
     }
 
+    private void offerRecovery() {
+        if (saving || !draftPending) return;
+        new AlertDialog.Builder(this)
+                .setTitle("Interrupted recording")
+                .setMessage("Save the complete frames in Movies/iFruit? The end may be missing. "
+                        + "Choose Later to keep the recording private on this device.")
+                .setPositiveButton("Save clip", (d, w) -> recoverClip(false))
+                .setNeutralButton("Later", null)
+                .setNegativeButton("Discard", (d, w) -> new AlertDialog.Builder(this)
+                        .setTitle("Discard interrupted recording?")
+                        .setMessage("This permanently removes the unfinished recording. Saved clips stay in Movies.")
+                        .setNegativeButton("Keep", null)
+                        .setPositiveButton("Discard", (dialog, which) -> recoverClip(true)).show())
+                .show();
+    }
+
     private void toggleClip() {
-        if (saving) return;
+        if (saving || checkingDraft) return;
+        if (draftPending) {
+            offerRecovery();
+            return;
+        }
         if (clip != null) {
             finishClip();
             return;
@@ -2009,20 +2037,28 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
             preparing = false;
             updateRecorder();
             record.announceForAccessibility("Recording video");
-        }, (uri, outcome, details) -> {
-            if (uri != null) prefs.edit().putString("last_clip", uri.toString())
-                    .putString("last_clip_details", details).apply();
-            clip = null;
-            preparing = saving = false;
-            main.removeCallbacks(clipTick);
-            if (!isDestroyed()) updateRecorder();
-            showRecordingResult(outcome);
-        });
+        }, this::recordingFinished);
         recordingAt = now();
         clip.begin(displayed.image, source);
         feedback(HapticFeedbackConstants.VIRTUAL_KEY);
         updateRecorder();
         main.postDelayed(clipTick, 250);
+    }
+
+    private void recoverClip(boolean discard) {
+        if (saving || !draftPending) return;
+        saving = true;
+        updateRecorder();
+        CameraClip.recover(this, discard, this::recordingFinished);
+    }
+
+    private void recordingFinished(CameraClip.Outcome outcome, boolean pending) {
+        clip = null;
+        draftPending = pending;
+        preparing = saving = false;
+        main.removeCallbacks(clipTick);
+        if (!isDestroyed()) updateRecorder();
+        showRecordingResult(outcome);
     }
 
     private void showRecordingResult(CameraClip.Outcome outcome) {
@@ -2066,16 +2102,19 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         long seconds = (now() - recordingAt) / 1000;
         String label = saving ? "Saving…" : preparing ? "Starting…" : active
                 ? String.format(Locale.US, "■ Stop %02d:%02d", seconds / 60, seconds % 60)
-                : "● Record";
+                : draftPending ? "Recover" : "● Record";
         if (!label.contentEquals(record.getText())) {
             record.setText(label);
             record.setContentDescription(saving ? "Saving video"
                     : preparing ? "Starting video, tap to stop" : active
-                    ? "Stop recording, " + seconds + " seconds" : "Record silent game video");
+                    ? "Stop recording, " + seconds + " seconds"
+                    : draftPending ? "Recover interrupted recording" : "Record silent game video");
         }
         record.setActivated(active);
-        record.setEnabled(!saving);
-        review.setEnabled(clip == null && prefs.contains("last_clip"));
+        record.setEnabled(!saving && !checkingDraft);
+        recoverDraft.setVisibility(draftPending ? View.VISIBLE : View.GONE);
+        recoverDraft.setEnabled(!saving);
+        review.setEnabled(!saving && clip == null && prefs.contains("last_clip"));
         review.setAlpha(review.isEnabled() ? 1f : .5f);
     }
 
