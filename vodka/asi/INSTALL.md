@@ -21,19 +21,23 @@ Both codes work once. Web pairing codes expire after five minutes. The desktop s
 
 ## Checked install, upgrade and removal
 
-Use Python 3.9 or later. Close the game and extract this ZIP **outside** the runner directory. Open a terminal in the extracted folder. Replace the quoted path with the directory that contains the runner EXE, `vise-bundle.json`, `vise_core.dll`, `SDL3.dll`, `xinput1_4.dll` and `plugins`. On Windows use `py -3` in place of `python3`.
+Use Python 3.9 or later. Close the game and extract this ZIP **outside** the runner directory. Open a terminal in the extracted folder. On Windows use `py -3` in place of `python3`.
+
+**Guided setup** works with the keyboard. Run `python3 install.py` on Linux or `py -3 install.py` on Windows. Paste the folder containing the runner EXE, `vise-bundle.json`, `vise_core.dll`, `SDL3.dll`, `xinput1_4.dll` and `plugins`. Quoted paths are accepted. Check the detected runner and folder, type one of the actions shown, then type `yes` to confirm. Press Enter at any prompt to exit without changes. Keep the game closed throughout setup.
+
+**Command line** users can run these commands directly. Replace the quoted path with the same folder. Install, rollback and remove take effect without another prompt.
 
 ```sh
 python3 install.py status "/path/to/runner"
 python3 install.py install "/path/to/runner"
 ```
 
-**Status** checks the x64 files, VISE manifest and retail profiles, package checksum, plugin ownership and common phone mod conflicts. It makes no changes. Check that the runner and version match the profile you will launch. The manifest cannot confirm what the game actually loads. After launch check `vise.log` for the host name and startup messages listed below. Under Proton the launcher must load the native XInput proxy.
+**Status** checks the x64 files, VISE manifest and retail profiles, package checksum, plugin ownership, the available rollback backup and common phone mod conflicts. It makes no changes. Check that the runner and version match the profile you will launch. The manifest cannot confirm what the game actually loads. After launch check `vise.log` for the host name and startup messages listed below. Under Proton the launcher must load the native XInput proxy.
 
 - **Upgrade** by running the new package's install command. If the script reports an unmanaged plugin, disable it in the original manager or move a manual copy to a safe location outside the plugins directory first. Leave unrelated mods and saves in place.
-- **Undo the last upgrade or removal** with `python3 install.py rollback "/path/to/runner"`. The previous managed plugin is verified before restoration. For the very first install, use **remove**.
+- **Undo the last upgrade or removal** with `python3 install.py rollback "/path/to/runner"`. The installer verifies the previous managed plugin before restoring it. Rollback uses that undo step once and leaves backups on disk. To switch back to the newer build, install it again from its ZIP. For the very first install, use **remove**.
 - **Remove** with `python3 install.py remove "/path/to/runner"`. The installer keeps its receipt and checksum-named backups under `.ifruit-companion` next to the EXE. Keep this directory for recovery. Pairing and game data stay in place.
-- **Recover** from an interrupted install by checking status again and repeating the command. If a plugin or backup was changed externally, preserve both files and reconcile the installation manually. Never combine a manager update with an installer update.
+- **Recover** from an interrupted install by running **status** and repeating the interrupted action with the same extracted package. If the plugin file already changed, setup finishes the receipt without swapping the plugin again. Older interrupted receipts do not name the action. If the destination matches the backup, setup treats it as a restore to avoid reversing it. If a plugin or backup was changed externally, preserve both files and reconcile the installation manually. Never combine a manager update with an installer update.
 
 ## Share Android with the in-game phone
 

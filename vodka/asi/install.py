@@ -10,6 +10,7 @@ import re
 import stat
 import sys
 import tempfile
+from typing import NamedTuple, Optional
 
 EXPECTED = "@ASI_SHA256@"
 PLUGIN = "ifruit-companion.asi"
@@ -105,23 +106,73 @@ def write(path, data):
         temp.unlink(missing_ok=True)
 
 
+class Receipt(NamedTuple):
+    installed: Optional[str]
+    previous: Optional[str]
+    pending: Optional[str] = None
+    operation: Optional[str] = None
+
+
 def state(receipt, current):
     if not plain(receipt):
         check(current is None, "Unmanaged plugin found. Back it up outside plugins before installing.")
-        return None
+        return Receipt(None, None)
     record = json.loads(read(receipt))
     check(isinstance(record, dict) and set(record) in (
-        {"installed", "previous"}, {"installed", "previous", "pending"}
+        {"installed", "previous"}, {"installed", "previous", "pending"},
+        {"installed", "previous", "pending", "operation"}
     ) and all(v is None or isinstance(v, str) and re.fullmatch("[0-9a-f]{64}", v)
-              for v in record.values()), "Invalid installer receipt.")
-    # Resolve an interrupted upgrade by the bytes actually on disk.
-    if "pending" in record and current == record["pending"]:
-        return record["installed"]
+              for key, v in record.items() if key != "operation"), "Invalid installer receipt.")
+    if "pending" in record:
+        # Old receipts stored only hashes. If the destination equals the
+        # backup, never interpret a retry as a request to reverse that restore.
+        dest = record["pending"]
+        if "operation" not in record:
+            record["operation"] = ("remove" if dest is None else
+                                   "rollback" if dest == record["previous"] else "install")
+        action = record["operation"]
+        check(dest != record["installed"] and action in ("install", "remove", "rollback")
+              and (dest is None) == (action == "remove")
+              and (action != "rollback" or dest == record["previous"]), "Invalid pending action.")
+        if current == dest:
+            return Receipt(**record)
     check(current == record["installed"], "Plugin changed outside the installer. No files replaced.")
-    return record["previous"]
+    return Receipt(**record)
+
+
+def verified_backup(vault, previous):
+    check(previous, "No prior managed version to restore.")
+    payload = read(vault / (previous + ".bak"))
+    check(digest(payload) == previous, "Backup checksum mismatch. No files replaced.")
+    return payload
+
+
+def guide(root, current, previous, resume):
+    choices = {}
+    if current != EXPECTED:
+        choices["install"] = "Use the plugin in this package."
+    if previous:
+        choices["rollback"] = "Restore the previous managed plugin."
+    if current is not None:
+        choices["remove"] = "Remove the managed plugin and keep a backup."
+    if resume:
+        choices[resume] = "Finish the interrupted operation. Only the receipt will change."
+
+    print(f"Runner folder: {root}")
+    for name, description in choices.items():
+        print(f"  {name:<10} {description}")
+    action = input("Choose an action or press Enter to quit: ").strip().lower()
+    if not action:
+        return None
+    check(action in choices, "That action is unavailable. No files changed.")
+    print(f"Selected {action} for {root / 'plugins' / PLUGIN}")
+    if input("Is the game closed and do you want to continue? Type yes: ").strip().lower() == "yes":
+        return action
+    return None
 
 
 def manage(action, root):
+    check(action in ("status", "setup", "install", "remove", "rollback"), "Unknown action.")
     check(plain(root, directory=True), f"Missing runner folder {root}")
     plugins = root / "plugins"
     check(plain(plugins, directory=True), "Install VISE first. Missing plugins folder.")
@@ -131,26 +182,56 @@ def manage(action, root):
     receipt = vault / "receipt.json"
     old = read(target) if plain(target) else None
     current = digest(old) if old is not None else None
-    previous = state(receipt, current)
+    record = state(receipt, current)
+    applied = record.operation is not None and current == record.pending
+    previous = record.previous
+    if applied:
+        previous = None if record.operation == "rollback" else record.installed
+    resume = record.operation if applied else None
+    if resume == "install" and current != EXPECTED:
+        resume = None
     if action != "remove":
         preflight(root)
-    if action in ("install", "status"):
+    if action in ("install", "status", "setup"):
         payload = read(Path(__file__).parent / "plugins" / PLUGIN)
         check(digest(payload) == EXPECTED, "Package mismatch. Extract a fresh copy of the VISE ZIP.")
+    if action in ("status", "setup"):
+        if record.operation:
+            phase = "file change complete" if applied else "file change pending"
+            print(f"Interrupted {record.operation} ({phase}). Repeat that command with the same package.")
+        if previous:
+            verified_backup(vault, previous)
+        print("Plugin:", "absent" if current is None else
+              "matches this package" if current == EXPECTED else "different managed build")
         if action == "status":
             print("Managed SHA-256:", current or "absent")
             print("Package SHA-256:", EXPECTED)
-            print("Backup SHA-256:", previous or "none")
+            print("Verified backup SHA-256:", previous or "none")
             return
-        if current == EXPECTED:
+        action = guide(root, current, previous, resume)
+        if not action:
+            print("No files changed.")
+            return
+        # The runner or another installer may have changed while waiting
+        # for input. Never apply a stale choice to a different installation.
+        check(plain(root, directory=True) and plain(plugins, directory=True),
+              "Runner folder changed. Try again.")
+        plain(vault, directory=True)
+        check((read(target) if plain(target) else None) == old
+              and state(receipt, current) == record, "Installation changed. Try again.")
+        if action != "remove":
+            preflight(root)
+
+    finish = action == resume
+    if action == "install":
+        if current == EXPECTED and not finish:
             print("Already installed.")
             return
     elif action == "rollback":
-        check(previous, "No prior managed version to restore.")
-        payload = read(vault / (previous + ".bak"))
-        check(digest(payload) == previous, "Backup checksum mismatch. No files replaced.")
+        if not finish:
+            payload = verified_backup(vault, previous)
     else:
-        if current is None:
+        if current is None and not finish:
             print("Already removed.")
             return
         payload = None
@@ -167,12 +248,16 @@ def manage(action, root):
             import fcntl
             fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
         check((read(target) if plain(target) else None) == old
-              and state(receipt, current) == previous, "Installation changed. Try again.")
-        replace(target, vault, receipt, old, current, previous, payload)
+              and state(receipt, current) == record, "Installation changed. Try again.")
+        if finish:
+            write(receipt, json.dumps(dict(installed=current, previous=previous)).encode())
+            print(f"Completed interrupted {action}. Plugin already matched the requested state.")
+            return
+        replace(target, vault, receipt, old, current, previous, payload, action)
     print(f"Verified {action} at {target}. Backups and receipt in {vault}.")
 
 
-def replace(target, vault, receipt, old, current, previous, payload):
+def replace(target, vault, receipt, old, current, previous, payload, action):
     if old is not None:
         backup = vault / (current + ".bak")
         if not plain(backup):
@@ -183,21 +268,36 @@ def replace(target, vault, receipt, old, current, previous, payload):
     def save(**fields):
         write(receipt, json.dumps(fields).encode())
 
-    save(installed=current, previous=previous, pending=new)
+    save(installed=current, previous=previous, pending=new, operation=action)
     if payload is None:
         target.unlink()
     else:
         write(target, payload)
         check(read(target) == payload, "Installed plugin verification failed.")
-    save(installed=new, previous=current)
+    # An undo consumes the previous version. Keep its backup on disk, but
+    # never turn a second rollback into an upgrade.
+    save(installed=new, previous=None if action == "rollback" else current)
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, epilog="Run with no arguments for guided setup.")
     parser.add_argument("action", choices=("status", "install", "rollback", "remove"))
     parser.add_argument("folder", type=Path, help="Folder containing the runner EXE and VISE")
-    args = parser.parse_args()
     try:
-        manage(args.action, args.folder.absolute())
+        if len(sys.argv) == 1:
+            print("iFruit Companion for VISE")
+            print("Close the game. Choose the folder containing vodka.exe or victory-amd.exe.")
+            folder = input("Runner folder (Enter to quit): ").strip()
+            if len(folder) >= 2 and folder[0] == folder[-1] and folder[0] in ("'", '"'):
+                folder = folder[1:-1]
+            if folder:
+                manage("setup", Path(folder).expanduser().absolute())
+        else:
+            args = parser.parse_args()
+            manage(args.action, args.folder.absolute())
+    except EOFError:
+        print("Setup cancelled. No files changed.")
+    except KeyboardInterrupt:
+        sys.exit("Setup cancelled. If a file change was underway, run status before retrying.")
     except (OSError, ValueError) as error:
         sys.exit(f"iFruit setup stopped: {error}")

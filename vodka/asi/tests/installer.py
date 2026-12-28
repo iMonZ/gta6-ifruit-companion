@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Exercise extracted installers without touching a runner or requiring a build."""
 
+import contextlib
 import hashlib
+import io
+import runpy
+from unittest.mock import patch
 import json
 from pathlib import Path
 import subprocess
@@ -115,6 +119,147 @@ class Installer(unittest.TestCase):
         self.receipt.write_text(json.dumps(pending))
         self.invoke("rollback")
         self.assertEqual(self.target.read_bytes(), b"one")
+
+    def interrupt(self, action, after=True):
+        # Kill the actual installer process at an atomic file operation. The
+        # receipt is renamed twice, on either side of the plugin change.
+        hook = """
+import os, runpy, sys
+from pathlib import Path
+script, action, root, stage = sys.argv[1:]
+target = Path(root) / 'plugins/ifruit-companion.asi'
+receipt = Path(root) / '.ifruit-companion/receipt.json'
+count = 0
+def interrupt(event, args):
+    global count
+    if event == 'os.rename' and Path(args[1]) == receipt:
+        count += 1
+        if count == 2 and stage == 'after':
+            os._exit(81)
+    if stage == 'before' and count == 1:
+        if ((event == 'os.rename' and Path(args[1]) == target)
+                or (event == 'os.remove' and Path(args[0]) == target)):
+            os._exit(81)
+sys.addaudithook(interrupt)
+sys.argv = [script, action, root]
+runpy.run_path(script, run_name='__main__')
+"""
+        result = subprocess.run([sys.executable, "-c", hook, self.script, action, self.root,
+                                 "after" if after else "before"], text=True, capture_output=True)
+        self.assertEqual(result.returncode, 81, result.stderr)
+        self.assertIn("pending", json.loads(self.receipt.read_text()))
+
+    def test_retry_after_restoration_does_not_reinstall_upgrade(self):
+        self.invoke("install")
+        self.package(b"two")
+        self.invoke("install")
+        self.interrupt("rollback")
+        self.assertEqual(self.target.read_bytes(), b"one")
+        self.invoke("rollback")
+        self.assertEqual(self.target.read_bytes(), b"one")
+        self.assertNotIn("pending", json.loads(self.receipt.read_text()))
+        self.invoke("rollback", False)
+        self.assertEqual(self.target.read_bytes(), b"one")
+        self.invoke("install")
+        self.assertEqual(self.target.read_bytes(), b"two")
+
+    def test_legacy_interrupted_rollback(self):
+        self.invoke("install")
+        self.package(b"two")
+        self.invoke("install")
+        self.invoke("rollback")
+        self.receipt.write_text(json.dumps(dict(installed=digest(b"two"),
+                                                previous=digest(b"one"), pending=digest(b"one"))))
+        self.invoke("rollback")
+        self.assertEqual(self.target.read_bytes(), b"one")
+
+    def test_retries_complete_receipt_before_and_after_file_change(self):
+        for after in [False, True]:
+            for action, expected in [("install", b"one"), ("remove", None),
+                                     ("rollback", b"one"), ("remove", None)]:
+                self.interrupt(action, after)
+                raw = self.receipt.read_bytes()
+                self.assertIn("Interrupted " + action, self.invoke("status"))
+                self.assertEqual(self.receipt.read_bytes(), raw)
+                self.invoke(action)
+                self.assertNotIn("pending", json.loads(self.receipt.read_text()))
+                self.assertEqual(self.target.read_bytes() if self.target.exists() else None, expected)
+
+    def test_status_verifies_available_rollback(self):
+        self.invoke("install")
+        self.package(b"two")
+        self.invoke("install")
+        backup = self.vault / (digest(b"one") + ".bak")
+        backup.write_bytes(b"bad")
+        raw = self.receipt.read_bytes()
+        self.assertIn("Backup checksum mismatch", self.invoke("status", False))
+        self.assertEqual(self.receipt.read_bytes(), raw)
+        self.assertEqual(self.target.read_bytes(), b"two")
+
+    def guide(self, answers, success=True):
+        result = subprocess.run([sys.executable, self.script], input=answers, text=True,
+                                capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 0 if success else 1, result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        return result.stdout + result.stderr
+
+    def test_guided_setup_and_cancel(self):
+        path = f'"{self.root}"\n'
+        for choice in ["", "\n", "install\n", "install\nno\n"]:
+            self.guide(path + choice)
+            self.assertFalse(self.vault.exists())
+        self.guide(path + "install\nyes\n")
+        self.assertEqual(self.target.read_bytes(), b"one")
+        self.package(b"two")
+        self.guide(path + "install\nyes\n")
+        self.assertEqual(self.target.read_bytes(), b"two")
+        self.guide(path + "rollback\nyes\n")
+        self.assertEqual(self.target.read_bytes(), b"one")
+        self.guide(path + "remove\nyes\n")
+        self.assertFalse(self.target.exists())
+        self.guide(path + "rollback\nyes\n")
+        self.assertEqual(self.target.read_bytes(), b"one")
+
+    def test_guided_unmanaged(self):
+        self.target.write_bytes(b"other phone plugin")
+        self.assertIn("Unmanaged", self.guide(f"{self.root}\ninstall\nyes\n", False))
+        self.assertEqual(self.target.read_bytes(), b"other phone plugin")
+        self.assertFalse(self.vault.exists())
+
+    def test_guide_rechecks_conflicts_after_confirmation(self):
+        manage = runpy.run_path(str(self.script))["manage"]
+        answers = iter(["install", "yes"])
+
+        def prompt(_):
+            value = next(answers)
+            if value == "yes":
+                (self.plugins / "phone2d.asi").write_bytes(b"other")
+            return value
+
+        with patch("builtins.input", prompt), contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(ValueError, "conflicting"):
+                manage("setup", self.root)
+        self.assertFalse(self.target.exists())
+        self.assertFalse(self.vault.exists())
+
+    def test_guide_handles_completed_undo(self):
+        self.invoke("install")
+        self.package(b"two")
+        self.invoke("install")
+        self.interrupt("rollback")
+        output = self.guide(f"{self.root}\nrollback\nyes\n")
+        self.assertIn("Only the receipt", output)
+        self.assertEqual(self.target.read_bytes(), b"one")
+        self.assertNotIn("pending", json.loads(self.receipt.read_text()))
+
+    def test_mismatched_pending_action(self):
+        self.invoke("install")
+        for action, dest in [("remove", digest(b"two")), ("rollback", digest(b"two")),
+                             ("install", None), ("other", None)]:
+            self.receipt.write_text(json.dumps(dict(installed=digest(b"one"), previous=None,
+                                                    pending=dest, operation=action)))
+            self.assertIn("Invalid pending", self.invoke("remove", False))
+            self.assertEqual(self.target.read_bytes(), b"one")
 
     def test_runner_scope(self):
         (self.root / "vodka.exe").rename(self.root / "victory.exe")

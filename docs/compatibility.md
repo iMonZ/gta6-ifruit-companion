@@ -8,7 +8,7 @@
 | --- | --- | --- | --- | --- |
 | PengVIn, Linux | Prior physical handset tests | [Router Wi-Fi trials](flight-video.md) on Fold7 and REDMAGIC | [Moving dashboard](driving.md#live-driving-checks--build-26) on both phones in preview 26. 66 live Camera Pro clips in builds 20, 21, 22, 25 and 28. | 1.0.0 archive verified. Use the [PengVIn guide](guide.md#pengvin). |
 | Stock Vodka 0.9.0-rc.2, VISE 0.9.8 | Prior physical handset tests | Same Wi-Fi study | [Moving dashboard](driving.md#live-driving-checks--build-26) on both phones in preview 26. 70 live Camera Pro clips in builds 20, 21, 22, 25 and 28. | 1.0.0 checked installer exercised on a copy. |
-| Bogdy VIctory AMD fac3da1a, VISE 0.9.8 | 1.0.0 phone, touch, on-foot camera, saved photo, Gallery, reconnect and Back | [Both preview apps paired in game and streamed over Wi-Fi](bogdy-wifi.md). | Live guidance on both phones. Four recordings with long frame gaps. | Checked installer, standalone and embedded relay in a copied profile. Experimental. |
+| Bogdy VIctory AMD fac3da1a, VISE 0.9.8 | 1.0.0 phone, touch, on-foot camera, saved photo, Gallery, reconnect and Back | [Both preview apps paired in game and streamed over Wi-Fi](bogdy-wifi.md). | Live guidance on both phones. Four earlier recordings with long frame gaps. [Build 38](installer-recovery.md#recording-in-bogdy) saved four more recordings and all four requested PC copies. | Checked installer, standalone and embedded relay in a copied profile. Experimental. |
 | VIvidia, VISE 0.9.8 | Failed during loading | Untested | Untested | **Unsupported.** Installer rejects `victory.exe`. |
 | Legacy Vodka source kit | Separate forward-view integration | No VISE GameUI Android tile | No new qualification | [Source kit instructions](../vodka/README.md) |
 
@@ -31,6 +31,8 @@ The [build 27 save tests](camera-pro.md#blocked-saves-and-finalization--build-27
 The installer ZIP includes an optional Python installer. It checks the x64 file headers, the VISE 0.9.8 bundle layout, both retail profiles, common conflicting mods and the packaged plugin digest. Check the ZIP against the distribution checksums before running it. The embedded digest detects mismatched files after extraction. It cannot authenticate the archive itself.
 
 In separate Linux folders for stock Vodka and Bogdy, we used the installer with the previous 0.11.0 ASI as a managed fixture. We installed the 1.0.0 ZIP's plugin, restored 0.11.0 byte for byte, upgraded again, removed the plugin and restored it from backup. Each profile retained the hashes of all 158 checked files in the copied game data and local pairing directories. The 0.11.0 installer fixture was created for this test. An actual older manual install is treated as unmanaged. Native Windows installation and mod-manager upgrades still need testing.
+
+The [guided setup and interruption tests](installer-recovery.md) used two managed 1.0.0 builds on both profiles. A completed rollback now consumes the undo step, even after an interruption. The updated Bogdy profile also ran Camera Pro over Wi-Fi before removal and restoration.
 
 The [installer tests](../vodka/asi/tests/installer.py) cover interrupted swaps, unrecognized plugins, changed files, corruption, symlinks, conflicting mods, unsupported hosts and retail image mismatch. Repeat with `python3 vodka/asi/tests/installer.py`.
 
