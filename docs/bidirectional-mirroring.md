@@ -16,14 +16,49 @@ The useful distinction in the [switch logic](https://github.com/elmariolo/vice-v
 [Pair and share](../android/README.md#share-android-with-the-in-game-phone) using the Android tile. The two directions take turns. The game streams MJPEG to Android and accepts scoped input. Opening Android in-game blocks new forward frames, clears cached pixels and rejects remote actions. Use the physical game controls to generate a pairing code or leave the tile. The optional **Follow the in-game phone** setting wakes a foreground standby viewer on a fresh open. **Use volume buttons to take photos** sends one camera action per press.
 
 - **Pairing.** The native relay opens HTTPS on the chosen private address at the phone port plus 1000. Select requests a 60-second, single-use QR. The Android app verifies the displayed origin, certificate fingerprint, validity and IP address before exchanging the ticket. The relay derives a separate bearer for Android. The legacy browser ticket cannot start an upload. A certificate change requires pairing again. Unpair rotates game credentials for all clients.
-- **Android.** [MediaProjection](https://developer.android.com/media/grow/media-projection) asks for permission on each start. A visible foreground service captures the latest image, fits it into a portrait frame, checks for changes, and sends JPEG quality 75 over a persistent TLS connection. Only one request is outstanding. Static content drops from a 33 ms check interval to 80 ms and then 160 ms. An empty heartbeat maintains the three-second lease. The existing optional lock-screen handset service uses WebSocket events without a video viewer. Screen sharing stops on lock.
-- **Both ports.** The relay bounds JPEGs to 512 KiB and 512×1024, then decodes them away from the game thread. The private game endpoint accepts a single session while the tile is open. Android remains the input device. The native forward paths reduce capture to roughly 20 Hz after 1.2 seconds of stillness, subject to the configured cap. Motion, input and camera transitions resume normal pacing.
+- **Android.** [MediaProjection](https://developer.android.com/media/grow/media-projection) asks for permission on each start. A visible foreground service captures the latest image, fits it into a portrait frame, checks for changes, and starts with quality-75 JPEG over a persistent TLS connection. Only one request is outstanding. Static content drops from a 33 ms check interval to 80 ms and then 160 ms. An empty heartbeat maintains the three-second lease. The existing optional lock-screen handset service uses WebSocket events without a video viewer. Screen sharing stops on lock.
+- **Both ports.** The relay bounds JPEGs to 512 KiB and 512×1024, then decodes them away from the game thread. Both plugins use a per-session software OpenH264 decoder on a worker for AVC. Decoded images must be 512×1024. The private game endpoint accepts a single session while the tile is open. Android remains the input device. The native forward paths reduce capture to roughly 20 Hz after 1.2 seconds of stillness, subject to the configured cap. Motion, input and camera transitions resume normal pacing.
 - **PengVIn.** The [native app](../pengvin/ifruit-companion/src/android_tile.rs) owns the screen through PhoneApi. The optional renderer helper is unnecessary for this tile.
 - **Stock Vodka.** The [VISE app](../vodka/asi/android_tile.hpp) draws into its own 640×1120 target and rebinds the original on exit. [FruitBridge](https://github.com/f-taj/FruitBridge/blob/4564e277fa6fdce81829040b83947ecef35fdd32/windows/scripts/fruitbridge.luau#L1314-L1345) informed this approach. The game can keep reporting the original target ID even while showing the private picture. We verified this in-game. VISE overlay ownership and handset identity also govern restoration.
 
-## Measurements from December 27, 2026
+### Motion and fallback
 
-**Keep MJPEG for game-to-phone delivery and adaptive JPEG for Android sharing.** Hardware AVC reduced bytes on the grid. It needs a full game-side decoder and measurements on moving camera footage before we can judge its end-to-end benefit. The browser experiment worked on only one device.
+A successful authenticated start advertises `X-iFruit-AVC: 1` only through a compatible plugin and relay. Without it the app keeps sending independent JPEG frames. The reverse stream uses one POST per frame, the project's equivalent of MJPEG. The game-to-phone stream still uses multipart MJPEG.
+
+With the switch enabled, six changed captures at intervals of at most 120 ms start an Android hardware MediaCodec encoder. The app converts the fitted bitmap to YUV 4:2:0, requests baseline AVC at 1.8 Mbit/s with no B-frames and attaches codec headers to keyframes. The relay forwards each ordered Annex B access unit through `/api/share/avc`, capped at 512 KiB. There is no separate video port.
+
+Unsupported hardware, encoder failures or a 422 decoder rejection select JPEG for the rest of the session. Loss of authentication, a closed tile or a broken connection ends sharing. After 400 ms of stillness the app releases the encoder and sends the latest image as JPEG. This also resets decoder history. Only heartbeats follow until the next change.
+
+## Direct Wi-Fi tests
+
+The Android tile received the moving [test grid](../android/tests/share-grid/GridActivity.java) on both ports. The same preview APK ran each mode with **Use hardware H.264 for motion** on or off. Both handsets logged `c2.qti.avc.encoder`. JPEG denotes the independent-frame fallback at quality 75. H.264 denotes a session with motion switching enabled. [Per-run measurements](streaming-090-wifi.csv) include all four resume times and both charge readings.
+
+| Game | Handset | Mode | Received Mbit/s | Frame age median / p95, ms | Resume command median, ms | Desktop median, ms |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| PengVIn | Fold7 | JPEG | 7.069 | 147.8 / 201.1 | 191 | 13.4 |
+| PengVIn | Fold7 | H.264 | 1.477 | 131.9 / 162.6 | 174.5 | 13.7 |
+| PengVIn | REDMAGIC | JPEG | 6.905 | 137.8 / 174.9 | 246 | 13.9 |
+| PengVIn | REDMAGIC | H.264 | 0.392 | 171.6 / 210.2 | 222.5 | 13.6 |
+| Vodka | Fold7 | JPEG | 6.613 | 169.4 / 264.4 | 218.5 | 32.85 |
+| Vodka | Fold7 | H.264 | 1.493 | 197.5 / 230.9 | 231 | 29.1 |
+| Vodka | REDMAGIC | JPEG | 6.31 | 191.2 / 242.9 | 261.5 | 29.4 |
+| Vodka | REDMAGIC | H.264 | 0.542 | 240.6 / 1237.5 | 325 | 30.7 |
+| Vodka | REDMAGIC | H.264 repeat | 0.404 | 230.2 / 271.9 | 290.5 | 32.9 |
+
+**What the numbers cover**
+
+- Each 15-second motion window used a separate private 1920×1080 Sway session per game on Linux. Vodka ran under Proton with VISE. Both used the native relay as a separate process. The phones routed to the PC through wlan0 and the PC used wlo1. The pinned TLS listener on TCP 53317 saw the handset LAN peers. There were no ADB forward or reverse mappings. ADB handled test setup, clock probes and tap commands. Fold7 used wireless debugging and REDMAGIC NX769J used USB debugging.
+- Traffic uses the change in received TCP bytes on the handset socket, including TLS overhead. Frame age uses the difference between the visible grid timestamp and desktop capture midpoint, aligned with the shortest of three Android uptime probes. The best probe round trips were 25–41 ms. Clock asymmetry, 10 ms uptime granularity, capture duration and rejection of low-contrast stamps limit precision. This measures the image at the compositor.
+- Four commands resumed a paused grid after each run. Timing starts at command dispatch and ends when the desktop marker moves over 27 pixels. It includes input automation and screen capture. The still timeout had elapsed, so these measure resuming through JPEG, including in adaptive mode. They cannot establish physical touch-to-photon latency or isolate AVC latency.
+- Desktop times come from the PengVIn overlay and Vodka window title. Capture itself costs time. The PengVIn idle sample overlapped an APK build and is excluded. Vodka's idle tile medians were 32.7 and 33.5 ms. Scene and load variations limit any estimate of codec overhead. The charge counters and external power on the Fold7 preclude a battery comparison.
+
+**Interpretation.** With the synthetic grid, H.264 saved 77–79% of received bytes on Fold7 and 91–94% on REDMAGIC. REDMAGIC displayed older median frames in both games. Fold7's direction varied by game. Use the switch to compare JPEG when input response matters. The grid is highly compressible. These samples do not predict the same savings for a camera or establish a visual-quality match.
+
+The first Vodka REDMAGIC AVC window included a gap in received bytes. The displayed timestamp repeated and maximum age reached 1,795 ms. An independent repeat had a 272 ms p95. Both runs are included. The cause of the gap is unresolved. A separate Vodka launch exited with an AMD GPU page fault before any Android upload. The subsequent launch ran all Vodka measurements.
+
+**Automatic fallback check.** After timing finished, a lab-only relay replaced the first AVC payload with invalid data on the REDMAGIC to Vodka path. The game returned 422. Android logged the switch to JPEG. The same TLS connection carried 332 successful frame requests before Stop and the moving grid stayed visible. The fault injection is absent from the distributed binaries.
+
+## Earlier measurements from December 27, 2026
 
 ### Live Android-to-game tests
 

@@ -56,4 +56,20 @@ final class ShareFrames {
 
     boolean heartbeat(long now) { return sent < 0 || now - sent >= 650; }
     void sent(long now) { sent = now; }
+
+    // A short menu transition should never pay codec startup cost.
+    static final class Motion {
+        private int consecutive;
+        private long last;
+        private boolean disabled;
+
+        boolean change(long now) {
+            consecutive = now - last <= 120 ? Math.min(6, consecutive + 1) : 1;
+            last = now;
+            return !disabled && consecutive >= 6;
+        }
+
+        boolean idle(long now) { return now - last >= 400; }
+        void failed() { disabled = true; }
+    }
 }

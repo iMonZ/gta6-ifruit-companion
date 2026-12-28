@@ -42,6 +42,7 @@ files = {
     "LICENSE": (root / "LICENSE").read_bytes(),
 }
 notices = [
+    root / "pengvin/ifruit-companion/LICENSE.OpenH264",
     root / "pengvin/ifruit-companion/native/LICENSE.go-qrcode",
     Path(subprocess.check_output(["go", "env", "GOROOT"], text=True).strip())
     / "LICENSE",

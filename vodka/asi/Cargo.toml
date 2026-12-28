@@ -11,6 +11,7 @@ crate-type = ["staticlib"]
 default = ["gallery"]
 gallery = []
 [dependencies]
+openh264 = "0.9.10"
 ogg="0.9"
 bcdec_rs="0.2"
 flate2="1"

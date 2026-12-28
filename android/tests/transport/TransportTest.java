@@ -245,6 +245,18 @@ public final class TransportTest {
         return HttpWire.readResponse(in).readBody(in);
     }
 
+    private static void shareNegotiation() throws IOException {
+        String empty = "HTTP/1.1 204 No Content\r\n\r\n";
+        InputStream wire = bytes(empty + "HTTP/1.1 204 No Content\r\nX-iFruit-AVC: 1\r\n\r\n"
+                + "HTTP/1.1 422 Unprocessable Entity\r\nContent-Length: 3\r\n\r\nbad" + empty);
+        if (HttpWire.readResponse(wire).avc) throw new AssertionError("Legacy server");
+        if (!HttpWire.readResponse(wire).avc) throw new AssertionError("AVC capability");
+        HttpWire.Response rejected = HttpWire.readResponse(wire);
+        if (rejected.code != 422 || rejected.closeAfter || !"bad".equals(rejected.readBody(wire))
+                || HttpWire.readResponse(wire).code != 204)
+            throw new AssertionError("JPEG fallback on the same connection");
+    }
+
     private static void multipart() throws IOException {
         // While loading, the relay emits blank lines before the first JPEG.
         String frames = "\r\n\r\n\r\n\r\n--frame\r\nContent-Length: 4\r\n\r\nABCD\r\n"
@@ -897,6 +909,7 @@ public final class TransportTest {
         uncertainDelivery(false);
         uncertainDelivery(true);
         credentials();
+        shareNegotiation();
         multipart();
         latestDuringSlowDecode();
         jpegDimensions();

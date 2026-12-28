@@ -9,6 +9,8 @@ Pure Java Android app (`minSdk 29`, `targetSdk 34`) built with Android SDK build
 3. Keep **Android** open in-game. Tap **Share to game** in the app. Allow notifications for the Stop action. Choose one app in Android's sharing prompt when available. Earlier Android versions may offer only the entire display, including notifications. The in-game display is visible to anyone watching or recording the game.
 4. Control the app on Android. Press **Back** in the game or tap **Stop** in Android's notification to end sharing. Locking the phone, hiding a shared app, or losing the connection also ends it. A dropped connection can leave the last frame on the tile for up to three seconds. Each session requires fresh Android consent and ends after 30 minutes.
 
+**Use hardware H.264 for motion** is on by default in **Share to game**. Sharing starts with JPEG. When the picture changes continuously, a compatible Android device switches to its hardware AVC encoder. After a pause, the app sends a final JPEG and releases the encoder. Clear the checkbox to keep JPEG throughout a session, especially when responsiveness matters more than bandwidth. The app remembers this setting. See the [in-game Wi-Fi measurements](../docs/bidirectional-mirroring.md#direct-wi-fi-tests).
+
 The desktop relay listens on the selected private IPv4 address. The Android port is the normal phone port plus 1000 (usually **9768/TCP**). Allow it only on the trusted network. The QR binds the connection to the relay certificate. If the certificate or address changes, request a fresh QR. The legacy web installation page and HTTP relay remain available for compatibility. They cannot start screen sharing.
 
 ## Live display

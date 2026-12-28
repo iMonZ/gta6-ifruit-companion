@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class ShareLink {
     private final String session = UUID.randomUUID().toString().replace("-", "");
     private final String headers;
+    final boolean avc;
     private final HttpWire.Endpoint endpoint;
     private final Socket raw = new Socket();
     private final AtomicBoolean stopped = new AtomicBoolean();
@@ -32,26 +33,38 @@ final class ShareLink {
         endpoint = new HttpWire.Endpoint(Config.host(c));
         headers = " HTTP/1.1\r\nHost: " + endpoint.authority + "\r\nAuthorization: "
                 + CompanionClient.bearerHeader(Config.token(c), Config.pin(c))
-                + "\r\nX-iFruit-Share: " + session + "\r\nContent-Type: image/jpeg\r\nContent-Length: ";
+                + "\r\nX-iFruit-Share: " + session + "\r\nContent-Type: ";
         try {
             Socket connected = endpoint.connect(raw);
             input = new BufferedInputStream(connected.getInputStream());
             output = new BufferedOutputStream(connected.getOutputStream());
-            post("start", null, input, output);
+            avc = post("start", null, input, output).avc
+                    && c.getSharedPreferences("ifruit", Context.MODE_PRIVATE).getBoolean("share_avc", true);
         } catch (IOException | RuntimeException e) {
             raw.close();
             throw e;
         }
     }
 
-    private void post(String action, byte[] data, InputStream in, OutputStream out) throws IOException {
+    private HttpWire.Response post(String action, byte[] data, InputStream in, OutputStream out) throws IOException {
         int n = data == null ? 0 : data.length;
         if (n > 512 * 1024) throw new IOException("Frame too large");
-        out.write(("POST /api/share/" + action + headers + n + "\r\n\r\n")
+        out.write(("POST /api/share/" + action + headers + ("avc".equals(action) ? "video/avc" : "image/jpeg")
+                + "\r\nContent-Length: " + n + "\r\n\r\n")
                 .getBytes(StandardCharsets.US_ASCII));
         if (n > 0) out.write(data);
         out.flush();
-        if (HttpWire.readResponse(in).code != 204) throw new IOException("Android tile unavailable");
+        HttpWire.Response response = HttpWire.readResponse(in);
+        if (response.code == 204) return response;
+        if ("avc".equals(action) && response.code == 422 && !response.closeAfter) {
+            response.readBody(in);
+            return response;
+        }
+        throw new IOException("Android tile unavailable");
+    }
+
+    boolean sendAvc(byte[] frame) throws IOException {
+        return post("avc", frame, input, output).code == 204;
     }
 
     void send(byte[] jpeg) throws IOException {

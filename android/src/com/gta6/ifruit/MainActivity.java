@@ -840,12 +840,19 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
                     Toast.LENGTH_LONG).show();
             return;
         }
+        android.widget.CheckBox motion = new android.widget.CheckBox(this);
+        motion.setText("Use hardware H.264 for motion");
+        motion.setChecked(prefs.getBoolean("share_avc", true));
         new AlertDialog.Builder(this)
                 .setTitle("Share to game")
+                .setView(motion)
                 .setMessage("Open Android on the in-game phone first. Choose one app if possible. "
                         + "Anyone watching or recording the game can see what you share. "
                         + "You keep control on this device. Sharing ends after 30 minutes or when you close the tile.")
-                .setPositiveButton("Choose screen", (dialog, which) -> requestShare())
+                .setPositiveButton("Choose screen", (dialog, which) -> {
+                    prefs.edit().putBoolean("share_avc", motion.isChecked()).apply();
+                    requestShare();
+                })
                 .setNegativeButton("Cancel", null).show();
     }
 

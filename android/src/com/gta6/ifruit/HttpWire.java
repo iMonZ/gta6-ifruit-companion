@@ -125,7 +125,7 @@ final class HttpWire {
 
     static final class Response {
         final int code;
-        boolean closeAfter;
+        boolean closeAfter, avc;
         private int length = -1;
         private boolean chunked;
 
@@ -180,7 +180,9 @@ final class HttpWire {
             if (colon <= 0) throw new IOException("Invalid HTTP header");
             String name = line.substring(0, colon).toLowerCase(Locale.ROOT);
             String value = line.substring(colon + 1).trim();
-            if ("content-length".equals(name)) {
+            if ("x-ifruit-avc".equals(name)) {
+                response.avc = "1".equals(value);
+            } else if ("content-length".equals(name)) {
                 int n = parseNumber(value, 10);
                 if (response.length >= 0 && response.length != n) throw new IOException("Conflicting lengths");
                 response.length = n;

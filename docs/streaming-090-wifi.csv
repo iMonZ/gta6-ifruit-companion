@@ -1,0 +1,10 @@
+trial,port,handset,mode,received_Mbps,age_median_ms,age_p95_ms,decoded_samples,unique_stamps,clock_rtt_ms,capture_median_ms,desktop_median_ms,resume_command_ms,charge_before_uAh,charge_after_uAh
+vod-wifi-fold-avc,Vodka,Fold7,H.264,1.493,197.5,230.9,384,290,24.7,30.6,29.1,232 253 230 191,3520000,3520000
+vod-wifi-fold-jpeg,Vodka,Fold7,JPEG,6.613,169.4,264.4,269,219,35.1,59.5,32.85,218 223 213 219,3520000,3520000
+vod-wifi-redmagic-avc,Vodka,REDMAGIC,H.264,0.542,240.6,1237.5,353,245,31.8,31.7,30.7,319 331 261 333,4912000,4912000
+vod-wifi-redmagic-avc-repeat,Vodka,REDMAGIC,H.264,0.404,230.2,271.9,252,215,39.0,60.8,32.9,292 289 282 358,4912000,4912000
+vod-wifi-redmagic-jpeg,Vodka,REDMAGIC,JPEG,6.31,191.2,242.9,357,254,33.4,32.3,29.4,259 264 256 292,4932000,4932000
+wifi-fold-avc,PengVIn,Fold7,H.264,1.477,131.9,162.6,512,312,26.5,24.2,13.7,171 170 178 180,3520000,3520000
+wifi-fold-jpeg,PengVIn,Fold7,JPEG,7.069,147.8,201.1,501,305,41.2,25.8,13.4,197 106 185 201,3520000,3520000
+wifi-redmagic-avc,PengVIn,REDMAGIC,H.264,0.392,171.6,210.2,207,128,32.0,26.0,13.6,318 211 195 234,4954000,4954000
+wifi-redmagic-jpeg,PengVIn,REDMAGIC,JPEG,6.905,137.8,174.9,513,307,38.1,25.7,13.9,283 197 229 263,4954000,4954000

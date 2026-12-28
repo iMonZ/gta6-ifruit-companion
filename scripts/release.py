@@ -171,6 +171,7 @@ def verify_pengvin():
             "mod.toml",
             "README.md",
             "LICENSE",
+            "LICENSE.OpenH264",
             "renderer.py",
             "pengvin-0.3.1-phone.patch",
             "pengvin-post-paint.patch",

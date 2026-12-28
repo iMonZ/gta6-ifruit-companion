@@ -201,7 +201,8 @@ func (a *androidRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.parent.ServeHTTP(w, r)
 		return
 	}
-	if r.Method != "POST" || (r.URL.Path != "/api/share/start" && r.URL.Path != "/api/share/frame" && r.URL.Path != "/api/share/stop") {
+	video := r.URL.Path == "/api/share/avc"
+	if r.Method != "POST" || (!video && r.URL.Path != "/api/share/start" && r.URL.Path != "/api/share/frame" && r.URL.Path != "/api/share/stop") {
 		http.NotFound(w, r)
 		return
 	}
@@ -210,7 +211,7 @@ func (a *androidRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid session", 400)
 		return
 	}
-	if r.ContentLength > 512<<10 || (r.ContentLength != 0 && r.URL.Path != "/api/share/frame") {
+	if r.ContentLength > 512<<10 || (r.ContentLength != 0 && !video && r.URL.Path != "/api/share/frame") {
 		http.Error(w, "invalid length", 413)
 		return
 	}
@@ -228,7 +229,11 @@ func (a *androidRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(400)
 			return
 		}
-		pixels, err = androidPixels(data)
+		if video {
+			pixels = data // Annex B goes directly to the per-session decoder in the game plugin.
+		} else {
+			pixels, err = androidPixels(data)
+		}
 		if err != nil {
 			w.WriteHeader(400)
 			return
@@ -240,6 +245,9 @@ func (a *androidRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer resp.Body.Close()
+	if r.URL.Path == "/api/share/start" && resp.Header.Get("X-iFruit-AVC") == "1" {
+		w.Header().Set("X-iFruit-AVC", "1")
+	}
 	w.WriteHeader(resp.StatusCode)
 }
 

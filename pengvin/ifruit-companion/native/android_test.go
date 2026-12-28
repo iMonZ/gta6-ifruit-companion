@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"image"
 	"image/jpeg"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -44,6 +45,15 @@ func TestAndroidPairAndRoute(t *testing.T) {
 			w.WriteHeader(204)
 			return
 		}
+		if r.URL.Path == "/internal/android/avc" {
+			data, err := io.ReadAll(r.Body)
+			if err != nil || string(data) != "encoded" {
+				t.Error("changed AVC data")
+			}
+			w.WriteHeader(422)
+			return
+		}
+		w.Header().Set("X-iFruit-AVC", "1")
 		if r.URL.Path != "/internal/android/start" {
 			t.Error(r.URL.Path)
 		}
@@ -68,7 +78,11 @@ func TestAndroidPairAndRoute(t *testing.T) {
 		t.Fatal("pin missing")
 	}
 	request := func(path, auth string, secure bool) int {
-		r := httptest.NewRequest("POST", path, nil)
+		var body io.Reader
+		if path == "/api/share/avc" {
+			body = strings.NewReader("encoded")
+		}
+		r := httptest.NewRequest("POST", path, body)
 		r.Host = "127.0.0.1:9768"
 		r.TLS = &tls.ConnectionState{}
 		if !secure {
@@ -78,6 +92,9 @@ func TestAndroidPairAndRoute(t *testing.T) {
 		r.Header.Set("X-iFruit-Share", strings.Repeat("1", 32))
 		w := httptest.NewRecorder()
 		a.ServeHTTP(w, r)
+		if w.Code == 204 && path == "/api/share/start" && w.Header().Get("X-iFruit-AVC") != "1" {
+			t.Error("missing hardware negotiation")
+		}
 		return w.Code
 	}
 	code := "Pair " + u.Query().Get("code")
@@ -86,6 +103,9 @@ func TestAndroidPairAndRoute(t *testing.T) {
 	}
 	if request("/api/share/start", "Bearer game-credential:pin", true) != 403 || request("/api/share/start", a.bearer(), true) != 204 {
 		t.Fatal("bearer separation")
+	}
+	if request("/api/share/avc", a.bearer(), false) != 403 || request("/api/share/avc", "Bearer wrong", true) != 403 || request("/api/share/avc", a.bearer(), true) != 422 {
+		t.Fatal("AVC authorization or JPEG fallback signal")
 	}
 	if request("/internal/android/start", a.bearer(), true) != 404 {
 		t.Fatal("exposed private route")

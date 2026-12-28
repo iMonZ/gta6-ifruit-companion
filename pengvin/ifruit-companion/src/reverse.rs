@@ -1,5 +1,6 @@
 //! Private, single-writer Android display shared by both game ports.
 use super::*;
+use openh264::{decoder::Decoder, formats::YUVSource};
 use std::io::Read as _;
 use std::sync::{LazyLock, MutexGuard};
 
@@ -20,6 +21,7 @@ static IDLE: LazyLock<Arc<[u8]>> = LazyLock::new(|| {
 
 #[derive(Default)]
 struct Tile {
+    decoder: Option<Arc<Mutex<Option<Decoder>>>>,
     owner: u64,
     serial: u64,
     qr: u64,
@@ -37,6 +39,7 @@ impl Tile {
         self.advance();
         self.pixels = None;
         self.session.clear();
+        self.decoder = None;
         self.deadline = None;
         self.qr = 0;
     }
@@ -135,6 +138,50 @@ pub(crate) fn frame(id: u64, previous: u64) -> Option<(u64, Arc<[u8]>)> {
     Some((t.serial, t.pixels.clone().unwrap_or_else(|| IDLE.clone())))
 }
 
+// A decoder belongs to a single uninterrupted sequence. Never apply the result
+// of a slow decode after a close, JPEG fallback, or a new sender taking over.
+fn decode(slot: &Mutex<Option<Decoder>>, body: &[u8]) -> Option<Arc<[u8]>> {
+    let mut slot = slot.try_lock().ok()?;
+    if slot.is_none() {
+        *slot = Some(Decoder::new().ok()?);
+    }
+    let image = slot.as_mut()?.decode(body).ok()??;
+    if image.dimensions() != (512, 1024) {
+        return None;
+    }
+    let mut rgba = vec![0; PIXELS];
+    image.write_rgba8(&mut rgba);
+    Some(rgba.into())
+}
+
+async fn video(id: &str, body: Bytes) -> StatusCode {
+    if body.is_empty() || body.len() > 512 * 1024 {
+        return StatusCode::BAD_REQUEST;
+    }
+    let decoder = {
+        let mut t = tile();
+        if id.is_empty() || t.session != id {
+            return StatusCode::CONFLICT;
+        }
+        t.decoder.get_or_insert_with(Default::default).clone()
+    };
+    let worker = decoder.clone();
+    let result = tokio::task::spawn_blocking(move || decode(&worker, &body)).await;
+    let mut t = tile();
+    if !t.decoder.as_ref().is_some_and(|d| Arc::ptr_eq(d, &decoder)) {
+        return StatusCode::CONFLICT;
+    }
+    let Ok(Some(pixels)) = result else {
+        t.decoder = None;
+        return StatusCode::UNPROCESSABLE_ENTITY;
+    };
+    if t.write(id, Some(pixels), Instant::now()) {
+        StatusCode::NO_CONTENT
+    } else {
+        StatusCode::CONFLICT
+    }
+}
+
 // Only the embedded relay can reach this path via the private game socket.
 // QR generations are local to one opening, never part of public status.
 pub(super) async fn pending(State(bridge): State<Arc<Bridge>>, headers: HeaderMap) -> Response {
@@ -157,6 +204,9 @@ pub(super) async fn receive(
         .get("x-ifruit-share")
         .and_then(|s| s.to_str().ok())
         .unwrap_or("");
+    if action == "avc" {
+        return video(id, body).await.into_response();
+    }
     if action == "paired" {
         // Check and remove the exact QR in one operation. Late redemption
         // cannot clear another pairing prompt or an active upload.
@@ -200,7 +250,12 @@ pub(super) async fn receive(
     let ok = if id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()) {
         match action.as_str() {
             "start" if pixels.is_none() => t.start(id, now),
-            "frame" => t.write(id, pixels, now),
+            "frame" => {
+                if pixels.is_some() && t.session == id {
+                    t.decoder = None;
+                }
+                t.write(id, pixels, now)
+            }
             "stop" if t.session == id => {
                 t.reset();
                 true
@@ -210,6 +265,9 @@ pub(super) async fn receive(
     } else {
         false
     };
+    if ok && action == "start" {
+        return (StatusCode::NO_CONTENT, [("x-ifruit-avc", "1")]).into_response();
+    }
     if ok {
         StatusCode::NO_CONTENT
     } else {
@@ -231,6 +289,26 @@ pub(super) async fn block_input(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn avc_uses_reference_frames_and_checks_the_output_geometry() {
+        use openh264::{encoder::Encoder, formats::YUVBuffer};
+        let slot = Mutex::new(None);
+        assert!(decode(&slot, b"not a frame").is_none());
+        for width in [512, 256] {
+            let mut encoder = Encoder::new().unwrap();
+            for _ in 0..2 {
+                let frame = encoder
+                    .encode(&YUVBuffer::new(width, 1024))
+                    .unwrap()
+                    .to_vec();
+                assert_eq!(
+                    decode(&slot, &frame).map(|p| p.len()),
+                    (width == 512).then_some(PIXELS)
+                );
+            }
+        }
+    }
+
     #[test]
     fn sessions_cannot_outlive_a_tile_or_replace_another_writer() {
         let mut tile = Tile::default();

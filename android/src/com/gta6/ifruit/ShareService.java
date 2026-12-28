@@ -177,6 +177,7 @@ public final class ShareService extends Service {
         if (active != null) new Thread(active::close, "ifruit-share-stop").start();
         if (worker != null) {
             worker.post(() -> {
+                releaseVideo();
                 if (display != null) display.release();
                 if (reader != null) reader.close();
                 if (input != null) input.recycle();
@@ -193,6 +194,13 @@ public final class ShareService extends Service {
     private VirtualDisplay display;
     private ImageReader reader;
     private ShareFrames frames;
+    private ShareAvc video;
+    private ShareFrames.Motion motion = new ShareFrames.Motion();
+
+    private void releaseVideo() {
+        if (video != null) video.close();
+        video = null;
+    }
     private ByteBuffer packed;
     private Bitmap input, output;
     private Canvas canvas;
@@ -236,6 +244,8 @@ public final class ShareService extends Service {
             } finally {
                 if (previous != null) previous.close();
             }
+            releaseVideo();
+            motion = new ShareFrames.Motion();
             frames = next;
             if (input != null) input.recycle();
             input = Bitmap.createBitmap(next.width, next.height, Bitmap.Config.ARGB_8888);
@@ -249,34 +259,66 @@ public final class ShareService extends Service {
         }
     }
 
-    private byte[] latest(long now) throws IOException {
+    private boolean latest(long now) throws IOException {
         try (Image image = reader.acquireLatestImage()) {
-            if (image == null) return null;
+            if (image == null) return false;
             Image.Plane plane = image.getPlanes()[0];
             if (plane.getPixelStride() != 4 || image.getWidth() != frames.width
                     || image.getHeight() != frames.height) throw new IOException("Unsupported screen format");
             ShareFrames.pack(plane.getBuffer(), plane.getRowStride(), frames.width, frames.height, packed);
-            if (!frames.changed(packed, now)) return null;
+            if (!frames.changed(packed, now)) return false;
             input.copyPixelsFromBuffer(packed);
         }
         input.setHasAlpha(false);
         canvas.drawBitmap(input, frames.left(), frames.top(), null);
+        return true;
+    }
+
+    private boolean sendLatest(ShareLink transport, long now, boolean changed) throws IOException {
+        if (changed && transport.avc) {
+            boolean moving = motion.change(now);
+            if (moving || video != null) {
+                try {
+                    if (video == null) video = new ShareAvc();
+                    byte[] encoded = video.encode(output);
+                    if (encoded == null) return false; // Codec pipeline filling.
+                    if (transport.sendAvc(encoded)) return true;
+                } catch (IOException error) {
+                    if (video != null) throw error; // Transport failure, never replay.
+                } catch (RuntimeException codecError) {
+                    android.util.Log.w("iFruitShare", "Encoder unavailable: " + codecError.getClass().getSimpleName());
+                }
+                android.util.Log.i("iFruitShare", "Falling back to JPEG");
+                motion.failed();
+                releaseVideo();
+            }
+        }
+        // Send a final still even if the encoder buffered its most recent input.
+        if (!changed) releaseVideo();
         jpeg.reset();
         if (!output.compress(Bitmap.CompressFormat.JPEG, 75, jpeg) || jpeg.size() > 512 * 1024)
             throw new IOException("Image encoding failed");
-        return jpeg.toByteArray();
+        transport.send(jpeg.toByteArray());
+        return true;
     }
 
     private void pump() {
         if (stopping) return;
         long now = SystemClock.elapsedRealtime();
         try {
-            byte[] image = latest(now);
+            boolean changed = latest(now);
             ShareLink transport = link.get();
             if (stopping || transport == null) return;
-            if (image != null || frames.heartbeat(now)) {
-                transport.send(image);
-                if (image != null) haveFrame = true;
+            boolean still = video != null && motion.idle(now);
+            boolean sent = false;
+            if (changed || still) {
+                sent = sendLatest(transport, now, changed);
+                if (sent) haveFrame = true;
+            } else if (frames.heartbeat(now)) {
+                transport.send(null);
+                sent = true;
+            }
+            if (sent) {
                 lastSend = SystemClock.elapsedRealtime();
                 frames.sent(lastSend);
             }

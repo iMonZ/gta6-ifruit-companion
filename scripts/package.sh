@@ -47,7 +47,7 @@ target=$(realpath -m "${CARGO_TARGET_DIR:-$mod/target}")
     cd "$mod"
     CARGO_ENCODED_RUSTFLAGS="$flags" cargo build --locked --release --target-dir "$target"
 )
-cp "$mod"/{LICENSE,README.md,VISE.md,icon.svg,mod.toml,renderer.py,native/LICENSE.go-qrcode} "$dest/"
+cp "$mod"/{LICENSE,LICENSE.OpenH264,README.md,VISE.md,icon.svg,mod.toml,renderer.py,native/LICENSE.go-qrcode} "$dest/"
 cp "$target/release/libpengvin_ifruit_companion.so" "$dest/"
 cp "$mod"/{pengvin-0.3.1-phone.patch,pengvin-post-paint.patch,pengvin-phone-view.patch} "$dest/"
 cp "$mod"/tests/{e2e,test_e2e}.py "$dest/tests/"
