@@ -1566,10 +1566,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         fitPage(current.status, next);
         if (displayed != null) displayed.release();
         displayed = next;
-        if (clip != null && !saving) {
-            if (recordable(clip.route)) clip.offer(next.image);
-            else finishClip();
-        }
+        if (clip != null && !saving && !recordable(clip.route)) finishClip();
         if (standby.getVisibility() == View.VISIBLE) {
             standby.setVisibility(View.GONE);
             applyCameraMode(current.status.camera && canTouch());
@@ -1998,7 +1995,8 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
             finishClip();
             return;
         }
-        if (displayed == null || !recordable(displayed.route)) {
+        MjpegStream.Reader source = displayed == null ? null : displayed.owner.recordingSource();
+        if (source == null || !recordable(displayed.route)) {
             Toast.makeText(this, "Waiting for a verified camera frame · check the game plugin",
                     Toast.LENGTH_LONG).show();
             return;
@@ -2012,7 +2010,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
             if (!isDestroyed()) updateRecorder();
         });
         recordingAt = now();
-        clip.begin(displayed.image);
+        clip.begin(displayed.image, source);
         feedback(HapticFeedbackConstants.VIRTUAL_KEY);
         updateRecorder();
         record.announceForAccessibility("Recording video");

@@ -75,3 +75,41 @@ A disposable Android 16 emulator installed the signed 0.11.0 APK, version code 1
 The signed [handset test](../android/tests/handset_emulator.py) drove the emulator gyroscope in opposite directions. At 8 Hz the total absolute camera command movement measured 190.5 counts with stabilization enabled and 572.4 disabled, a 66.7% reduction. Sustained pans measured −389.4 and +389.9 counts with smoothing, against an expected magnitude of 388.8. This measures filter response on virtual input. Physical hand tremor, shutter latency and a frame-by-frame comparison of stabilized footage still need measurement.
 
 The JVM tests cover the reserve threshold, too-short and invalid output, stale screens and untagged frames. Real low-storage conditions, denied media writes, forced process death, long recordings, thermal impact and physical folding during capture remain unverified. No release was published.
+
+## Recording cadence in the 1.0.0 preview
+
+The live picture and recorder now have separate queues. The preview can still replace frames while Android is busy drawing. Once **Record** starts on a verified picture, the recorder copies incoming compressed JPEGs before preview coalescing. Its worker decodes and crops them off the UI thread. The queue holds up to 12 pictures plus the one being processed. It drops the oldest waiting picture if full. The camera session ends on a missing or different screen ID, an unexpected image size, a compressed picture over 384 KiB, or loss of the stream. An interruption does not start a new recording.
+
+Both desktop plugins can include a second JPEG APP15 segment after the screen identifier. `IFTS1:` and twelve uppercase hexadecimal digits encode monotonic publication time in microseconds. This measures pacing at the desktop plugin. It cannot measure GPU capture time, the age of a displayed frame or touch latency. The recorder maps the intervals onto its own timeline, rate limits near 30 Hz and falls back to arrival time for older tagged hosts. It does not generate replacement frames. A capture stall can still appear as a pause in the movie.
+
+The native relay normally keeps just the newest waiting picture. With an Android client requesting camera timing, it can retain a burst of up to eight small timed parts from the same screen (96 KiB per part). There is no wait to form a group. A change of screen, an untimed part or a break of at least 32 ms returns it to the latest picture. A stalled consumer skips queued pictures older than 32 ms when a newer one is available. This limit covers the relay queue only. Socket, Wi-Fi and encoder delays can be longer.
+
+### Physical Wi-Fi replay · December 28, 2026
+
+This comparison isolates delivery and recording from the game engine. The [replay fixture](../scripts/benchmark/README.md#camera-recording-under-burst-delivery) cycled through the first 300 decoded pictures of the earlier Fold7 Vodka clip. It supplied a 512 × 512 viewfinder above a magenta panel at a controlled 25 Hz. The source timestamps came from the fixture. Both phones recorded simultaneously through the router over pinned Android HTTPS, with verified WLAN routes, wireless ADB on Fold7, USB on REDMAGIC and no ADB forwarding. The two streams began at different times. This was a replay of recorded game footage, with no running game or GPU capture in the measurement.
+
+Each stage used two approximately 12-second trials of each pattern. **Even** delivered one JPEG every 40 ms. **Burst** released six together every 240 ms on the loopback side of the relay. The burst test deliberately stressed the relay as well as the Android app. The control and final stages ran even, burst, burst, even. The Android-only stage reversed the order. The stages ran consecutively. Uncontrolled Wi-Fi conditions could change between them.
+
+| Recording path | Input | Fold7 FPS, two trials | REDMAGIC FPS, two trials | Gaps over 250 ms across both phones |
+| --- | --- | ---: | ---: | ---: |
+| Previous recorder and relay | Even | 11.81 / 11.92 | 10.59 / 12.27 | 40 |
+| Previous recorder and relay | Burst | 4.23 / 4.14 | 4.18 / 4.16 | 67 |
+| New recorder only | Even | 23.77 / 24.49 | 24.68 / 21.40 | 3 |
+| New recorder only | Burst | 8.27 / 8.17 | 8.27 / 8.53 | 0 |
+| New recorder and relay | Even | 24.99 / 24.99 | 24.95 / 25.01 | 0 |
+| New recorder and relay | Burst | 24.92 / 24.75 | 25.00 / 24.73 | 0 |
+
+With just the Android change, each phone received 102 pictures in its first burst trial. Neither reported recorder overflow. With both changes the counts reached 306 and 304. The control used the preview app built from `1e890ab`. All handset tests used separate debug preview packages. The final trial relay included the new delivery code. The signed APK and final packages were built and checked separately.
+
+The final continuous test alternated 10 seconds of even delivery and 10 seconds of burst delivery six times without stopping. We checked the network route and relay connection after each interval.
+
+| Phone | Duration | Frames | FPS | Median / p95 interval | Largest interval | Recorder queue overflow |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fold7 | 120.82 s | 3,020 | 25.00 | 40 / 40 ms | 56.88 ms | 0 |
+| REDMAGIC 9 Pro | 120.86 s | 3,017 | 24.96 | 40 / 40 ms | 200 ms | 0 |
+
+FFmpeg decoded all 10,842 frames in the [26 recordings](clip-cadence.csv). Each file had one silent H.264 track, a first keyframe, increasing timestamps and visible changes. The largest mean absolute error between a 32 × 32 decoded thumbnail and its closest reference was 1.39 on a 0–255 scale. The motion check detects broad image errors but cannot distinguish nearly identical source positions. Matching SHA-256 hashes verified each file after transfer.
+
+These results show that delayed delivery had been costing the recorder genuine source pictures. They do not establish live game capture cadence, battery cost, or preview responsiveness under the new relay policy. Repeat the paired test in free roam with host publication timestamps and frame counts before release.
+
+The signed 1.0.0 preview APK (version code 20, SHA-256 `865a602a3008fb18b67ced43f8495deeb71804ab7eda4a0a93f099b6598a3a0f`) passed the disposable Android 16 emulator test. Manual stop produced 27 frames, a route change 26 and backgrounding 24. The timed fixture kept 80 ms intervals after the initial picture. The older tagged stream without timing also recorded, and the untagged stream was rejected. The emulator logged an unavailable NVIDIA decoder during review. The player displayed the expected picture, reached replay and all three MP4s passed independent FFmpeg decoding.

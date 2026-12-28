@@ -16,7 +16,7 @@ A test with a previous companion build does not qualify the 1.0.0 release. The s
 
 ## Installation evidence · December 28, 2026
 
-The final ZIP includes an optional Python installer. It checks the x64 file headers, the VISE 0.9.8 bundle layout, both retail profiles, common conflicting mods and the packaged plugin digest. Check the ZIP against the distribution checksums before running it. The embedded digest detects mismatched files after extraction. It cannot authenticate the archive itself.
+The installer ZIP includes an optional Python installer. It checks the x64 file headers, the VISE 0.9.8 bundle layout, both retail profiles, common conflicting mods and the packaged plugin digest. Check the ZIP against the distribution checksums before running it. The embedded digest detects mismatched files after extraction. It cannot authenticate the archive itself.
 
 In separate Linux folders for stock Vodka and Bogdy, we used the installer with the previous 0.11.0 ASI as a managed fixture. We installed the 1.0.0 ZIP's plugin, restored 0.11.0 byte for byte, upgraded again, removed the plugin and restored it from backup. Each profile retained the hashes of all 158 checked files in the copied game data and local pairing directories. The 0.11.0 installer fixture was created for this test. An actual older manual install is treated as unmanaged. Native Windows installation and mod-manager upgrades still need testing.
 
@@ -42,7 +42,7 @@ The first profile stayed at player selection while compiling pipelines. A second
 
 At 05:15:56 EST the kernel recorded a graphics ring timeout in the game's `vkd3d_queue` thread. At 05:15:58 the ring reset succeeded and the runner reported device removal (`0x887A0005`). The game exited. The evidence does not isolate the runner, graphics driver or plugin as the cause. Do not retry this combination on a working desktop. Requalification needs an isolated machine and a runner-only baseline.
 
-## Local build identities
+## Local build identities at commit `1e890ab`
 
 | Component | SHA-256 |
 | --- | --- |

@@ -1134,18 +1134,37 @@ impl Bridge {
         // APP15 length includes the two length bytes. ASCII hex also avoids
         // false SOI/EOI matches in old marker-scanning readers.
         let tagged = route != 0 && jpeg.starts_with(&[0xff, 0xd8]);
-        let size = jpeg.len() + if tagged { 18 } else { 0 };
+        // VISE stamps IFRT1 at GPU capture time, before the Windows bridge.
+        // Keep that generation intact even when capture and delivery straddle an exit.
+        let prestamped = !tagged
+            && jpeg.len() > 20
+            && jpeg.starts_with(b"\xff\xd8\xff\xef\x00\x10IFRT1:")
+            && jpeg[20] == 0xff;
+        let timed = prestamped || (tagged && self.camera_active.load(Ordering::Relaxed));
+        let size = jpeg.len() + usize::from(tagged) * 18 + usize::from(timed) * 22;
         let header =
             format!("--frame\r\nContent-Type: image/jpeg\r\nContent-Length: {size}\r\n\r\n");
         let mut part = Vec::with_capacity(header.len() + size + 2);
         part.extend_from_slice(header.as_bytes());
-        if tagged {
+        let rest = if tagged {
             part.extend_from_slice(b"\xff\xd8\xff\xef\x00\x10IFRT1:");
             part.extend_from_slice(format!("{route:08X}").as_bytes());
-            part.extend_from_slice(&jpeg[2..]);
+            &jpeg[2..]
+        } else if prestamped {
+            part.extend_from_slice(&jpeg[..20]);
+            &jpeg[20..]
         } else {
-            part.extend_from_slice(jpeg);
+            jpeg
+        };
+        if timed {
+            // Monotonic publication time in microseconds, local to this process.
+            // It is useful for intervals only. No wall clock or device identity.
+            static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+            let us = START.get_or_init(Instant::now).elapsed().as_micros() & 0xffff_ffff_ffff;
+            part.extend_from_slice(b"\xff\xef\x00\x14IFTS1:");
+            part.extend_from_slice(format!("{us:012X}").as_bytes());
         }
+        part.extend_from_slice(rest);
         part.extend_from_slice(b"\r\n");
         // Serialize the last visibility check with the stow-time cache clear.
         self.latest.send_if_modified(|frame| {
@@ -5697,6 +5716,45 @@ mod tests {
         );
         assert!(viewer.has_changed().unwrap());
         assert_eq!(*viewer.borrow(), Some(shown));
+    }
+
+    #[test]
+    fn camera_timing_preserves_both_hosts_routes_and_multipart_lengths() {
+        let (bridge, _) = paired();
+        let viewer = bridge.latest.subscribe();
+        bridge.visible.store(true, Ordering::Relaxed);
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new(&mut jpeg)
+            .encode(&[18, 22, 36], 1, 1, image::ExtendedColorType::Rgb8)
+            .unwrap();
+        let mut vise = b"\xff\xd8\xff\xef\x00\x10IFRT1:ABCDEF12".to_vec();
+        vise.extend_from_slice(&jpeg[2..]);
+        for (input, route, camera, timed) in [
+            (&jpeg, 0, true, false),
+            (&jpeg, 0xabcdef12, false, false),
+            (&jpeg, 0xabcdef12, true, true),
+            (&vise, 0, false, true),
+        ] {
+            bridge.camera_active.store(camera, Ordering::Relaxed);
+            assert!(bridge.publish_if(input, route, || true));
+            let part = viewer.borrow().clone().unwrap();
+            let start = part.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+            let jpg = &part[start..part.len() - 2];
+            assert!(
+                std::str::from_utf8(&part[..start])
+                    .unwrap()
+                    .contains(&format!("Content-Length: {}\r\n", jpg.len()))
+            );
+            if timed {
+                assert_eq!(&jpg[..20], &vise[..20]);
+                assert_eq!(&jpg[20..30], b"\xff\xef\x00\x14IFTS1:");
+                assert!(jpg[30..42].iter().all(u8::is_ascii_hexdigit));
+                assert_eq!(&jpg[42..], &jpeg[2..]);
+            } else {
+                assert_eq!(jpg, if route == 0 { &jpeg } else { &vise });
+            }
+            image::load_from_memory(jpg).unwrap();
+        }
     }
 
     #[test]

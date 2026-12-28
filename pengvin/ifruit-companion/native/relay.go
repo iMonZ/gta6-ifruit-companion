@@ -355,7 +355,7 @@ func (s *relay) connect(network, address string) {
 						_ = tcp.SetWriteBuffer(48 << 10)
 					}
 				}
-				body := latestStream(resp.Body)
+				body := latestStream(resp.Body, resp.Request.Header.Get("X-iFruit-Camera-Timing") == "1")
 				// Preserve exact byte framing for non-MIME consumers.
 				body.preamble = resp.Request.Header.Get("Accept") == "multipart/x-mixed-replace" && resp.ContentLength < 0
 				resp.Body = body

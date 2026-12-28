@@ -191,3 +191,34 @@ done
 For the separate loading comparison, run `python3 scripts/benchmark/stalls.py startup > report/startup.csv` and compare against `docs/flight-090-startup.csv`. The `base` and `fast` directories contain the first 45 seconds from the first callback at each launch. The arrival column is blank because the phone was not yet streaming. The profile table records process and swapchain settings. The limit is configuration, and the debug-only outstanding-present counter was unavailable in this build.
 
 The contention report uses five-second intervals starting at the first pressure observation. The `pressure` records contain monotonic milliseconds, available KiB, swap-in and swap-out pages, then cumulative microseconds of some and full pressure for memory, I/O and CPU. `cpu_some_pct` measures the share of the sampled interval in which runnable tasks waited for CPU time. It is a system-wide indication of contention. The epoch pairs map monotonic screen observations to wall-clock runner events. The final interval may end early. Sample counts and coverage accompany the percentiles.
+
+## Camera recording under burst delivery
+
+This measures the forward recording path using a local replay source. It cannot measure the game's rendering rate or live input latency. Use a game-only clip containing at least 300 moving frames that you are comfortable displaying on both handsets. The fixture decodes the first 300 pictures, ignores their original time intervals and loops them at exactly 25 source pictures per second. It places a contrasting magenta panel below the camera square.
+
+Use Python 3 with Pillow and NumPy, FFmpeg, two already-paired test devices or fresh disposable test apps, and a matching local native relay. Use an isolated directory and a private test configuration. Keep the test relay on your trusted LAN. The game fixture binds only to loopback.
+
+```sh
+umask 077
+python3 - <<'PY'
+import json, secrets
+with open("fixture.json", "x") as file:
+    json.dump(dict(token=secrets.token_hex(24), pin=secrets.token_hex(6)), file)
+PY
+python3 scripts/benchmark/clip_source.py input.mp4 fixture.json
+```
+
+In another terminal in the same folder, substitute the desktop's private Wi-Fi address for `LAN_IP`. Open the desktop setup page on port 28767 and use **Pair Android securely**. Confirm each one-use code before generating another. The test Android listener uses pinned HTTPS on port 53317.
+
+```sh
+dist/v1.0.0/ifruit-relay-linux-x86_64 --config "$PWD/fixture.json" \
+  --address LAN_IP --vodka-port 28768 --desktop-port 28767 --port 52317
+```
+
+Verify each phone's route to the relay and the absence of ADB forward and reverse mappings. Record at least 12 seconds on both phones together. Create an empty file named `burst` beside the fixture config to release six parts together every 240 ms. Remove only that test flag to restore even delivery. Keep the mode fixed through each short recording. Repeat both conditions. For a continuous test, change modes every ten seconds. Use an isolated capture directory and verify transferred files by SHA-256 before removing the test copies. Stop both local processes when finished.
+
+```sh
+OPENBLAS_NUM_THREADS=1 python3 scripts/benchmark/clip_motion.py input.mp4 recordings/*.mp4
+```
+
+The report includes [clip cadence](clips.py) and comparison against decoded 32 × 32 RGB reference thumbnails. `nearest_positions` counts distinct best matches by squared pixel distance. Similar source pictures can share a match. `max_mean_error` is the worst mean absolute per-channel discrepancy with the nearest match on a 0–255 scale. `visible_steps` counts transitions where mean absolute change reaches one intensity level. These checks help identify wrong pictures and frozen output. They cannot prove perfect frame identity.

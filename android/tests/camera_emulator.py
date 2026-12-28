@@ -52,6 +52,11 @@ def decode(path, label):
         assert (stream['codec_name'], stream['width'], stream['height']) == ('h264', 512, 512)
         stamps = [float(p['pts_time']) for p in metadata['packets']]
         assert stamps[0] == 0 and stamps[-1] >= 1.0 and all(b > a for a, b in zip(stamps, stamps[1:])), stamps
+        if label in ('manual', 'route-change'):
+            # Missed draws may skip ticks, but arrival jitter must not shift the host timeline.
+            gaps = [b - a for a, b in zip(stamps[1:], stamps[2:])]
+            assert len(gaps) >= 10
+            assert all(abs(gap - round(gap / .08) * .08) < .001 for gap in gaps), gaps
         frames = subprocess.check_output(['ffmpeg', '-v', 'error', '-xerror', '-i', out,
                                           '-vf', 'scale=32:32', '-enc_time_base', 'demux', '-fps_mode', 'passthrough',
                                           '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'])
@@ -100,7 +105,11 @@ def exercise(f, port, code, local, apk):
     def animate():
         i = 0
         while not done.wait(.08):
-            f.image = frames[i % len(frames)]
+            frame = frames[i % len(frames)]
+            if f.frame_route == 49:
+                stamp = b'\xff\xef\x00\x14IFTS1:%012X' % (i * 80_000)
+                frame = frame[:20] + stamp + frame[20:]
+            f.image = frame
             i += 1
 
     worker = threading.Thread(target=animate, daemon=True)

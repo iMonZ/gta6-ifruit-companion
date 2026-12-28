@@ -33,6 +33,9 @@ public final class MjpegStream implements Runnable {
     private final Listener listener;
     private volatile boolean running = true;
     private volatile Socket activeSocket;
+    private volatile Reader connection;
+
+    Reader recordingSource() { return connection; }
 
     private final Bitmap[] slots = new Bitmap[SLOT_COUNT];
     private final boolean[] slotInUse = new boolean[SLOT_COUNT];
@@ -93,6 +96,25 @@ public final class MjpegStream implements Runnable {
             return id;
         }
 
+        // Optional APP15 after IFRT1. Never read into bytes from an older, larger part.
+        long publishedUs() {
+            if (length < 44 || routeId() == 0 || bytes[42] != (byte) 0xff) return -1;
+            for (int i = 0; i < TIME_PREFIX.length; i++)
+                if (bytes[20 + i] != TIME_PREFIX[i]) return -1;
+            long value = 0;
+            for (int i = 30; i < 42; i++) {
+                int c = bytes[i];
+                if (c >= '0' && c <= '9') value = value * 16 + c - '0';
+                else if (c >= 'A' && c <= 'F') value = value * 16 + c - 'A' + 10;
+                else return -1;
+            }
+            return value;
+        }
+
+        private static final byte[] TIME_PREFIX = {
+            (byte) 0xff, (byte) 0xef, 0, 0x14, 'I', 'F', 'T', 'S', '1', ':'
+        };
+
         void read(InputStream input) throws IOException {
             length = readPartContentLength(input);
             if (length < 0) throw new EOFException("Stream closed");
@@ -111,6 +133,22 @@ public final class MjpegStream implements Runnable {
         private final InputStream input;
         private Jpeg pending, spare;
         private IOException failure;
+        private ClipQueue recording;
+        private long recordingStart;
+
+        synchronized void attach(ClipQueue queue) {
+            if (failure != null || recording != null) {
+                queue.close();
+                return;
+            }
+            recordingStart = System.nanoTime();
+            recording = queue;
+        }
+
+        synchronized void detach(ClipQueue queue) {
+            if (recording == queue) recording = null;
+            queue.close();
+        }
 
         Reader(InputStream input) { this.input = input; }
 
@@ -120,6 +158,8 @@ public final class MjpegStream implements Runnable {
                 while (true) {
                     next.read(input);
                     synchronized (this) {
+                        if (recording != null)
+                            recording.offer(next, (System.nanoTime() - recordingStart) / 1000);
                         Jpeg recycle = pending;
                         if (recycle == null) {
                             recycle = spare;
@@ -133,6 +173,7 @@ public final class MjpegStream implements Runnable {
             } catch (IOException e) {
                 synchronized (this) {
                     failure = e;
+                    if (recording != null) detach(recording);
                     notifyAll();
                 }
             }
@@ -171,6 +212,7 @@ public final class MjpegStream implements Runnable {
                 activeSocket = raw;
                 if (!running) return;
                 Reader reader = new Reader(openStream(raw));
+                connection = reader;
                 // Closing the socket on stop or reconnect unblocks this reader.
                 new Thread(reader, "iFruit-MJPEG").start();
                 Jpeg jpeg = null;
@@ -213,6 +255,7 @@ public final class MjpegStream implements Runnable {
                     listener.onState(this, message == null ? "Stream unavailable" : message, false);
                 }
             } finally {
+                connection = null;
                 activeSocket = null;
             }
             synchronized (this) {
@@ -232,6 +275,7 @@ public final class MjpegStream implements Runnable {
         String request = "GET " + endpoint.path + " HTTP/1.1\r\n"
                 + "Host: " + endpoint.authority + "\r\n"
                 + (client.authHeader == null ? "" : "Authorization: " + client.authHeader + "\r\n")
+                + "X-iFruit-Camera-Timing: 1\r\n"
                 + "Accept: multipart/x-mixed-replace\r\n"
                 + "Connection: close\r\n\r\n";
         out.write(request.getBytes(StandardCharsets.US_ASCII));
@@ -242,7 +286,7 @@ public final class MjpegStream implements Runnable {
         return response.content(in);
     }
 
-    private static Bitmap decode(byte[] data, int len, BitmapFactory.Options opts, Bitmap reuse)
+    static Bitmap decode(byte[] data, int len, BitmapFactory.Options opts, Bitmap reuse)
             throws IOException {
         // Compressed size alone does not bound the memory needed to decode an image.
         // Parse SOF dimensions directly in Java to avoid invoking the native decoder twice per frame.

@@ -4,6 +4,7 @@ import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
@@ -23,7 +24,7 @@ import java.nio.ByteBuffer;
 
 import static com.gta6.ifruit.ClipPolicy.SIDE;
 
-/** Records the game's square viewfinder only. Two reusable buffers bound producer memory.
+/** Records the game's square viewfinder only. Compressed samples bypass the UI queue.
  * The encoder never holds a lease on a stream bitmap or blocks presentation on disk I/O. */
 final class CameraClip {
     interface Result { void finished(Uri clip, String message); }
@@ -31,42 +32,29 @@ final class CameraClip {
     private final Context app;
     private final Result result;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final Bitmap[] pixels = new Bitmap[2];
-    private final Canvas[] canvas = new Canvas[2];
-    private int write;
-    private long nextUs = -1, offered = -1;
-    private boolean stopping;
-    private final long start = SystemClock.elapsedRealtimeNanos();
+    private final ClipQueue queue;
+    private final Bitmap pixels = Bitmap.createBitmap(SIDE, SIDE, Bitmap.Config.ARGB_8888);
+    private final Canvas canvas = new Canvas(pixels);
+    private static final android.graphics.Rect CROP = new android.graphics.Rect(0, 0, SIDE, SIDE);
+    private MjpegStream.Reader source;
 
     CameraClip(Context context, long route, Result result) {
         this.route = route;
         this.app = context.getApplicationContext();
         this.result = result;
-        for (int i = 0; i < 2; i++) {
-            pixels[i] = Bitmap.createBitmap(SIDE, SIDE, Bitmap.Config.ARGB_8888);
-            canvas[i] = new Canvas(pixels[i]);
-        }
+        queue = new ClipQueue(route);
     }
 
-    void begin(Bitmap initial) {
-        offer(initial);
+    void begin(Bitmap initial, MjpegStream.Reader reader) {
+        // The first frame is the picture the user saw when pressing Record.
+        canvas.drawBitmap(initial, CROP, CROP, null);
+        source = reader;
+        reader.attach(queue);
         new Thread(this::save, "iFruit Camera").start();
     }
 
-    synchronized void offer(Bitmap frame) {
-        long us = (SystemClock.elapsedRealtimeNanos() - start) / 1000;
-        if (stopping || (offered >= 0 && us - offered < 32_000)) return;
-        // An explicit rectangle bypasses bitmap density scaling. No app controls or lower panel.
-        canvas[write].drawBitmap(frame, CROP, CROP, null);
-        nextUs = offered = us;
-        notifyAll();
-    }
-
-    private static final android.graphics.Rect CROP = new android.graphics.Rect(0, 0, SIDE, SIDE);
-
-    synchronized void stop() {
-        stopping = true;
-        notifyAll();
+    void stop() {
+        source.detach(queue);
     }
 
     private static boolean space() {
@@ -110,7 +98,7 @@ final class CameraClip {
                 try { store.delete(row, null, null); }
                 catch (RuntimeException ignored) { /* remains pending for MediaStore expiry */ }
             }
-            for (Bitmap b : pixels) b.recycle();
+            pixels.recycle();
         }
         Uri uri = saved;
         String notice = message;
@@ -132,31 +120,39 @@ final class CameraClip {
                 MediaMuxer mux = new MediaMuxer(file.getFileDescriptor(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
                 try {
                     Output output = new Output(codec, mux);
-                    long checkAt = 0;
+                    long checkAt = 1_000_000;
                     boolean low = false;
-                    while (true) {
-                        int slot;
-                        long pts;
-                        synchronized (this) {
-                            while (nextUs < 0 && !stopping) wait();
-                            if (nextUs < 0) break;
-                            slot = write;
-                            write ^= 1;
-                            pts = nextUs;
-                            nextUs = -1;
-                        }
-                        if (pts >= checkAt) {
-                            if (!space()) { low = true; break; }
-                            checkAt = pts + 1_000_000;
-                        }
-                        surface.submit(pixels[slot], pts * 1000);
+                    BitmapFactory.Options opts = new BitmapFactory.Options();
+                    opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+                    opts.inMutable = true;
+                    Bitmap decoded = null;
+                    try {
+                        surface.submit(pixels, 0);
                         output.drain(false);
+                        ClipQueue.Sample slot = new ClipQueue.Sample();
+                        while ((slot = queue.take(slot)) != null) {
+                            if (slot.ptsUs >= checkAt) {
+                                if (!space()) { low = true; break; }
+                                checkAt = slot.ptsUs + 1_000_000;
+                            }
+                            decoded = MjpegStream.decode(slot.bytes, slot.length, opts, decoded);
+                            if (decoded == null || decoded.getWidth() != SIDE || decoded.getHeight() != SIDE * 2)
+                                break;
+                            canvas.drawBitmap(decoded, CROP, CROP, null);
+                            surface.submit(pixels, slot.ptsUs * 1000);
+                            output.drain(false);
+                        }
+                    } finally {
+                        if (decoded != null) decoded.recycle();
                     }
                     codec.signalEndOfInputStream();
                     output.drain(true);
                     if (!ClipPolicy.playable(output.count, output.last - output.first, output.key))
                         throw new TooShort();
                     mux.stop();
+                    android.util.Log.i("iFruit", "Camera clip received=" + queue.received
+                            + " timed=" + queue.timed + " sampled=" + queue.sampled
+                            + " overflow=" + queue.overflow + " encoded=" + output.count);
                     return low;
                 } finally { mux.release(); }
             }

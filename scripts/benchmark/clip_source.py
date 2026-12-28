@@ -1,0 +1,100 @@
+"""Replay 300 game pictures at 25 Hz, optionally releasing six at a time.
+
+This is a synthetic loopback game endpoint for the native relay. Supply a private
+test config and a square MP4. Never use a live game config or a public listener.
+"""
+import argparse
+import io
+import json
+import socket
+import subprocess
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from PIL import Image
+
+
+def pictures(path):
+    cmd = ["ffmpeg", "-v", "error", "-threads", "2", "-i", path, "-an", "-vf",
+           "scale=512:512", "-frames:v", "300", "-enc_time_base", "demux", "-fps_mode", "passthrough",
+           "-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE) as decoder:
+        for _ in range(300):
+            pixels = decoder.stdout.read(512 * 512 * 3)
+            if len(pixels) != 512 * 512 * 3:
+                raise ValueError("Supply at least 300 game frames")
+            image = Image.new("RGB", (512, 1024), "#ff00ff")
+            image.paste(Image.frombytes("RGB", (512, 512), pixels))
+            jpeg = io.BytesIO()
+            image.save(jpeg, format="JPEG", quality=78)
+            yield jpeg.getvalue()[2:]
+        if decoder.wait():
+            raise RuntimeError("Failed to decode clip")
+
+
+def part(jpeg, us):
+    markers = b"\xff\xd8\xff\xef\x00\x10IFRT1:00000031\xff\xef\x00\x14IFTS1:%012X" % us
+    return (b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n"
+            % (len(markers) + len(jpeg)) + markers + jpeg + b"\r\n")
+
+
+class Fixture(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        if self.headers.get("Authorization") != self.server.auth:
+            self.send_error(401)
+            return
+        path = self.path.split("?")[0]
+        if path == "/internal/android":
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"0")
+        elif path == "/stream":
+            self.send_response(200)
+            self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+            self.send_header("X-iFruit-Framing", "jpeg-v1")
+            self.end_headers()
+            self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            start = time.monotonic()
+            index = 0
+            try:
+                while True:
+                    batch = 6 if self.server.burst.exists() else 1
+                    deadline = start + (index + batch - 1) * .04
+                    time.sleep(max(0, deadline - time.monotonic()))
+                    self.wfile.write(b"".join(part(self.server.images[i % 300], i * 40000)
+                                              for i in range(index, index + batch)))
+                    index += batch
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+        elif path in ("/api/status", "/api/lock", "/api/unlock", "/api/look"):
+            status = dict(ok=True, game_hooked=True, unlocked=True, batch_input=True, phone_visible=True,
+                          viewer=True, camera=True, touch=True, ws=False, header_auth=True,
+                          frame_routes=True, scoped_input=True, route_id=49)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(status).encode())
+        else:
+            self.send_error(404)
+
+    do_POST = do_GET
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("clip", type=Path)
+    parser.add_argument("config", type=Path)
+    parser.add_argument("--burst", type=Path, default=Path("burst"))
+    parser.add_argument("--port", type=int, default=28768)
+    args = parser.parse_args()
+    creds = json.loads(args.config.read_text())
+    with ThreadingHTTPServer(("127.0.0.1", args.port), Fixture) as game:
+        game.auth = "Bearer " + creds["token"] + ":" + creds["pin"]
+        game.images = list(pictures(args.clip))
+        game.burst = args.burst
+        print("300 frames ready", flush=True)
+        game.serve_forever()

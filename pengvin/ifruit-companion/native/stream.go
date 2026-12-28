@@ -10,41 +10,85 @@ import (
 	"time"
 )
 
-// One part can be in flight and one waiting. Continue draining the local
-// socket when Wi-Fi slows down, replacing only complete, unsent parts.
+// Normally only one complete part may wait behind the one in flight.
+// A recording-capable viewer can also accept a short burst of timestamped
+// camera pictures. Never wait to assemble a burst or block the local reader.
+type picture struct {
+	part []byte
+	at   time.Time
+}
+
+const cameraWindow = 32 * time.Millisecond
+const maxBurst = 8
+
+// Return the eight-byte route tag only for a small, timed camera picture.
+// The bridge uses a fixed native part header and a decimal length.
+func cameraRoute(part []byte) string {
+	if len(part) > 96<<10 {
+		return ""
+	}
+	_, jpeg, ok := bytes.Cut(part, []byte("\r\n\r\n"))
+	if !ok || len(jpeg) < 46 || !bytes.HasPrefix(jpeg, []byte("\xff\xd8\xff\xef\x00\x10IFRT1:")) ||
+		!bytes.HasPrefix(jpeg[20:], []byte("\xff\xef\x00\x14IFTS1:")) || jpeg[42] != 0xff {
+		return ""
+	}
+	return string(jpeg[12:20])
+}
+
 type videoBody struct {
 	io.ReadCloser
-	pending  chan []byte
+	pending  chan picture
 	done     chan struct{}
 	current  []byte
 	err      error
 	preamble bool
 }
 
-func latestStream(body io.ReadCloser) *videoBody {
-	s := &videoBody{ReadCloser: body, pending: make(chan []byte, 1), done: make(chan struct{})}
+func latestStream(body io.ReadCloser, camera bool) *videoBody {
+	capacity := 1
+	if camera {
+		capacity = maxBurst
+	}
+	s := &videoBody{ReadCloser: body, pending: make(chan picture, capacity), done: make(chan struct{})}
 	go func() {
 		defer close(s.done)
 		defer close(s.pending)
 		r := bufio.NewReader(body)
+		var lastRoute string
+		var last time.Time
 		for {
 			part, err := readNativePart(r)
 			if err != nil {
 				s.err = err
 				return
 			}
-			select {
-			case <-s.pending:
-			default:
+			route := ""
+			if camera {
+				route = cameraRoute(part)
 			}
-			s.pending <- part
+			now := time.Now()
+			keep := 0
+			if route != "" && route == lastRoute && now.Sub(last) < cameraWindow {
+				keep = capacity - 1
+			}
+			// Only this goroutine writes. A concurrent reader can only free space.
+		discard:
+			for len(s.pending) > keep {
+				select {
+				case <-s.pending:
+				default:
+					break discard
+				}
+			}
+			s.pending <- picture{part, now}
+			lastRoute, last = route, now
 		}
 	}()
 	return s
 }
 
 func (s *videoBody) Read(p []byte) (int, error) {
-	if len(s.current) == 0 {
+	for len(s.current) == 0 {
 		// Android times out silent sockets after 3.5 s. Keep the same
 		// subscription through loading so a disconnect cannot cancel wake.
 		// Empty MIME preamble lines are legal before the first boundary.
@@ -59,7 +103,10 @@ func (s *videoBody) Read(p []byte) (int, error) {
 				return 0, s.err
 			}
 			s.preamble = false
-			s.current = part
+			if len(s.pending) != 0 && time.Since(part.at) >= cameraWindow {
+				continue
+			}
+			s.current = part.part
 		case <-pulse:
 			s.current = []byte("\r\n")
 		}

@@ -453,6 +453,84 @@ public final class TransportTest {
         }
     }
 
+    private static MjpegStream.Jpeg cameraFrame(long time) {
+        MjpegStream.Jpeg f = new MjpegStream.Jpeg();
+        byte ff = (byte) 0xff;
+        java.io.ByteArrayOutputStream jpg = new java.io.ByteArrayOutputStream();
+        jpg.writeBytes(new byte[]{ff, (byte) 0xd8, ff, (byte) 0xef, 0, 0x10});
+        jpg.writeBytes("IFRT1:00000031".getBytes(US_ASCII));
+        if (time >= 0) {
+            jpg.writeBytes(new byte[]{ff, (byte) 0xef, 0, 0x14});
+            jpg.writeBytes(String.format("IFTS1:%012X", time).getBytes(US_ASCII));
+        }
+        jpg.writeBytes(new byte[]{ff, (byte) 0xc0, 0, 0x0b, 8, 4, 0, 2, 0, 1, 1, 0x11, 0, ff, (byte) 0xd9});
+        f.bytes = jpg.toByteArray();
+        f.length = f.bytes.length;
+        return f;
+    }
+
+    private static void clipBurst() throws Exception {
+        ClipQueue queue = new ClipQueue(49);
+        MjpegStream.Jpeg jpeg = cameraFrame(0xABCDEF012345L);
+        assert jpeg.publishedUs() == 0xABCDEF012345L;
+        jpeg.length = 42;
+        assert jpeg.publishedUs() == -1;
+        jpeg.length = jpeg.bytes.length;
+        jpeg.bytes[34] = 'G';
+        assert jpeg.publishedUs() == -1;
+        assert cameraFrame(-1).publishedUs() == -1;
+        for (int i = 0; i < 9; i++) {
+            MjpegStream.Jpeg packet = cameraFrame(44_000_000 + i * 40_000);
+            queue.offer(packet, i == 0 ? 40_000 : 360_000);
+            packet.bytes[12] = 'F';
+        }
+        queue.offer(cameraFrame(44_320_000), 362_000);
+        queue.offer(cameraFrame(900_000_000), 400_000);
+        queue.offer(cameraFrame(-1), 440_000);
+        MjpegStream.Jpeg unrelated = cameraFrame(44_440_000);
+        unrelated.bytes[19] = '2';
+        queue.offer(unrelated, 480_000);
+        queue.offer(cameraFrame(-1), 520_000);
+        ClipQueue.Sample slot = new ClipQueue.Sample();
+        for (int i = 1; i <= 11; i++) {
+            slot = queue.take(slot);
+            assert slot.ptsUs == i * 40_000 : slot.ptsUs;
+            assert slot.bytes[12] == '0';
+        }
+        assert queue.take(slot) == null : "another route entered the movie";
+        assert queue.overflow == 0;
+        queue = new ClipQueue(49);
+        for (int i = 1; i <= 60; i++) queue.offer(cameraFrame(i * 16_667), i * 16_667);
+        assert queue.sampled == 30 && queue.overflow == 30 - ClipQueue.CAPACITY;
+        slot = queue.take(slot);
+        assert slot.ptsUs == (31 - ClipQueue.CAPACITY) * 33_334;
+        queue.close();
+
+        // One burst delivered while the live decoder is stalled. Its queue
+        // coalesces all but the newest part. The recorder retains their spacing.
+        java.io.ByteArrayOutputStream burst = new java.io.ByteArrayOutputStream();
+        for (int i = 0; i < 8; i++) {
+            byte[] data = cameraFrame(i * 40_000).bytes;
+            burst.writeBytes(("--frame\r\nContent-Length: " + data.length + "\r\n\r\n").getBytes(US_ASCII));
+            burst.writeBytes(data);
+            burst.writeBytes("\r\n".getBytes(US_ASCII));
+        }
+        MjpegStream.Reader reader = new MjpegStream.Reader(new ByteArrayInputStream(burst.toByteArray()));
+        queue = new ClipQueue(49);
+        reader.attach(queue);
+        reader.run();
+        assert reader.take(null).publishedUs() == 280_000;
+        long previous = -1;
+        int count = 0;
+        slot = new ClipQueue.Sample();
+        while ((slot = queue.take(slot)) != null) {
+            if (previous >= 0) assert slot.ptsUs - previous == 40_000;
+            previous = slot.ptsUs;
+            count++;
+        }
+        assert count >= 7;
+    }
+
     private static void jpegRoutes() throws IOException {
         final byte ff = (byte) 0xFF;
         byte[] tagged = {
@@ -1149,6 +1227,7 @@ public final class TransportTest {
         latestDuringSlowDecode();
         jpegDimensions();
         jpegRoutes();
+        clipBurst();
         assert body(CHUNKED + "2;ext=1\r\n{}\r\n0\r\nTrailer: ok\r\n\r\n").equals("{}");
         reject(() -> body("HTTP/1.1 200 OK\r\nContent-Length: 100000\r\n\r\n" + "a".repeat(100000)));
         reject(() -> body("HTTP/1.0 200 OK\r\n\r\n" + "a".repeat(100000)));
