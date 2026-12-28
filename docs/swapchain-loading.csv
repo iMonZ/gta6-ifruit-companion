@@ -1,0 +1,5 @@
+profile,callbacks,gaps_over50,with_host_gap,longest_gap_ms,gap_start_ms,prior_callback_us,frames_in_gap,max_frame_in_gap_ms,host_frames,host_over50,slowest_frame_ms,slowest_frame_present_ms,slowest_frame_prep_ms,slowest_frame_pre_prep_ms
+ref,2109,12,7,1082.2,132.1,48,65,20.8,2105,8,388.8,0.0,373.4,0.2
+host,2253,11,4,934.0,131.6,31,56,17.7,2348,4,156.7,0.3,140.4,0.2
+both,2031,14,6,1483.1,133.7,36,89,17.8,2124,11,521.1,0.1,507.1,0.2
+swap,2017,11,5,1050.1,133.3,52,63,19.2,2122,6,664.1,203.1,14.4,430.9

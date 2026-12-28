@@ -13,7 +13,11 @@ if [[ ${VODKA_HOST_SERVICE:-0} != 1 && (
       ${XDG_SESSION_DESKTOP:-} == gamescope) ]]; then
     unit="vodka-steam-$BASHPID"
     host_environment=(--setenv=VODKA_HOST_SERVICE=1 "--setenv=VODKA_STEAM_APP_ID=${SteamAppId:-0}")
-    for variable in DISPLAY WAYLAND_DISPLAY XAUTHORITY XDG_SESSION_DESKTOP XDG_CURRENT_DESKTOP XDG_SESSION_TYPE HYPRLAND_INSTANCE_SIGNATURE SDL_GAMECONTROLLERCONFIG; do
+    # Steam shortcut overrides are local to this process. Forward each
+    # present setting independently, including an explicit zero.
+    for variable in DISPLAY WAYLAND_DISPLAY XAUTHORITY XDG_SESSION_DESKTOP XDG_CURRENT_DESKTOP \
+                    XDG_SESSION_TYPE HYPRLAND_INSTANCE_SIGNATURE SDL_GAMECONTROLLERCONFIG \
+                    LARP_PRESENT_MAX_INFLIGHT VKD3D_SWAPCHAIN_LATENCY_FRAMES; do
         if [[ -v "$variable" ]]; then
             host_environment+=("--setenv=$variable=${!variable}")
         fi
@@ -59,13 +63,18 @@ fi
 # The host reads this once, before the first asynchronous Present. Set
 # it in the launch environment, including after the Steam service hop.
 # This affects the entire title. Opt in per run and leave other profiles alone.
-if [[ ${1:-} == --one-present ]]; then
+if [[ ${1:-} == --runner-limit ]]; then
+    # Reproduce the runner-only trial with Proton at its tested reference value.
+    export LARP_PRESENT_MAX_INFLIGHT=1
+    export VKD3D_SWAPCHAIN_LATENCY_FRAMES=3
+    shift
+elif [[ ${1:-} == --one-present ]]; then
     export LARP_PRESENT_MAX_INFLIGHT=1
     # Keep one extra slot for overlap at the Proton swapchain.
     export VKD3D_SWAPCHAIN_LATENCY_FRAMES=2
     shift
 fi
-if (( $# )); then fail "Usage: Play-Vodka.sh [--fullscreen] [--stock|--ifruit] [--one-present]"; fi
+if (( $# )); then fail "Usage: Play-Vodka.sh [--fullscreen] [--stock|--ifruit] [--runner-limit|--one-present]"; fi
 
 [[ -x "$vice_launcher" && -f "$port_dir/app/run-vicelauncher.cmd" &&
    -f "$port_dir/app/vodka.exe" && -d "$port_dir/app/mods" ]] ||

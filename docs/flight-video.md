@@ -1,5 +1,7 @@
 # Vodka presentation, game stalls and REDMAGIC recovery
 
+The [follow-up comparison](swapchain.md) changes each presentation setting independently and records callback gaps during loading separately from gameplay.
+
 ## Changes
 
 **Android.** [ShareDatagram](../android/src/com/gta6/ifruit/ShareDatagram.java) can probe for a clean picture after two outstanding pictures and 80 ms of silence. If the relay still needs a refresh for a later picture, the first retry can advance to 30 ms after the request. Subsequent retries retain the backoff. The test checks sequence order, silence, reset and persistent failure. This policy runs on both phones.

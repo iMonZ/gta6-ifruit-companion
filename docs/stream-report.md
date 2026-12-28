@@ -17,7 +17,20 @@ Each row is the report read from the Android UI after single-app capture ended. 
 
 The second session on each handset contained no stale UDP row. The JPEG-only report also contained no encoder times. In the forced modes, the desktop replay strip changed in-game, with 30 distinct decoded symbols from 30 observations on REDMAGIC and 26 from 30 on Fold7. These checks confirm changing content. They do not establish display latency. For synchronized measurements see the [frame-age study](flight-video.md).
 
-The physical tests verified the last-session report on PengVIn. They did not cover opening the report while a whole-screen capture remains active, Vodka reporting, physical folding, energy consumption or touch-to-visible latency. The later control-sheet HTTP timing expiry is covered by the transport fixture. The installed phone applications and live saves were left in place, and the temporary applications were removed.
+## Vodka follow-up with build 31
+
+Both phones used a separate build 31 preview with the instrumented 0.9.0 Vodka host and relay from the [presentation study](swapchain.md). Each phone used a new pairing code from the in-game Android tile. The harness decoded the game image, checked the host and live certificate fingerprint, then passed the link to the preview. Each repeated redemption returned HTTP 403. This exercised link handling and confirmation without using the phones' camera scanners.
+
+The router, ADB arrangement and moving replay were the same as in the presentation study. After single-app sharing stopped, **Last stream** reported these results for Auto. The encoder and feedback columns use the last 256 H.264 samples in ms, median / p95.
+
+| Handset | Seconds | JPEG sent | Encrypted UDP H.264 sent | Mbit/s | Encoder | Feedback | Refresh replies |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| REDMAGIC | 26.1 | 5 | 643 | 1.73 | 17.6 / 20.5 | 32.1 / 67.9 | 2 |
+| Fold7 | 26.2 | 5 | 648 | 1.85 | 10.6 / 12.0 | 30.9 / 38.4 | 0 |
+
+Within these sessions, the relay assembled 579 pictures in 23.181 s on REDMAGIC and 577 in 23.090 s on Fold7. Four in-game desktop observations per phone showed successive replay timestamp advances of 5.770, 5.796 and 5.793 s on REDMAGIC and 5.764, 5.797 and 5.725 s on Fold7. These sparse samples establish motion. Feedback ends when the phone reads a reply. Both reports correctly say that display time is unknown.
+
+The checks did not cover opening the report during whole-screen capture, physical folding, energy consumption or touch-to-visible latency. The later control-sheet HTTP timing expiry is covered by the transport fixture. The installed phone applications and live saves were left in place, and the temporary applications were removed.
 
 ## Upgrade check
 

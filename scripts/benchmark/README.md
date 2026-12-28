@@ -435,3 +435,39 @@ IFRUIT_TEST_BUNDLED_APK=1 /usr/bin/python3 android/tests/handset_emulator.py
 ```
 
 The first two mixed-pan lines use stabilization. The last two have smoothing disabled. The reported amplitude comes from the 8 Hz component of the received motion commands over two seconds. Arrival time includes batching and host scheduling. Check the command counts and both directions before comparing builds.
+
+## Independent Vodka presentation settings
+
+The [presentation comparison](../../docs/swapchain.md) varies two settings separately. The compressed input contains numeric timing traces for each launch. To regenerate the tables from the repository root, run the following with NumPy installed.
+
+```bash
+report=$(mktemp -d)
+python3 scripts/benchmark/swapchain.py docs/swapchain-input.json.gz "$report"
+for table in runs effects loading; do
+    cmp "$report/swapchain-$table.csv" "docs/swapchain-$table.csv"
+done
+```
+
+For a new trial, save a separate Proton log per launch with `VKD3D_DEBUG=info`. Run `python3 scripts/benchmark/swapchain.py --check-log /path/to/proton.log` to print the game's buffer count and maximum latency in frames. The parser matches creation and synchronization on the same process and thread. It ignores auxiliary 64 × 64 surfaces, requires a 3840 × 2160 surface for this experiment and rejects missing or conflicting latency records. Check the running game's `LARP_PRESENT_MAX_INFLIGHT` separately. That value is a requested limit. Neither the Proton log nor the GPU timestamp probe measures the number of unfinished runner presents.
+
+### Input format
+
+The input has two sections. `startup` contains the first 45 seconds of callback and frame rows per launch, relative to the first callback. Each `vod-<profile><repeat>-<phone>-auto` entry in `trials` contains one recorder window. Profiles are `ref`, `host`, `both` and `swap`. Each phone (`f` Fold7, `r` REDMAGIC) has repeats 1 and 2. Times are relative to the first recorder traffic read unless specified below. No QR codes, phone identifiers, footage or game frames are required.
+
+| Field | Columns or meaning |
+| --- | --- |
+| `profile` | Runner SHA-256, runner limit, Proton latency, swapchain width, height and buffer count |
+| `duration_us`, `samples`, `clock_us` | Recorder span, desktop observation count and six phone clock probe round trips in µs |
+| `observed` | Matched sample index, replay stamp relative to the first match in ms, frame age in µs, capture duration in µs and desktop midpoint in µs |
+| `frames` | Host log time in µs followed by the twelve interval and work durations in ms from `hitch` above |
+| `ticks` | Callback entry in µs, callback duration in µs, thread number and cumulative thread CPU time in µs |
+| `gpu` | Probe time in µs, revision, submission wait, barriers and copy, calibration span and calibration offset in µs. Results can arrive out of order. |
+| `pressure` | Elapsed ms from first pressure read, available KiB, swap pages in and out, then memory, I/O and CPU pressure counters in µs (some and full). All counters start at zero. |
+| `sent` | Sequence, capture stamp in ms relative to the first observed replay stamp, full AVC payload length including headers, replay stamp in ms relative to that same origin |
+| `received` | Sequence, relative capture stamp in ms, payload length and relay assembly time in µs |
+| `udp_bytes`, `tls_bytes` | Received UDP bytes and change in the TCP receive counter for this phone |
+| `udp_pictures`, `tcp_pictures`, `refreshes` | Motion pictures by transport and requests for a refresh |
+
+For each Android upload, match successive input, encoder output and UDP write records from the preview. Require the same codec presentation timestamp on input and output. Get the full encoded size from the rate record for that timestamp. Use the UDP sequence number, capture stamp and payload size to identify the corresponding relay completion. Only a unique replay stamp can identify which transmission appeared on the desktop. Measure to the first matched desktop observation and omit ambiguous or unobserved pictures. This interval uses the desktop clock at both ends. The first two columns of `epoch` are used to translate desktop monotonic time into the relay's wall time.
+
+The analysis reuses the existing GPU calibration and callback overlap checks. Frame age includes repeat observations. The effects table uses the mean of each pair of run statistics so a faster desktop cannot give one window extra weight. The two runner contrasts hold Proton at three and two frames respectively. The two Proton contrasts hold the runner limit at zero and one respectively. Each difference subtracts the less constrained setting from the more constrained setting.
