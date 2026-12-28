@@ -117,7 +117,12 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     // draws its own buttons; gyro aiming sends rotation deltas to /api/look.
     private LinearLayout cameraBar;
     private final VolumeShutter volumeKeys = new VolumeShutter();
-    private CheckBox volumeShutter;
+    private CheckBox volumeShutter, volumeRecord;
+    private boolean volumeRecordEnabled;
+    private Button record, review;
+    private CameraClip clip;
+    private boolean saving;
+    private long recordingAt;
     private boolean volumeShutterEnabled;
     private Button camGyro, camGyroGear;
     private boolean cameraMode, gyroOn = true, gyroListening, haveOrientation;
@@ -297,6 +302,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         });
         smooth = findViewById(R.id.chkSmooth);
         volumeShutter = findViewById(R.id.chkVolumeShutter);
+        volumeRecord = findViewById(R.id.chkVolumeRecord);
         phoneWeaponChk = findViewById(R.id.chkPhoneWeapon);
         connect = findViewById(R.id.connectBtn);
         density = getResources().getDisplayMetrics().density;
@@ -428,6 +434,11 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
             return true;
         });
         cameraBar = findViewById(R.id.cameraBar);
+        record = findViewById(R.id.camRecord);
+        review = findViewById(R.id.camReview);
+        review.setOnClickListener(v -> reviewClip());
+        bindCameraButton(R.id.camRecord, "record");
+        updateRecorder();
         camGyro = findViewById(R.id.camGyro);
         camGyroGear = findViewById(R.id.camGyroGear);
         updateGyroGear();
@@ -493,7 +504,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         touch.setDensity(density);
         notices.resize();
         int width = getResources().getDisplayMetrics().widthPixels;
-        for (View panel : new View[]{sheet, findViewById(R.id.form)}) {
+        for (View panel : new View[]{sheet, findViewById(R.id.form), cameraBar}) {
             ViewGroup.LayoutParams params = panel.getLayoutParams();
             params.width = width > 550*density ? (int)(520*density) : ViewGroup.LayoutParams.MATCH_PARENT;
             panel.setLayoutParams(params);
@@ -692,6 +703,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
             notices.interruptPromptTap();
             audio.silence();
             cancelGesture();
+            finishClip();
             // A dialog or system shade can take focus without pausing us.
             if (cameraMode) stopGyro();
             stopWeaponSensors();
@@ -715,6 +727,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     private void applyPreferences() {
         stabilize = prefs.getBoolean("smooth_camera", true);
         volumeShutterEnabled = prefs.getBoolean("volume_shutter", false);
+        volumeRecordEnabled = prefs.getBoolean("volume_record", false);
         touch.setNaturalScroll(Config.naturalScroll(this));
         overlay.setOverlayEnabled(Config.showOverlay(this));
         hapticsEnabled = Config.hapticsEnabled(this);
@@ -759,6 +772,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         handset.setChecked(prefs.getBoolean("handset", false));
         smooth.setChecked(prefs.getBoolean("smooth_camera", true));
         volumeShutter.setChecked(prefs.getBoolean("volume_shutter", false));
+        volumeRecord.setChecked(prefs.getBoolean("volume_record", false));
         phoneWeaponChk.setChecked(Config.phoneWeaponEnabled(this));
         stopWeaponSensors();
         setupMsg.setVisibility(View.GONE);
@@ -810,6 +824,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
                             hints.isChecked(), portrait.isChecked(), phoneWeaponChk.isChecked());
                     prefs.edit().putBoolean("smooth_camera", smooth.isChecked())
                             .putBoolean("volume_shutter", volumeShutter.isChecked())
+                            .putBoolean("volume_record", volumeRecord.isChecked())
                             .putBoolean("follow_game", followGame.isChecked())
                             .putBoolean("handset", handset.isChecked()).apply();
                     stopService(new Intent(this, HandsetService.class));
@@ -1071,6 +1086,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         notices.stop(sleeping && session != null);
         closeControls();
         cancelGesture();
+        finishClip();
         cameraMode = false;
         if (cameraBar != null) cameraBar.setVisibility(View.GONE);
         stopGyro();
@@ -1550,6 +1566,10 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         fitPage(current.status, next);
         if (displayed != null) displayed.release();
         displayed = next;
+        if (clip != null && !saving) {
+            if (recordable(clip.route)) clip.offer(next.image);
+            else finishClip();
+        }
         if (standby.getVisibility() == View.VISIBLE) {
             standby.setVisibility(View.GONE);
             applyCameraMode(current.status.camera && canTouch());
@@ -1932,7 +1952,8 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         int code = event.getKeyCode();
         if (code != KeyEvent.KEYCODE_VOLUME_UP && code != KeyEvent.KEYCODE_VOLUME_DOWN)
             return super.dispatchKeyEvent(event);
-        boolean ready = volumeShutterEnabled && !event.isCanceled() && cameraMode
+        boolean video = code == KeyEvent.KEYCODE_VOLUME_DOWN && volumeRecordEnabled;
+        boolean ready = (volumeShutterEnabled || video) && !event.isCanceled() && cameraMode
                 && hasWindowFocus() && !editing && !sleeping && liveScreen()
                 && cameraBar.isShown() && !standby.isShown() && !controls.isShown()
                 && !galleryOverlay.isOpen() && !captureToast.isShown()
@@ -1940,7 +1961,10 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
                 && VolumeShutter.ready(session, cameraRoute, event.getDownTime(), now());
         VolumeShutter.Result result = volumeKeys.key(code, event.getAction(), event.getDownTime(),
                 event.getRepeatCount(), ready);
-        if (result == VolumeShutter.Result.TAKE) cameraAction("take");
+        if (result == VolumeShutter.Result.TAKE) {
+            if (video) toggleClip();
+            else cameraAction("take");
+        }
         return result != VolumeShutter.Result.PASS || super.dispatchKeyEvent(event);
     }
 
@@ -1955,14 +1979,110 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         button.setOnClickListener(v -> {
             Object started = v.getTag();
             v.setTag(null);
-            if (v.isShown() && (started == null || started.equals(gyroGeneration))) cameraAction(action);
+            if (!v.isShown() || (started != null && !started.equals(gyroGeneration))) return;
+            if ("record".equals(action)) toggleClip();
+            else cameraAction(action);
         });
+    }
+
+    private boolean recordable(long route) {
+        return cameraMode && hasWindowFocus() && !editing && !sleeping && canTouch()
+                && cameraBar.isShown() && !controls.isShown() && !galleryOverlay.isOpen()
+                && ClipPolicy.matches(session, route, displayed.route,
+                    displayed.image.getWidth(), displayed.image.getHeight(), now());
+    }
+
+    private void toggleClip() {
+        if (saving) return;
+        if (clip != null) {
+            finishClip();
+            return;
+        }
+        if (displayed == null || !recordable(displayed.route)) {
+            Toast.makeText(this, "Waiting for a verified camera frame · check the game plugin",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        clip = new CameraClip(this, displayed.route, (uri, notice) -> {
+            if (uri != null) prefs.edit().putString("last_clip", uri.toString()).apply();
+            clip = null;
+            saving = false;
+            main.removeCallbacks(clipTick);
+            Toast.makeText(getApplicationContext(), notice, Toast.LENGTH_LONG).show();
+            if (!isDestroyed()) updateRecorder();
+        });
+        recordingAt = now();
+        clip.begin(displayed.image);
+        feedback(HapticFeedbackConstants.VIRTUAL_KEY);
+        updateRecorder();
+        record.announceForAccessibility("Recording video");
+        main.postDelayed(clipTick, 250);
+    }
+
+    private final Runnable clipTick = new Runnable() {
+        @Override public void run() {
+            if (clip == null || saving) return;
+            if (!recordable(clip.route)) { finishClip(); return; }
+            updateRecorder();
+            main.postDelayed(this, 250);
+        }
+    };
+
+    private void finishClip() {
+        if (clip == null || saving) return;
+        saving = true;
+        main.removeCallbacks(clipTick);
+        clip.stop();
+        updateRecorder();
+        record.announceForAccessibility("Recording stopped");
+    }
+
+    private void updateRecorder() {
+        boolean active = clip != null && !saving;
+        long seconds = (now() - recordingAt) / 1000;
+        String label = saving ? "Saving…" : active
+                ? String.format(Locale.US, "■ Stop %02d:%02d", seconds / 60, seconds % 60)
+                : "● Record";
+        if (!label.contentEquals(record.getText())) {
+            record.setText(label);
+            record.setContentDescription(saving ? "Saving video" : active
+                    ? "Stop recording, " + seconds + " seconds" : "Record silent game video");
+        }
+        record.setActivated(active);
+        record.setEnabled(!saving);
+        review.setEnabled(clip == null && prefs.contains("last_clip"));
+        review.setAlpha(review.isEnabled() ? 1f : .5f);
+    }
+
+    private void reviewClip() {
+        String last = prefs.getString("last_clip", null);
+        if (clip != null || last == null) return;
+        android.widget.VideoView player = new android.widget.VideoView(this);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Last clip")
+                .setView(player).setNegativeButton("Close", null)
+                .setPositiveButton("Pause", null).create();
+        dialog.setOnDismissListener(d -> player.stopPlayback());
+        dialog.show();
+        Button play = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        play.setOnClickListener(v -> {
+            if (player.isPlaying()) { player.pause(); play.setText("Play"); }
+            else { player.start(); play.setText("Pause"); }
+        });
+        player.setOnCompletionListener(v -> { player.seekTo(0); play.setText("Replay"); });
+        player.setOnErrorListener((v, what, extra) -> {
+            dialog.dismiss();
+            Toast.makeText(this, "Can’t play the last clip · check Movies/iFruit", Toast.LENGTH_LONG).show();
+            return true;
+        });
+        player.setVideoURI(Uri.parse(last));
+        player.start();
     }
 
     private void applyCameraMode(boolean on) {
         long route = on ? session.status.inputRoute() : 0L;
         if (cameraMode == on && cameraRoute == route) return;
         if (cameraMode) stopGyro();
+        finishClip();
         cameraRoute = route;
         cameraMode = on;
         camTouching = camPinching = false;
@@ -2006,6 +2126,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
             return;
         }
         closeControls();
+        finishClip();
         galleryOverlay.open(client);
     }
 

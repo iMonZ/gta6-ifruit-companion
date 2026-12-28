@@ -48,7 +48,7 @@ use crate::{HEIGHT, WIDTH};
 #[cfg(windows)]
 pub const VERSION: &str = match option_env!("IFRUIT_PLUGIN_VERSION") {
     Some(version) => version,
-    None => "0.10.0",
+    None => "0.11.0",
 };
 #[cfg(unix)]
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -396,6 +396,10 @@ impl PendingControls {
         self.app_action = None;
         self.insertion = None;
         self.editor_feedback = None;
+        self.advance_route();
+    }
+
+    pub(crate) fn advance_route(&mut self) {
         // Writers hold commands. The capture callbacks only need the ID.
         self.route_id
             .store(self.route().wrapping_add(1).max(1), Ordering::Release);

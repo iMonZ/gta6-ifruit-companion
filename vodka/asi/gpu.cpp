@@ -17,6 +17,7 @@ extern "C" void portrait_seen();
 extern "C" bool android_presenting();
 extern "C" uint64_t android_frame(uint64_t, uint64_t, void *, bool (*)(void *, const uint8_t *, size_t));
 extern "C" unsigned stream_mode();
+extern "C" unsigned viewfinder_route();
 extern "C" bool stage_hook(uintptr_t, uintptr_t, uintptr_t *);
 extern "C" void report(const char *);
 namespace {
@@ -42,6 +43,7 @@ struct Slot {
     UINT64 serial = 0, stamp = 0, capacity = 0;
     unsigned width = 0, height = 0, pitch = 0;
     DXGI_FORMAT format{};
+    unsigned route = 0;
     bool camera = false, app = false, busy = false;
 };
 Slot slots[3];
@@ -149,6 +151,7 @@ void copy(List *list, Resource *src, bool camera, const Barrier *barrier, D3D12_
         s.capacity = size;
     }
     s.camera = camera;
+    s.route = camera ? viewfinder_route() : 0;
     s.format = d.Format;
     s.pitch = pitch;
     s.width = w;
@@ -287,7 +290,7 @@ void convert(Slot &s, uint8_t *out, const uint8_t *pixels) {
     }
 }
 } // namespace
-extern "C" int read_frame(uint8_t *out) {
+extern "C" int read_frame(uint8_t *out, unsigned *route) {
     std::unique_lock lock(guard);
     Slot *best = nullptr;
     for (auto &s : slots) {
@@ -316,6 +319,7 @@ extern "C" int read_frame(uint8_t *out) {
         best->buffer->Unmap(0, &empty);
     }
     lock.lock();
+    *route = best->route;
     best->busy = false;
     return ok ? (best->app ? 2 : 1) : 0;
 }

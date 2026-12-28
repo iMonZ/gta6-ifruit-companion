@@ -94,7 +94,11 @@ pub fn stop() {
     READY.notify_all()
 }
 unsafe extern "C" {
-    fn read_frame(dst: *mut u8) -> i32;
+    fn read_frame(dst: *mut u8, route: *mut u32) -> i32;
+}
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn viewfinder_route() -> u32 {
+    crate::ifruit::VIEWFINDER_ROUTE.load(std::sync::atomic::Ordering::Acquire)
 }
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn portrait_activity() {
@@ -126,7 +130,8 @@ pub fn start_encoder() -> std::io::Result<()> {
             let mut last = vec![0; rgba.len()];
             let mut quality = 0;
             while !STOP.load(Relaxed) {
-                let frame = unsafe { read_frame(rgba.as_mut_ptr()) };
+                let mut route = 0;
+                let frame = unsafe { read_frame(rgba.as_mut_ptr(), &mut route) };
                 if frame == 0 || crate::android_tile::capture_blocked() {
                     std::thread::sleep(Duration::from_millis(if VIEWER.load(Relaxed) {
                         2
@@ -155,6 +160,11 @@ pub fn start_encoder() -> std::io::Result<()> {
                     continue;
                 }
                 let mut bytes = Vec::with_capacity(64000);
+                // Reserve room for the same APP15 marker as PengVIn. Ordinary
+                // pictures stay untagged, including the debounce interval.
+                if route != 0 {
+                    bytes.resize(18, 0);
+                }
                 let mut encoder = jpeg_encoder::Encoder::new(&mut bytes, q);
                 encoder.set_sampling_factor(jpeg_encoder::SamplingFactor::F_2_2);
                 if encoder
@@ -163,6 +173,13 @@ pub fn start_encoder() -> std::io::Result<()> {
                 {
                     if crate::android_tile::capture_blocked() {
                         continue;
+                    }
+                    if route != 0 {
+                        if route != viewfinder_route() {
+                            continue;
+                        }
+                        bytes[..12].copy_from_slice(b"\xff\xd8\xff\xef\x00\x10IFRT1:");
+                        bytes[12..20].copy_from_slice(format!("{route:08X}").as_bytes());
                     }
                     quality = q;
                     std::mem::swap(&mut last, &mut rgba);

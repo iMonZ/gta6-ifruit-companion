@@ -1,4 +1,4 @@
-# iFruit Companion — Android App (v0.10.0)
+# iFruit Companion — Android App (v0.11.0)
 
 Pure Java Android app (`minSdk 29`, `targetSdk 34`) built with Android SDK build tools only (no Gradle).
 
@@ -38,12 +38,13 @@ If the app supports **Rotate**, turning Android while the page is active also as
 
 ## Follow the game and use the volume buttons
 
-Two optional settings work with PengVIn and Vodka. Turn them on in **Setup** and tap **Save and connect**.
+These optional settings work with PengVIn and Vodka. Turn them on in **Setup** and tap **Save and connect**.
 
 - **Follow the in-game phone from standby**. Stow iFruit and leave the Android app open on **Tap to wake**. Open the phone with the controller or keyboard to bring the picture back on Android. Close it in the game to return to standby. If you leave Android during a session opened by the game, the game phone stays open. Use **Stow** to put it away from Android. The app waits for a fresh opening after reconnecting. It leaves other active viewers and calls alone. This requires the normal authenticated WebSocket connection. Android can still sleep on standby.
-- **Use volume buttons to take photos**. Press either volume button in the live camera to take a picture. Holding it takes one photo. The buttons control Android volume elsewhere, including while Save and Retake are showing.
+- **Use volume buttons for photos**. Press either volume button in the live camera to take a picture. Holding it takes one photo. The buttons control Android volume elsewhere, including while Save and Retake are showing.
+- **Use volume down for video instead**. Start or stop a silent game clip with Volume Down. You can use Volume Up for photos with the photo setting enabled. See [Camera Pro](../docs/camera-pro.md) for recording, playback and recovery.
 
-Both options start off. The phone image still travels from the game to Android. See [reverse display feasibility](../docs/bidirectional-mirroring.md) for the separate Android screen-sharing design.
+These options start off. The phone image still travels from the game to Android. See [reverse display feasibility](../docs/bidirectional-mirroring.md) for the separate Android screen-sharing design.
 
 ## Item previews
 

@@ -292,21 +292,27 @@
         android:orientation="vertical" android:paddingHorizontal="12dp" android:paddingBottom="18dp"
         android:visibility="gone" android:clickable="true" android:focusable="true">
         <LinearLayout style="@style/Row">
-            <Button android:id="@+id/camPhoto" style="@style/Primary" android:text="◉ Photo"
-                android:textSize="17sp"/>
-            <Button android:id="@+id/camSelfie" style="@style/Action" android:text="Selfie"/>
-            <Button android:id="@+id/camLight" style="@style/Action" android:text="Light"/>
+            <Button android:id="@+id/camPhoto" style="@style/Primary" android:text="Photo"/>
+            <Button android:id="@+id/camRecord" style="@style/CameraControl" android:layout_weight="1.45"
+                android:text="● Record" android:contentDescription="Record silent game video"
+                android:background="@drawable/clip_button" android:accessibilityLiveRegion="none"/>
+            <Button android:id="@+id/camReview" style="@style/CameraControl" android:text="Last clip"
+                android:contentDescription="Review last video"/>
         </LinearLayout>
         <LinearLayout style="@style/Row">
-            <Button android:id="@+id/camZoomOut" style="@style/Action" android:text="&#x2212;"
+            <Button android:id="@+id/camZoomOut" style="@style/CameraControl" android:text="&#x2212;"
                 android:contentDescription="Zoom out"/>
-            <Button android:id="@+id/camZoomIn" style="@style/Action" android:text="+"
+            <Button android:id="@+id/camZoomIn" style="@style/CameraControl" android:text="+"
                 android:contentDescription="Zoom in"/>
-            <Button android:id="@+id/camGyro" style="@style/Action" android:text="Gyro on"/>
-            <Button android:id="@+id/camGyroGear" style="@style/Action" android:text="\u2699 2.0\u00d7"
+            <Button android:id="@+id/camGyro" style="@style/CameraControl" android:text="Gyro on"/>
+            <Button android:id="@+id/camGyroGear" style="@style/CameraControl" android:text="\u2699 2.0\u00d7"
                 android:contentDescription="Gyro sensitivity" android:tooltipText="Gyro sensitivity"/>
-            <Button android:id="@+id/camGallery" style="@style/Action" android:text="Gallery"/>
-            <Button android:id="@+id/camExit" style="@style/Action" android:text="Exit"/>
+        </LinearLayout>
+        <LinearLayout style="@style/Row">
+            <Button android:id="@+id/camSelfie" style="@style/CameraControl" android:text="Selfie"/>
+            <Button android:id="@+id/camLight" style="@style/CameraControl" android:text="Light"/>
+            <Button android:id="@+id/camGallery" style="@style/CameraControl" android:text="Gallery"/>
+            <Button android:id="@+id/camExit" style="@style/CameraControl" android:text="Exit"/>
         </LinearLayout>
     </LinearLayout>
 
@@ -373,7 +379,9 @@
                 <Button android:id="@+id/btnCallScreen" style="@style/Action" android:layout_width="match_parent"
                     android:layout_weight="0" android:layout_marginTop="4dp" android:text="Allow full-screen game calls"/>
                 <CheckBox android:id="@+id/chkSmooth" style="@style/Preference" android:text="Stabilize gyro camera"/>
-                <CheckBox android:id="@+id/chkVolumeShutter" style="@style/Preference" android:text="Use volume buttons to take photos"/>
+                <CheckBox android:id="@+id/chkVolumeShutter" style="@style/Preference" android:text="Use volume buttons for photos"/>
+                <CheckBox android:id="@+id/chkVolumeRecord" style="@style/Preference" android:text="Use volume down for video instead"/>
+                <TextView style="@style/Hint" android:layout_width="match_parent" android:text="Record silent game camera clips to Movies/iFruit. Tap Last clip in the camera to play one back."/>
                 <CheckBox android:id="@+id/chkOverlay" style="@style/Preference" android:text="Show touch hints"/>
                 <CheckBox android:id="@+id/chkLockPortrait" style="@style/Preference" android:text="Lock portrait orientation"/>
                 <CheckBox android:id="@+id/chkPhoneWeapon" style="@style/Preference" android:text="Phone weapon gyro/swing"/>

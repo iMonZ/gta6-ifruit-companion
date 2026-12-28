@@ -1,0 +1,41 @@
+package com.gta6.ifruit;
+
+public final class ClipPolicyTest {
+    private static void check(boolean expected, boolean actual) {
+        if (expected != actual) throw new AssertionError("Expected " + expected);
+    }
+
+    public static void main(String[] args) {
+        for (boolean scoped : new boolean[]{true, false}) {
+            PhoneSession client = new PhoneSession("", "", "");
+            CompanionClient.Status s = new CompanionClient.Status();
+            s.batchInput = s.camera = s.phoneVisible = true;
+            s.frameRoutes = s.scopedInput = scoped;
+            s.routeId = 0xffff_ffffL;
+            client.updateStatus(s, 100);
+            client.stageFrame(s.routeId, 110);
+            if (scoped) check(false, ClipPolicy.matches(client, s.routeId, s.routeId, 512, 1024, 115));
+            client.presented(s.routeId, 120);
+            check(true, ClipPolicy.matches(client, s.routeId, s.routeId, 512, 1024, 125));
+            check(false, ClipPolicy.matches(client, s.routeId, 0, 512, 1024, 126));
+            check(false, ClipPolicy.matches(client, s.routeId, 1, 512, 1024, 126));
+            check(false, ClipPolicy.matches(client, s.routeId, s.routeId, 512, 512, 126));
+            check(false, ClipPolicy.matches(client, s.routeId, s.routeId, 512, 1024, 3000));
+            s.camera = false;
+            check(false, ClipPolicy.matches(client, s.routeId, s.routeId, 512, 1024, 127));
+            s.camera = true;
+            s.routeId = 1;
+            check(false, ClipPolicy.matches(client, 0xffff_ffffL, 0xffff_ffffL, 512, 1024, 127));
+            s.routeId = 0;
+            check(false, ClipPolicy.matches(client, 0, 0, 512, 1024, 127));
+        }
+        check(false, ClipPolicy.playable(100, 500_000, false));
+        check(false, ClipPolicy.playable(1, 500_000, true));
+        check(false, ClipPolicy.playable(2, 249_999, true));
+        check(true, ClipPolicy.playable(2, 250_000, true));
+        check(false, ClipPolicy.enoughSpace(-1));
+        check(false, ClipPolicy.enoughSpace(ClipPolicy.RESERVE));
+        check(true, ClipPolicy.enoughSpace(ClipPolicy.RESERVE + 1));
+        System.out.println("Camera clip policy tests passed");
+    }
+}

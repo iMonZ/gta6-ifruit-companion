@@ -48,6 +48,13 @@
         <item name="android:letterSpacing">0</item>
         <item name="android:paddingHorizontal">4dp</item>
     </style>
+    <style name="CameraControl" parent="Action">
+        <item name="android:maxLines">1</item>
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">11sp</item>
+        <item name="android:autoSizeMaxTextSize">16sp</item>
+        <item name="android:autoSizeStepGranularity">1sp</item>
+    </style>
     <style name="Primary" parent="Action">
         <item name="android:backgroundTint">#FFC6B6FF</item>
         <item name="android:textColor">#FF23173B</item>

@@ -14,3 +14,5 @@ For every milestone, check the signed or packaged artifacts separately from inst
 The [streaming studies](bidirectional-mirroring.md) track the current measurements. The [Android stream report](stream-report.md) explains the on-device measurements and their limits.
 
 The [driving dashboard preview](driving.md) covers minimap turns, direct waypoint fallback and vehicle speed. Physical folding and longer route comparisons remain open.
+
+The [Camera Pro preview](camera-pro.md) records the game viewfinder and supports local replay. The physical tests found long frame gaps. The report tracks cadence, stabilization measurements and outstanding qualification.

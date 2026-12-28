@@ -23,6 +23,9 @@ pub(crate) static WAKE: wake::WakeGate = wake::WakeGate::new();
 const KEEPALIVE_INTERVAL: Duration = Duration::from_millis(750);
 
 pub(super) static INSTANCE: OnceLock<Arc<Bridge>> = OnceLock::new();
+// Copy this generation into the GPU slot. Late completions must not acquire
+// the generation of a reopened viewfinder. Zero means no recordable frame.
+pub(super) static VIEWFINDER_ROUTE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static VIEWFINDER_SEEN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static VIEWFINDER_GONE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
@@ -207,10 +210,19 @@ pub(crate) fn poll(input_focused: bool, gameplay: bool) -> Input {
         let mut pending = bridge.commands.lock().unwrap_or_else(|e| e.into_inner());
         pending.queue.retain(|control| !control.is_button());
         bridge.camera.clear();
+        pending.advance_route();
         bridge.camera_active.store(camera, std::sync::atomic::Ordering::Release);
         if let Some((_, release, _)) = &mut queue.held {
             *release = now;
         }
+    }
+    if camera && focused && hud_viewfinder {
+        if VIEWFINDER_ROUTE.load(Relaxed) == 0 {
+            let pending = bridge.commands.lock().unwrap_or_else(|e| e.into_inner());
+            VIEWFINDER_ROUTE.store(pending.route(), std::sync::atomic::Ordering::Release);
+        }
+    } else {
+        VIEWFINDER_ROUTE.store(0, std::sync::atomic::Ordering::Release);
     }
     queue.tick(now, |code, down| {
         *key = if down { code } else { 0 };

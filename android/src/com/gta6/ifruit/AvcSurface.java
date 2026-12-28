@@ -27,6 +27,10 @@ final class AvcSurface implements AutoCloseable {
             .order(ByteOrder.nativeOrder()).asFloatBuffer();
 
     AvcSurface(Surface input) {
+        this(input, ShareFrames.WIDTH, ShareFrames.HEIGHT);
+    }
+
+    AvcSurface(Surface input, int width, int height) {
         this.input = input;
         try {
             display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
@@ -44,7 +48,7 @@ final class AvcSurface implements AutoCloseable {
             check(context != EGL_NO_CONTEXT);
             window = eglCreateWindowSurface(display, configs[0], input, new int[]{EGL_NONE}, 0);
             check(window != EGL_NO_SURFACE && eglMakeCurrent(display, window, window, context));
-            initGl();
+            initGl(width, height);
         } catch (RuntimeException failure) {
             close();
             throw failure;
@@ -63,7 +67,7 @@ final class AvcSurface implements AutoCloseable {
         glDeleteShader(shader);
     }
 
-    private void initGl() {
+    private void initGl(int width, int height) {
         int program = glCreateProgram();
         attach(program, GL_VERTEX_SHADER, "attribute vec2 p; varying vec2 uv; void main(){"
                 + "gl_Position=vec4(p,0.,1.); uv=vec2(.5)+p*vec2(.5,-.5);}");
@@ -82,9 +86,9 @@ final class AvcSurface implements AutoCloseable {
         glBindTexture(GL_TEXTURE_2D, result[0]);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, ShareFrames.WIDTH, ShareFrames.HEIGHT,
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height,
                 0, GL_RGBA, GL_UNSIGNED_BYTE, null);
-        glViewport(0, 0, ShareFrames.WIDTH, ShareFrames.HEIGHT);
+        glViewport(0, 0, width, height);
         check(glGetError() == GL_NO_ERROR);
     }
 

@@ -1,0 +1,195 @@
+"""Record, play and independently decode clips from the bundled app in a disposable AVD."""
+import io
+import json
+import os
+import re
+from pathlib import Path
+import subprocess
+import tempfile
+import threading
+import time
+import urllib.parse
+
+from PIL import Image, ImageDraw
+import emulator
+from emulator import APP, adb, capture, shell, tap, views, wait_for
+
+
+def picture(route, step):
+    image = Image.new('RGB', (512, 1024), '#ff00ff')
+    pen = ImageDraw.Draw(image)
+    pen.rectangle((0, 0, 511, 255), fill='#143fb6')
+    pen.rectangle((0, 256, 511, 511), fill='#12ac60')
+    x = 40 + step * 18
+    pen.ellipse((x, 165, x + 90, 255), fill='#ffdf25')
+    buffer = io.BytesIO()
+    image.save(buffer, format='JPEG')
+    data = buffer.getvalue()
+    if route is None:
+        return data
+    return data[:2] + b'\xff\xef\x00\x10IFRT1:%08X' % route + data[2:]
+
+
+def recording(button):
+    # The one-second timer can keep UIAutomator waiting for accessibility idle.
+    x, y, right, bottom = map(int, re.findall(r'\d+', button.get('bounds')))
+    tint = emulator.screenshot().crop((x, y, right, bottom)).convert('RGB')
+    pixels = tint.get_flattened_data() if hasattr(tint, 'get_flattened_data') else tint.getdata()
+    return sum(r > 160 and g < 75 and b < 100 for r, g, b in pixels) > tint.width * tint.height / 3
+
+
+def saved():
+    return set(shell('ls /sdcard/Movies/iFruit/*.mp4 2>/dev/null || true').splitlines())
+
+
+def decode(path, label):
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(os.environ.get('IFRUIT_SCREENSHOTS', tmp)) / (label + '.mp4')
+        adb('pull', path, str(out))
+        metadata = json.loads(subprocess.check_output([
+            'ffprobe', '-v', 'error', '-show_streams', '-show_packets', '-of', 'json', out]))
+        stream, = metadata['streams']
+        assert (stream['codec_name'], stream['width'], stream['height']) == ('h264', 512, 512)
+        stamps = [float(p['pts_time']) for p in metadata['packets']]
+        assert stamps[0] == 0 and stamps[-1] >= 1.0 and all(b > a for a, b in zip(stamps, stamps[1:])), stamps
+        frames = subprocess.check_output(['ffmpeg', '-v', 'error', '-xerror', '-i', out,
+                                          '-vf', 'scale=32:32', '-enc_time_base', 'demux', '-fps_mode', 'passthrough',
+                                          '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'])
+        size = 32 * 32 * 3
+        assert len(frames) == len(stamps) * size
+        seen = set()
+        for pos in range(0, len(frames), size):
+            frame = Image.frombytes('RGB', (32, 32), frames[pos:pos+size])
+            r, g, b = frame.getpixel((15, 2))
+            assert b > 140 and r < 60, 'not the viewfinder'
+            r, g, b = frame.getpixel((15, 30))
+            assert g > 125 and r < 60, 'lower panel or wrong orientation'
+            seen.add(max(range(32), key=lambda x: frame.getpixel((x, 13))[0]))
+        assert len(seen) >= 3, 'frozen clip'
+        print(label, len(stamps), 'frames,', stamps[-1], 'seconds,', len(seen), 'marker positions')
+
+
+def exercise(f, port, code, local, apk):
+    shell('settings put secure immersive_mode_confirmations confirmed')
+    shell('wm dismiss-keyguard')
+    adb('install', '--no-incremental', '-r', apk)
+    adb('reverse', 'tcp:' + port, 'tcp:' + port)
+    link = 'ifruit://pair?host=' + urllib.parse.quote('http://127.0.0.1:' + port, safe='') + '&code=' + code
+    shell('am', 'start', '-W', '-a', 'android.intent.action.VIEW',
+          '-c', 'android.intent.category.BROWSABLE', '-d', "'" + link + "'")
+    wait_for(lambda: 'connectBtn' in views())
+    for _ in range(4):
+        ui = views()
+        if 'chkVolumeRecord' in ui:
+            break
+        shell('input swipe 500 1770 500 950 400')
+    tap(ui['chkVolumeRecord'])
+    tap(views()['chkVolumeShutter'])
+    assert views()['chkVolumeRecord'].get('checked') == 'true'
+    for _ in range(4):
+        ui = views()
+        if 'connectBtn' in ui:
+            break
+        shell('input swipe 500 950 500 1770 400')
+    frames = [picture(49, i) for i in range(20)]
+    f.camera, f.frame_route, f.image = True, 49, frames[0]
+    tap(ui['connectBtn'])
+    wait_for(lambda: 'camRecord' in views(), timeout=14)
+    done = threading.Event()
+
+    def animate():
+        i = 0
+        while not done.wait(.08):
+            f.image = frames[i % len(frames)]
+            i += 1
+
+    worker = threading.Thread(target=animate, daemon=True)
+    worker.start()
+    try:
+        buttons = views()
+        assert buttons['camReview'].get('enabled') == 'false'
+        before = saved()
+        tap(buttons['camRecord'])
+        time.sleep(1.5)
+        capture('recording')
+        assert recording(buttons['camRecord'])
+        shell('input keyevent KEYCODE_VOLUME_DOWN')
+        wait_for(lambda: len(saved() - before) == 1)
+        path, = saved() - before
+        decode(path, 'manual')
+        tap(views()['camReview'])
+        def replay():
+            xml = shell('uiautomator dump /data/local/tmp/movie.xml >/dev/null 2>&1 && cat /data/local/tmp/movie.xml 2>/dev/null || true')
+            return 'replay' in xml.lower()
+        wait_for(replay, 25)
+        capture('review')
+        # Check actual media pixels after playback, not only the completion callback.
+        player = emulator.screenshot().convert('RGB').resize((100, 100))
+        r, g, b = player.getpixel((50, 39))
+        assert b > 130 and r < 85, (r, g, b)
+        r, g, b = player.getpixel((50, 60))
+        assert g > 120 and r < 85, (r, g, b)
+        shell('input keyevent BACK')
+        wait_for(lambda: 'camRecord' in views())
+        before = saved()
+        shell('input keyevent --longpress KEYCODE_VOLUME_DOWN')
+        time.sleep(1.4)
+        assert recording(buttons['camRecord'])
+        done.set()
+        worker.join(2)
+        # Change the frame first. A different screen must never enter this movie.
+        f.image = emulator.HOME[:2] + b'\xff\xef\x00\x10IFRT1:00000032' + emulator.HOME[2:]
+        f.frame_route, f.camera = 50, False
+        wait_for(lambda: len(saved() - before) == 1)
+        path, = saved() - before
+        decode(path, 'route-change')
+        assert not any(a.get('action') == 'take' for _, a in f.events)
+        print('Review, volume control, hold suppression and route change passed')
+
+        # The VISE plugin identifies camera frames but retains its legacy input API.
+        before = saved()
+        wait_for(lambda: 'camRecord' not in views())
+        f.frame_route = None
+        status = emulator.Fixture.status
+        try:
+            emulator.Fixture.status = staticmethod(lambda server: dict(status(server), route_id=71))
+            f.camera, f.image = True, picture(None, 0)
+            wait_for(lambda: 'camRecord' in views())
+            buttons = views()
+            tap(buttons['camRecord'])
+            time.sleep(.5)
+            assert not recording(buttons['camRecord']), 'untagged camera was admitted'
+            assert saved() == before
+            frames = [picture(71, i) for i in range(20)]
+            f.image = frames[0]
+            done.clear()
+            worker = threading.Thread(target=animate, daemon=True)
+            worker.start()
+            time.sleep(.8)
+            shell('input keyevent KEYCODE_VOLUME_DOWN')
+            time.sleep(1.6)
+            assert recording(buttons['camRecord'])
+            shell('input keyevent KEYCODE_HOME')
+            wait_for(lambda: len(saved() - before) == 1)
+            path, = saved() - before
+            decode(path, 'background')
+            assert not shell('ls -a /sdcard/Movies/iFruit | grep pending || true')
+            print('Camera-only stamps, untagged rejection and background save passed')
+        finally:
+            emulator.Fixture.status = staticmethod(status)
+    finally:
+        done.set()
+        worker.join(2)
+
+
+def checked(*args):
+    try:
+        exercise(*args)
+    except Exception:
+        capture('failure')
+        print(shell("logcat -d -s iFruit:W AndroidRuntime:E | tail -24"))
+        raise
+
+
+if __name__ == '__main__':
+    emulator.main(checked)
