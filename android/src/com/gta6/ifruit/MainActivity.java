@@ -126,6 +126,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     private boolean copying;
     private boolean volumeRecordEnabled;
     private Button record, review, recoverDraft;
+    private ClipPlayer playback;
     private CameraClip clip;
     private boolean preparing, saving, draftPending, checkingDraft = true;
     private CameraClip.Outcome draftNotice;
@@ -706,6 +707,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
 
     @Override protected void onDestroy() {
         main.removeCallbacksAndMessages(null);
+        if (playback != null) playback.dismiss();
         if (galleryOverlay != null) galleryOverlay.destroy();
         polls.shutdownNow();
         promptSender.shutdownNow();
@@ -2317,8 +2319,10 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         if (saving || clip != null || last == null) return;
         String details = prefs.getString("last_clip_details", null);
         String phone = prefs.getString("last_clip_phone", null);
+        long gap = prefs.getLong(ClipStore.LAST_GAP, -1);
+        long phoneGap = prefs.getLong(ClipStore.ORIGINAL_GAP, -1);
         if (phone == null || phone.equals(last)) {
-            playClip("Last clip", last, details);
+            playClip("Last clip", last, details, gap);
             return;
         }
 
@@ -2329,42 +2333,20 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         ((TextView) versions.findViewById(R.id.phoneTiming)).setText(original);
         ((TextView) versions.findViewById(R.id.copyTiming)).setText(details);
         versions.findViewById(R.id.playPhone).setOnClickListener(v ->
-                playClip("Phone recording", phone, original));
+                playClip("Phone recording", phone, original, phoneGap));
         versions.findViewById(R.id.playCopy).setOnClickListener(v ->
-                playClip("PC copy", last, details));
+                playClip("PC copy", last, details, gap));
         new AlertDialog.Builder(this).setTitle("Compare recordings")
                 .setView(versions).setNegativeButton("Done", null).show();
     }
 
-    private void playClip(String title, String uri, String details) {
-        android.widget.VideoView player = new android.widget.VideoView(this);
-        AlertDialog.Builder builder = new AlertDialog.Builder(this).setTitle(title);
-        if (details != null) builder.setNeutralButton("Details", null);
-        AlertDialog dialog = builder.setView(player).setNegativeButton("Close", null)
-                .setPositiveButton("Pause", null).create();
-        dialog.setOnDismissListener(d -> player.stopPlayback());
-        dialog.show();
-        Button play = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-        if (details != null) dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
-            if (player.isPlaying()) {
-                player.pause();
-                play.setText("Play");
-            }
-            new AlertDialog.Builder(this).setTitle("Recording details").setMessage(details)
-                    .setPositiveButton("Done", null).show();
+    private void playClip(String title, String uri, String details, long gapMs) {
+        if (playback != null) playback.dismiss();
+        ClipPlayer next = new ClipPlayer(this, title, details, gapMs);
+        playback = next;
+        next.show(uri, () -> {
+            if (playback == next) playback = null;
         });
-        play.setOnClickListener(v -> {
-            if (player.isPlaying()) { player.pause(); play.setText("Play"); }
-            else { player.start(); play.setText("Pause"); }
-        });
-        player.setOnCompletionListener(v -> { player.seekTo(0); play.setText("Replay"); });
-        player.setOnErrorListener((v, what, extra) -> {
-            dialog.dismiss();
-            Toast.makeText(this, title + " unavailable · check Movies/iFruit", Toast.LENGTH_LONG).show();
-            return true;
-        });
-        player.setVideoURI(Uri.parse(uri));
-        player.start();
     }
 
     private void applyCameraMode(boolean on) {

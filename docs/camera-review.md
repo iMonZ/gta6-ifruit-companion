@@ -1,5 +1,7 @@
 # Compare Camera Pro recordings · Android build 43
 
+For the playback slider and the jump to the longest pause, see [Android build 54](camera-review-54.md).
+
 If a shot freezes on the phone, you may have a smoother copy. If the PC copy misses the start of the shot, you may prefer the original. **Last clip** now lets you check both on your phone.
 
 1. In **Setup**, enable [Also save a copy from the PC](camera-pro.md#save-a-second-video-from-the-pc). The option is off by default.

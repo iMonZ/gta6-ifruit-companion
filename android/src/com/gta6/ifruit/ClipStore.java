@@ -26,6 +26,8 @@ final class ClipStore {
     private static final String DEST = "Movies/iFruit/";
     private static final String ROW = "draft_media_id", NAME = "draft_media_name";
     private static final String PHONE = "draft_phone", PHONE_DETAILS = "draft_phone_details";
+    private static final String PHONE_GAP = "draft_phone_gap_ms";
+    static final String LAST_GAP = "last_clip_gap_ms", ORIGINAL_GAP = "last_clip_phone_gap_ms";
     private static final Uri VIDEOS = MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
     private final Context app;
     private final SharedPreferences prefs;
@@ -53,9 +55,10 @@ final class ClipStore {
         SharedPreferences.Editor edit = prefs.edit().remove(ROW).remove(NAME);
         if (copy) {
             edit.putString(PHONE, prefs.getString("last_clip", null))
+                    .putLong(PHONE_GAP, prefs.getLong(LAST_GAP, -1))
                     .putString(PHONE_DETAILS, prefs.getString("last_clip_details", null));
         } else {
-            edit.remove(PHONE).remove(PHONE_DETAILS);
+            edit.remove(PHONE).remove(PHONE_DETAILS).remove(PHONE_GAP);
         }
         if (!edit.commit() || !draft.createNewFile())
             throw new IOException("Could not reserve recording");
@@ -134,7 +137,7 @@ final class ClipStore {
 
     private void removeDraft() throws IOException {
         if (draft.exists() && !draft.delete()) throw new IOException("Could not clear private recording");
-        prefs.edit().remove(ROW).remove(NAME).remove(PHONE).remove(PHONE_DETAILS).apply();
+        prefs.edit().remove(ROW).remove(NAME).remove(PHONE).remove(PHONE_DETAILS).remove(PHONE_GAP).apply();
     }
 
     // expected == 0 only for an explicitly requested recovery. A normal
@@ -169,7 +172,7 @@ final class ClipStore {
             }
             if (!reader.playable() || (expected != 0 && expected != reader.count))
                 throw new IOException("Recording incomplete");
-            String details = verify(row, reader.count, reader.time);
+            ClipPolicy.Timeline saved = verify(row, reader.count, reader.time);
             if (write) {
                 ContentValues values = new ContentValues();
                 values.put(IS_PENDING, 0);
@@ -179,7 +182,9 @@ final class ClipStore {
             // Commit both shortcuts together. A single save clears any older
             // pair. Replaying this step after a kill reuses the same original.
             if (!prefs.edit().putString("last_clip", row.toString())
-                    .putString("last_clip_details", details)
+                    .putString("last_clip_details", saved.details())
+                    .putLong(LAST_GAP, saved.gapMs())
+                    .putLong(ORIGINAL_GAP, prefs.getLong(PHONE_GAP, -1))
                     .putString("last_clip_phone", prefs.getString(PHONE, null))
                     .putString("last_clip_phone_details", prefs.getString(PHONE_DETAILS, null)).commit())
                 throw new IOException("Could not update last clip");
@@ -206,7 +211,7 @@ final class ClipStore {
         }
     }
 
-    private String verify(Uri uri, int encoded, long spanUs) throws IOException {
+    private ClipPolicy.Timeline verify(Uri uri, int encoded, long spanUs) throws IOException {
         MediaExtractor reader = new MediaExtractor();
         try {
             reader.setDataSource(app, uri, null);
@@ -224,7 +229,7 @@ final class ClipStore {
                     throw new IOException("Invalid video sample");
             } while (reader.advance());
             if (!saved.complete(encoded, spanUs)) throw new IOException("Incomplete recording");
-            return saved.details();
+            return saved;
         } finally { reader.release(); }
     }
 }

@@ -57,6 +57,8 @@ Changing camera screens, disconnecting, leaving the app, a busy relay or running
 
 ## Check a recording
 
+Starting with [Android build 54](camera-review-54.md), drag **Playback position** to move through a recording. Pause first to inspect a still picture. If a frame lasts longer than 250 ms, tap **Review gap** to play from up to one second before the longest such interval. The button shows when the interval begins. Close the player to check the other version if you saved a PC copy. Each one has its own timeline.
+
 Open **Last clip**. If two videos appear, compare the length and longest frame interval of each. Play the one you want to inspect, then tap **Details** to pause it and see its timing again. The longest frame interval tells you where to look for a pause. For example, “600 ms at 3.20 s” means the frame shown 3.2 seconds into the clip stayed on screen for 0.6 seconds before the next frame. That adds 350 ms to the total waiting time beyond 250 ms. Intervals at or below the threshold contribute zero.
 
 The app measures the saved video from its first frame to its last frame. It excludes any hold after the last frame. These numbers cannot diagnose the network or distinguish two identical pictures. They describe the clip at save time. Older clips without saved timing details still play.

@@ -25,6 +25,11 @@ final class ClipPolicy {
         return hasKey && frames >= 2 && lengthUs >= 250_000;
     }
 
+    // Play one second of context before the measured interval, if available.
+    static int reviewStart(long gapMs, int durationMs) {
+        return gapMs < 0 || gapMs >= durationMs ? -1 : Math.max(0, (int) gapMs - 1000);
+    }
+
     /** Summarize the saved track in constant memory, independently of encoder counters. */
     static final class Timeline {
         private int count, pauses;
@@ -51,6 +56,9 @@ final class ClipPolicy {
             return count == encoded && count >= 2 && spanUs >= 250_000
                     && Math.abs(last - spanUs) <= 1_000;
         }
+
+        // Zero is a valid opening gap. Never parse rounded display text.
+        long gapMs() { return pauses == 0 ? -1 : longestAt / 1000; }
 
         String details() {
             String timing = String.format(java.util.Locale.US,

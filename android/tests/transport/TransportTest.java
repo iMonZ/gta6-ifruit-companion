@@ -675,6 +675,21 @@ public final class TransportTest {
         assert q.take(sample).ptsUs == 40_000;
         assert q.take(sample).ptsUs == 80_000;
 
+        // A missed source update and a shorter delivery delay can produce
+        // one off-grid interval mid-clip. Later pictures keep the new phase.
+        q = new ClipQueue(49);
+        clock.attach(q, 2_010_000); // Estimated source time at Record is 18 s.
+        q.offer(cameraFrame(19_076_267), 1_086_000);
+        q.offer(cameraFrame(19_156_267), 1_166_000);
+        q.offer(cameraFrame(19_316_267), 1_246_200);
+        q.offer(cameraFrame(19_396_267), 1_347_000);
+        q.close();
+        assert q.correctedUs == 70_067;
+        for (long pts : new long[]{1_076_267, 1_156_267, 1_246_200, 1_326_200}) {
+            assert q.take(sample).ptsUs == pts;
+        }
+        assert q.take(sample) == null;
+
         // Roll the ring twice. A fast but expired observation cannot place
         // the first picture before Record on a now slower connection.
         ClipQueue.Clock rolling = new ClipQueue.Clock();

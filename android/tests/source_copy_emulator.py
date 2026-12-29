@@ -12,7 +12,7 @@ import urllib.parse
 import urllib.request
 
 import emulator
-from camera_emulator import check_details, check_timing, choose, decode, dialog, picture, recording, require_avd, saved
+from camera_emulator import check_details, check_player, check_timing, choose, decode, dialog, picture, recording, require_avd, saved
 from emulator import adb, shell, tap, views, wait_for
 
 
@@ -28,8 +28,7 @@ def compare_versions(original, copy, stamps, recovered):
         choose('play ' + title.lower())
         wait_for(lambda: 'replay' in dialog().lower(), 20)
         assert title in dialog()
-        player = emulator.screenshot().convert('RGB').resize((100, 100))
-        assert player.getpixel((50, 39))[2] > 130 and player.getpixel((50, 60))[1] > 120
+        check_player(samples)
         emulator.capture('played-' + title.split()[0])
         choose('details')
         details = dialog()
@@ -95,6 +94,8 @@ def recover_pair(before):
     assert digest == shell('sha256sum', original)
     stamps, recovered = decode(original, 'original'), decode(copy, 'recovered-copy')
     assert recovered[-1] < stamps[-1]
+    assert max(b - a for a, b in zip(stamps, stamps[1:])) > .60
+    assert max(b - a for a, b in zip(recovered, recovered[1:])) <= .25
     compare_versions(original, copy, stamps, recovered)
 
     # Remove only the disposable emulator's just-recovered copy.
@@ -168,11 +169,27 @@ def exercise(f, port, code, local, apk, *, slow=False, extended=False, hold=None
         button = views()['camRecord']
         before = saved()
         tap(button)
-        time.sleep(32 if extended else 8 if recover else 4 if slow else 2.5)
+        if recover:
+            # The recovered prefix should end before this late source gap.
+            # Only the full original should offer a jump after restart.
+            time.sleep(6)
+            f.paused = True
+            try:
+                time.sleep(.72)
+            finally:
+                f.paused = False
+            time.sleep(1.28)
+        else:
+            time.sleep(32 if extended else 4 if slow else 2.5)
         assert recording(button)
         if hold:
-            # The relay still observes all publications. Only the handset's
-            # live stream is silent for the final portion of the recording.
+            # Withhold an interior interval on the phone only so the two
+            # playback buttons must use different gap information.
+            hold.touch()
+            time.sleep(.72)
+            hold.unlink()
+            time.sleep(1.2)
+            # Also withhold the tail through Stop.
             hold.touch()
             time.sleep(1.2)
         tap(button)
@@ -202,6 +219,8 @@ def exercise(f, port, code, local, apk, *, slow=False, extended=False, hold=None
         assert recovered[-1] >= stamps[-1] * .8
         assert all(abs(t - round(t / .08) * .08) < .001 for t in recovered)
         if hold:
+            assert max(b - a for a, b in zip(stamps, stamps[1:])) > .60
+            assert max(b - a for a, b in zip(recovered, recovered[1:])) <= .25
             assert .8 <= recovered[-1] - stamps[-1] <= 1.6, (stamps[-1], recovered[-1])
         if hold:
             compare_versions(original, copy, stamps, recovered)

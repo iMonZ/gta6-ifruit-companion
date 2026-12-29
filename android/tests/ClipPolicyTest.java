@@ -69,6 +69,7 @@ public final class ClipPolicyTest {
         check(false, saved.add(260_000, -1, false));
         check(false, saved.complete(3, 250_000));
         check(true, saved.complete(2, 250_000));
+        check(true, saved.gapMs() == -1);
         check(true, saved.add(650_000, 8, false));
         check(false, saved.complete(2, 650_000));
         check(false, saved.complete(3, 670_000));
@@ -76,6 +77,23 @@ public final class ClipPolicyTest {
         check(true, saved.details().contains("3 frames"));
         check(true, saved.details().contains("400 ms"));
         check(true, saved.details().contains("150 ms"));
+        check(true, saved.gapMs() == 250);
+        check(true, saved.add(1_050_000, 8, false));
+        check(true, saved.gapMs() == 250); // First of two equal gaps.
+        check(true, saved.add(1_500_900, 9, false));
+        check(true, saved.add(2_040_000, 9, false));
+        check(true, saved.gapMs() == 1500);
+        ClipPolicy.Timeline opening = new ClipPolicy.Timeline();
+        check(true, opening.add(0, 16, true));
+        check(true, opening.add(250_001, 10, false));
+        check(true, opening.gapMs() == 0);
+        check(true, ClipPolicy.reviewStart(-1, 5000) == -1);
+        check(true, ClipPolicy.reviewStart(0, 5000) == 0);
+        check(true, ClipPolicy.reviewStart(800, 5000) == 0);
+        check(true, ClipPolicy.reviewStart(2500, 5000) == 1500);
+        check(true, ClipPolicy.reviewStart(5000, 5000) == -1);
+        check(true, ClipPolicy.reviewStart(Long.MAX_VALUE, 5000) == -1);
+        check(true, ClipPolicy.reviewStart(100, -1) == -1);
         check(false, ClipPolicy.enoughSpace(-1));
         check(false, ClipPolicy.enoughSpace(ClipPolicy.RESERVE));
         check(true, ClipPolicy.enoughSpace(ClipPolicy.RESERVE + 1));

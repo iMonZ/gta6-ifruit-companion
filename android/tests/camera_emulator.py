@@ -48,6 +48,7 @@ def saved():
 def decode(path, label):
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(os.environ.get('IFRUIT_SCREENSHOTS', tmp)) / (label + '.mp4')
+        out.parent.mkdir(parents=True, exist_ok=True)
         adb('pull', path, str(out))
         metadata = json.loads(subprocess.check_output([
             'ffprobe', '-v', 'error', '-show_streams', '-show_packets', '-of', 'json', out]))
@@ -99,6 +100,61 @@ def check_details(text, stamps):
     interval = int(re.search(r'Longest frame interval (\d+) ms', text)[1])
     assert abs(interval - max(gaps) / 1000) <= 1
     return max(gaps) / 1_000_000
+
+
+def check_player(stamps, *, legacy=False, navigate=False):
+    """Inspect the completed player's controls against the saved MP4 timeline."""
+    require_avd()
+    tree = ET.fromstring(dialog())
+    ui = {node.get('resource-id', '').split('/')[-1]: node for node in tree.iter('node')}
+    # The player moves with the controls. Avoid the yellow moving marker
+    # when verifying the blue and green bands of the decoded camera image.
+    bounds = tuple(map(int, re.findall(r'\d+', ui['clipVideo'].get('bounds'))))
+    player = emulator.screenshot().crop(bounds).convert('RGB').resize((100, 100))
+    for y, channel, minimum in [(12, 2, 130), (88, 1, 120)]:
+        pixel = player.getpixel((50, y))
+        assert pixel[channel] > minimum and pixel[0] < 85, (y, pixel)
+    seek = ui['clipSeek']
+    assert seek.get('enabled') == 'true' and seek.get('content-desc') == 'Playback position'
+    gap, at = max(((round((b - a) * 1e6), a) for a, b in zip(stamps, stamps[1:])),
+                  key=lambda row: row[0])
+    if legacy or gap <= 250_000:
+        assert 'clipGap' not in ui
+        return
+    button = ui['clipGap']
+    assert 'longest frame gap' in button.get('content-desc')
+    label = re.fullmatch(r'Review gap at (\d+):(\d+\.\d)', button.get('text'))
+    assert label and abs(60 * int(label[1]) + float(label[2]) - at) < .101
+    if not navigate:
+        return
+
+    def elapsed():
+        text = dialog()
+        assert 'text="Play"' in text or 'text="PLAY"' in text, text[:250]
+        match = re.search(r'text="(\d+):(\d+) / ', text)
+        return int(match[1]) * 60 + int(match[2])
+
+    # Use cached button bounds while the clock is updating, so accessibility
+    # idle detection cannot delay Pause until the movie is already over.
+    replay = next(n for n in tree.iter('node') if n.get('text', '').lower() == 'replay')
+    tap(button)
+    time.sleep(.46)
+    tap(replay)
+    target = max(0, at - 1)
+    paused = elapsed()
+    assert target - 1 < paused <= target + .9, (paused, at)
+    capture('gap-paused')
+    left, top, right, bottom = map(int, re.findall(r'\d+', seek.get('bounds')))
+    # Move far enough to guarantee a different whole-second reading.
+    y = (top + bottom) // 2
+    shell('input', 'swipe', (left + right) // 2, y, left + (right - left) // 6, y, 350)
+    time.sleep(.35)
+    capture('scrubbed')
+    earlier = elapsed()
+    assert earlier < paused and earlier < stamps[-1] / 4, (earlier, paused, stamps[-1])
+    choose('play')
+    wait_for(lambda: 'replay' in dialog().lower(), 12)
+    print(f'Jumped before gap at {at:.3f} s, paused at {paused} s, sought to {earlier} s and resumed')
 
 
 def free_bytes(path):
@@ -474,6 +530,7 @@ def upgrade_test(buttons, apk):
     assert ui['camRecord'].get('content-desc') == 'Record silent game video'
     tap(ui['camReview'])
     wait_for(lambda: 'replay' in dialog().lower(), 25)
+    check_player(stamps, legacy=True)
     choose('details')
     assert f'{len(stamps)} frames over' in dialog()
     choose('done')
@@ -575,13 +632,8 @@ def exercise(f, port, code, local, apk, *, storage=False, interruption=False, de
         stamps = decode(path, 'manual')
         tap(views()['camReview'])
         wait_for(lambda: 'replay' in dialog().lower(), 25)
+        check_player(stamps, navigate=True)
         capture('review')
-        # Check actual media pixels after playback, not only the completion callback.
-        player = emulator.screenshot().convert('RGB').resize((100, 100))
-        r, g, b = player.getpixel((50, 39))
-        assert b > 130 and r < 85, (r, g, b)
-        r, g, b = player.getpixel((50, 60))
-        assert g > 120 and r < 85, (r, g, b)
         button = next(n for n in ET.fromstring(dialog()).iter('node') if n.get('text', '').lower() == 'details')
         tap(button)
         text = dialog()
@@ -650,6 +702,7 @@ def checked(*args, storage=False, interruption=False, destination=False, publica
         # An offline emulator cannot provide diagnostics. Keep the original failure.
         try:
             capture('failure')
+            print(shell("logcat -d -s iFruit:I | grep 'Camera clip received=' | tail -5"))
             print(shell("logcat -d -s iFruit:W AndroidRuntime:E | tail -24"))
         except (OSError, subprocess.SubprocessError) as err:
             print('Could not capture emulator diagnostics:', err)

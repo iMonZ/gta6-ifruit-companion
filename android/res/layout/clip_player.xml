@@ -1,0 +1,17 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:gravity="center_horizontal">
+    <VideoView android:id="@+id/clipVideo" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:layout_weight="1"
+        android:importantForAccessibility="no"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingHorizontal="12dp" android:gravity="center_vertical">
+        <SeekBar android:id="@+id/clipSeek" android:contentDescription="Playback position"
+            android:layout_width="0dp" android:layout_weight="1" android:layout_height="48dp"
+            android:enabled="false" android:saveEnabled="false"/>
+        <TextView android:id="@+id/clipClock" style="@style/Label" android:fontFamily="monospace"
+            android:textSize="13sp" android:paddingEnd="4dp" android:importantForAccessibility="no"/>
+    </LinearLayout>
+    <Button android:id="@+id/clipGap" style="@style/Primary" android:layout_width="match_parent"
+        android:layout_weight="0" android:layout_marginHorizontal="16dp" android:visibility="gone"/>
+</LinearLayout>
