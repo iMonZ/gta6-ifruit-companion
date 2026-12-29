@@ -2,6 +2,8 @@
 
 This measures how soon an Android touch changes the picture inside the game. The [frame-age study](swapchain.md) instead measures the age of a replay picture at each desktop sample. A frame-age sample can include the same picture several times. Each touch contributes at most one response here.
 
+See [native companion controls](control-response.md) for the return path from a tap on Android through the game and back to Android.
+
 ## Results
 
 All **192 taps** were confirmed on the desktop. The decoder rejected seven of 8,497 samples. All seven were in the second REDMAGIC window on PengVIn. Each row below pools 48 distinct touches across two shares. Times are in milliseconds. The draw column ends when the Android test view issues the marker draw. It excludes the rest of Android composition, capture, encoding, transport and desktop rendering.

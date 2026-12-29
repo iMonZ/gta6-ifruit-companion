@@ -1,0 +1,5 @@
+window,action,count,dispatch_median,dispatch_p95,dispatch_max,up_median,up_p95,up_max,status_median,status_p95,status_max,decoded_median,decoded_p95,decoded_max,draw_median,draw_p95,draw_max,commit_median,commit_p95,commit_max,decode_to_draw_median,decode_to_draw_p95,decode_to_draw_max,draw_to_commit_median,draw_to_commit_p95,draw_to_commit_max
+pg,open,20,1.0,2,2,2.0,4,5,252.0,297,314,305.5,342,383,311.0,347,390,320.5,352,401,5.0,9,9,9.5,11,12
+pg,exit,20,1.0,1,1,1.0,3,4,134.5,163,164,159.0,183,184,165.0,188,192,166.5,190,193,5.0,8,8,2.0,3,3
+vod,open,20,1.0,1,2,2.0,3,7,235.0,261,266,288.5,334,346,290.5,341,350,293.5,344,352,6.0,9,9,3.0,3,3
+vod,exit_untagged,20,1.0,1,2,2.0,3,3,240.5,304,343,242.0,309,352,248.5,316,367,252.5,319,368,6.5,12,15,2.0,6,7

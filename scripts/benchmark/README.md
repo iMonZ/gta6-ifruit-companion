@@ -882,3 +882,28 @@ python3 scripts/benchmark/camera_decisions.py docs/camera-decisions.json.gz
 ```
 
 See [the in-game measurements](../../docs/camera-decisions.md) for how to interpret the counters.
+
+## Native Android controls and returning game pictures
+
+This is a separate measurement from Android sharing to the game. A tap goes from the Android companion to the game and a new camera or phone route comes back. From the repository root, reproduce the [Fold7 results](../../docs/control-response.md) with Python 3.
+
+```sh
+python3 scripts/benchmark/control_response.py docs/control-traces.json /tmp/control-events.csv /tmp/control-summary.csv
+cmp docs/control-events.csv /tmp/control-events.csv
+cmp docs/control-summary.csv /tmp/control-summary.csv
+python3 -m unittest discover -s scripts/benchmark -p test_control_response.py
+```
+
+For new runs, build only in a fresh private directory. The preview uses a separate package name and a temporary signing key. Use a test device with that package name free.
+
+```sh
+work=$(mktemp -d)
+python3 scripts/benchmark/build_control_probe.py "$work/preview"
+(unset KEYSTORE && bash "$work/preview/build.sh")
+```
+
+1. Use isolated saves and the packaged game relay. Install the temporary APK in the preview directory. Pair it with **Pair Android securely** on the same private Wi-Fi network. Check the route and peer address and empty forward and reverse lists. Keep the app in front and the display size fixed.
+2. Place the character on foot. Confirm the Camera icon and Exit button positions on that layout. Warm up once. For each pair, wake the phone if stowed and wait for the home picture. Use a single Android input tap on Camera, wait for a new camera picture and tap Exit. Space the taps far enough apart to observe the returned phone picture. Never send a tap outside the foreground test activity.
+3. For each tap, bracket the input with the active game's authenticated status checks. Confirm the starting mode, the expected new mode, and record their route IDs as `before` and `after`. Use the preview PID and log tag `IFControl` with raw logcat output. Store only numeric fields and event names. Never include pairing data, screenshots or unrelated logs.
+4. Use the trace file above as a template. Each event contains a name, Android uptime milliseconds, route and detail. For down and up, detail is the event timestamp. For stage and draw it is the time the decoded bitmap entered the app's presentation queue. For status it is the camera flag and for commit it is the last drawn route. Subtract the same starting uptime from all time fields within one run. For an independent local viewer, group contiguous JPEG parts by the IFRT1 marker and supply `observer` counts of timed and untimed pictures from the response group. On a host with camera-only markers set `camera_only` to true throughout. Use the first unmarked group immediately after each tagged camera group for Exit. It may also include the following wake. The analyzer separates these untagged exits. Save failed windows separately with the reason. The analyzer requires complete alternating pairs and a matching commit. It will not infer missing responses.
+5. Remove the test preview after verifying its package and signature. Restore the original test profiles and compare hashes. Physical contact and panel scanout require separate instrumentation.
