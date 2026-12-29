@@ -17,6 +17,10 @@ PengVIn now uses the same timing model as Vodka for continuous turns. Try a slow
 
 The [Wi-Fi recording comparison](camera-wifi.md) found pauses longer than 250 ms in seven of eight phone clips. If you see pauses, close other viewers and try the same turn again. In [one Wi-Fi replay](camera-path.md), using a single viewer reduced the time spent on old pictures on both phones. For shots you want to keep, consider enabling the extra PC copy before recording.
 
+## Reduce bandwidth for live camera pictures
+
+If your connection has a data limit, the native PC relay has an [optional lossless setting for build 57](camera-pack.md). It can shrink the live pictures while keeping their detail. Leave it off if your priority is smooth movement. The Wi-Fi tests did not show a consistent improvement in pauses.
+
 ## Early pacing for one phone
 
 Keep **Follow PC** if turns already look smooth. If a fast turn freezes the viewfinder, try **Early pacing** on that phone. It skips some pictures before the connection slows down. That helped REDMAGIC in [short tests](camera-guard.md). Fold7 results were mixed, and a fast connection can lose detail in motion from the lower frame rate.

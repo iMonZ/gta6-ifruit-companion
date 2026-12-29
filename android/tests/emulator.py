@@ -1957,7 +1957,7 @@ def test_standby_notices(f, launch, sounds):
     test_live_call_handoff(f)
 
 
-def test_relay(f, scratch, exercise):
+def test_relay(f, scratch, exercise, check_log=None):
     """Run the complete device suite through the actual native proxy."""
     native = ROOT / 'pengvin/ifruit-companion/native'
     binary = scratch / 'relay'
@@ -1991,6 +1991,8 @@ def test_relay(f, scratch, exercise):
             helper.stdin.close()
             helper.wait(timeout=5)
             assert helper.returncode == 0, helper.stderr.read()[-500:]
+        if check_log:
+            check_log(helper.stderr.read())
 
 
 def test_app(f, port, code, local, apk):
@@ -2367,9 +2369,9 @@ def fixture(handler=Fixture):
             f.shutdown()
 
 
-def main(exercise=test_app, *, profile='pixel_6', handler=Fixture):
+def main(exercise=test_app, *, profile='pixel_6', handler=Fixture, check_log=None):
     with fixture(handler) as f, disposable_avd(profile) as scratch:
-        test_relay(f, scratch, exercise)
+        test_relay(f, scratch, exercise, check_log)
 
 
 if __name__ == '__main__':

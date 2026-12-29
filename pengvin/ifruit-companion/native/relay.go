@@ -437,6 +437,7 @@ func (s *relay) connect(network, address string) {
 		Transport: transport, FlushInterval: -1, ErrorLog: log.New(io.Discard, "", 0),
 		Rewrite: func(p *httputil.ProxyRequest) {
 			p.Out.Header.Del(cameraPacingHeader)
+			p.Out.Header.Del(cameraPackHeader)
 			host := p.In.Host
 			if host == "" {
 				host = s.public
@@ -447,6 +448,7 @@ func (s *relay) connect(network, address string) {
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			resp.Header.Del(cameraPacingHeader)
+			resp.Header.Del(cameraPackHeader)
 			// WebKit cannot fetch multipart responses as a readable byte stream.
 			if resp.StatusCode == http.StatusOK && resp.Request.URL.Path == "/stream" && resp.Request.Header.Get("Accept") == "application/octet-stream" {
 				resp.Header.Set("Content-Type", "application/octet-stream")
@@ -469,6 +471,13 @@ func (s *relay) connect(network, address string) {
 						policy := flow.attachGuard(c.secure, viewer.choice)
 						if android && c.secure {
 							resp.Header.Set(cameraPacingHeader, policy)
+							if viewer.pack && viewer.dedicated && resp.ContentLength < 0 && os.Getenv("IFRUIT_CAMERA_PACK") == "1" {
+								if flow == nil {
+									flow = &cameraFlow{started: time.Now()}
+								}
+								flow.pack = true
+								resp.Header.Set(cameraPackHeader, cameraPackVersion)
+							}
 							// Each JPEG already has a length. For a dedicated
 							// response, ask net/http to delimit the body by
 							// close and avoid flushing a separate chunk suffix.

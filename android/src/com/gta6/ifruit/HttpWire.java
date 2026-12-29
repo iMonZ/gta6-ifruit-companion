@@ -144,7 +144,7 @@ final class HttpWire {
     static final class Response {
         final int code;
         boolean closeAfter, avc, requestSync;
-        String datagram, cameraPacing, copyResume;
+        String datagram, cameraPacing, cameraPack, copyResume;
         int copySeconds;
         private int length = -1;
         private boolean chunked;
@@ -200,7 +200,9 @@ final class HttpWire {
             if (colon <= 0) throw new IOException("Invalid HTTP header");
             String name = line.substring(0, colon).toLowerCase(Locale.ROOT);
             String value = line.substring(colon + 1).trim();
-            if ("x-ifruit-camera-pacing".equals(name)) {
+            if ("x-ifruit-camera-pack".equals(name)) {
+                response.cameraPack = response.cameraPack == null ? value : "";
+            } else if ("x-ifruit-camera-pacing".equals(name)) {
                 // An unknown or repeated advisory cannot invalidate the video stream.
                 response.cameraPacing = response.cameraPacing == null ? value : "";
             } else if ("x-ifruit-avc".equals(name)) {

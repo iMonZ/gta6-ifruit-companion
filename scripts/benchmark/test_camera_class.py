@@ -115,6 +115,22 @@ class CameraClassTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validated(bad, experiment="radio")
 
+    def test_packed_camera_trials(self):
+        docs = Path(__file__).resolve().parents[2] / "docs"
+        with gzip.open(docs / "camera-pack.json.gz", "rt") as stream:
+            traces = json.load(stream)
+        with (docs / "camera-pack.csv").open() as data:
+            expected = list(csv.DictReader(data))
+        result = [{k: str(v) for k, v in r.items()} for r in compare(traces, experiment="pack")]
+        self.assertEqual(result, expected)
+        enabled = next(t for t in traces if t["policy"] == "zeros")
+        for change in [dict(packed=0), dict(packed=enabled["selected"] + 1),
+                       dict(saved=0), dict(policy="base"), dict(policy="future"),
+                       dict(policy="base", saved=0, packed=0)]:
+            bad = [dict(t, **change) if t is enabled else t for t in traces]
+            with self.assertRaises(ValueError):
+                validated(bad, experiment="pack")
+
     def test_published_guard_trials(self):
         docs = Path(__file__).resolve().parents[2] / "docs"
         with gzip.open(docs / "camera-guard.json.gz", "rt") as stream:

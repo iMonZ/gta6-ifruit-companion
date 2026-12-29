@@ -11,6 +11,7 @@ class RadioPreviewTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             preview = Path(root) / 'preview'
             prepare(preview)
+            self.assertNotIn("KEYSTORE", (preview / "build.sh").read_text())
             with self.assertRaises(FileExistsError):
                 prepare(preview)
             android = '{http://schemas.android.com/apk/res/android}'

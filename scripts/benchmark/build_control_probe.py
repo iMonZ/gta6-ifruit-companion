@@ -1,17 +1,12 @@
 """Build-tree overlay for measuring return pictures after Android controls. No shipping edits."""
 import argparse
-import shutil
 from pathlib import Path
 
-from build_camera_lock import ANDROID, replace
+from build_camera_lock import copy_preview, replace
 
 
 def prepare(dest):
-    dest.mkdir(mode=0o700)
-    for name in ("src", "res"):
-        shutil.copytree(ANDROID / name, dest / name)
-    for name in ("AndroidManifest.xml", "build.sh"):
-        shutil.copyfile(ANDROID / name, dest / name)
+    copy_preview(dest)
     replace(dest / "build.sh", "--manifest AndroidManifest.xml ",
             "--manifest AndroidManifest.xml --rename-manifest-package com.gta6.ifruit.preview ")
     app = dest / "src/com/gta6/ifruit"

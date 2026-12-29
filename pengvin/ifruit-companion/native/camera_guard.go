@@ -15,6 +15,7 @@ type cameraPacingKey struct{}
 type cameraRequest struct {
 	choice    string
 	dedicated bool
+	pack      bool
 }
 
 // Optional early pacing is private to one timed HTTPS subscription.

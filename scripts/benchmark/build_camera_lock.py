@@ -13,12 +13,20 @@ def replace(path, old, new):
     path.write_text(text.replace(old, new))
 
 
-def prepare(dest):
+def copy_preview(dest):
     dest.mkdir(mode=0o700)
     for name in ["src", "res"]:
         shutil.copytree(ANDROID / name, dest / name)
     for name in ["AndroidManifest.xml", "build.sh"]:
         shutil.copyfile(ANDROID / name, dest / name)
+    # A benchmark may run from a shell configured for building releases.
+    # Always generate a separate key inside this new private directory.
+    replace(dest / "build.sh", 'KS="${KEYSTORE:-$PWD/debug.keystore}"',
+            'KS="$PWD/debug.keystore"')
+
+
+def prepare(dest):
+    copy_preview(dest)
     replace(dest / "build.sh", "--manifest AndroidManifest.xml ",
             "--manifest AndroidManifest.xml --debug-mode --rename-manifest-package com.gta6.ifruit.preview ")
     manifest = dest / "AndroidManifest.xml"

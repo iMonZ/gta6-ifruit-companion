@@ -134,6 +134,13 @@ func (s *videoBody) Read(p []byte) (int, error) {
 				s.flow.decision(part.part, "selected", part.at)
 			}
 			s.current = part.part
+			if f := s.flow; f != nil && f.pack {
+				s.current = packCamera(part.part)
+				if f.trace && len(s.current) < len(part.part) {
+					f.packed.Add(1)
+					f.saved.Add(int64(len(part.part) - len(s.current)))
+				}
+			}
 		case <-pulse:
 			s.current = []byte("\r\n")
 		}

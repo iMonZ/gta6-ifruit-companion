@@ -229,7 +229,10 @@ func (a *androidRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// paired Android viewer's dedicated HTTP/1.1 connection here.
 		dedicated := r.Close && r.ProtoMajor == 1 && r.ProtoMinor == 1 &&
 			r.Header.Get("Accept") == "multipart/x-mixed-replace"
-		r = r.WithContext(context.WithValue(r.Context(), cameraPacingKey{}, cameraRequest{choice, dedicated}))
+		r = r.WithContext(context.WithValue(r.Context(), cameraPacingKey{}, cameraRequest{
+			choice: choice, dedicated: dedicated,
+			pack: len(r.Header.Values(cameraPackHeader)) == 1 && r.Header.Get(cameraPackHeader) == cameraPackVersion,
+		}))
 		var detach func()
 		r, detach = a.copies.subscribe(r)
 		defer detach()

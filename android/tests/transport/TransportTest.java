@@ -1632,7 +1632,51 @@ public final class TransportTest {
         }
     }
 
+    private static void packedCamera() throws Exception {
+        byte[] prefix = ("\u00ff\u00d8\u00ff\u00ef\u0000\u0010IFRT1:00000031"
+                + "\u00ff\u00ef\u0000\u0014IFTS1:000000000049\u00ff\u0001")
+                .getBytes(StandardCharsets.ISO_8859_1);
+        byte[] plain = Arrays.copyOf(prefix, 44 + 400 + 2 + 401 + 2);
+        plain[444] = (byte) 0xff;
+        plain[445] = 2;
+        plain[847] = (byte) 0xff;
+        plain[848] = (byte) 0xd9;
+        byte[] packed = java.nio.ByteBuffer.allocate(69)
+                .putInt(plain.length).put((byte) 2)
+                .putInt(44).putInt(400).put(prefix)
+                .putInt(2).putInt(401).put(plain, 444, 2).put(plain, 847, 2).array();
+        String header = "--frame\r\nContent-Type: application/x-ifruit-zeros-v1\r\n"
+                + "Content-Length: " + packed.length + "\r\n\r\n";
+        byte[] bytes = header.getBytes(US_ASCII);
+        byte[] wire = java.nio.ByteBuffer.allocate(bytes.length + packed.length).put(bytes).put(packed).array();
+        MjpegStream.Jpeg jpeg = new MjpegStream.Jpeg();
+        reject(() -> jpeg.read(new ByteArrayInputStream(wire)));
+        for (int i = 0; i < wire.length; i++) {
+            ByteArrayInputStream cut = new ByteArrayInputStream(wire, 0, i);
+            reject(() -> jpeg.read(cut, true));
+        }
+        for (int i : new int[]{0, 4, 5, 9, 13, 57, 61, 68}) {
+            byte[] bad = wire.clone();
+            bad[bytes.length + i] ^= (byte) 0x80;
+            reject(() -> jpeg.read(new ByteArrayInputStream(bad), true));
+        }
+        byte[] next = "\r\n--frame\r\nContent-Type: image/jpeg\r\nContent-Length: 3\r\n\r\nabc".getBytes(US_ASCII);
+        ByteArrayInputStream both = new ByteArrayInputStream(java.nio.ByteBuffer
+                .allocate(wire.length + next.length).put(wire).put(next).array());
+        Arrays.fill(jpeg.bytes, (byte) 1);
+        jpeg.read(both, true);
+        assert jpeg.length == plain.length && Arrays.equals(plain, Arrays.copyOf(jpeg.bytes, jpeg.length));
+        assert jpeg.publishedUs() == 73 && jpeg.routeId() == 49;
+        jpeg.read(both, true);
+        assert jpeg.length == 3 && jpeg.bytes[2] == 'c' && jpeg.routeId() == 0;
+        String offer = "X-iFruit-Camera-Pack: zeros-v1\r\n";
+        String status = "HTTP/1.1 200 OK\r\n";
+        assert "zeros-v1".equals(HttpWire.readResponse(bytes(status + offer + "\r\n")).cameraPack);
+        assert "".equals(HttpWire.readResponse(bytes(status + offer + offer + "\r\n")).cameraPack);
+    }
+
     public static void main(String[] args) throws Exception {
+        packedCamera();
         cameraPacing();
         connectTimeout();
         datagramBackpressure();

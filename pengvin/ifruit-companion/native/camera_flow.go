@@ -21,6 +21,8 @@ func streamClient(conn net.Conn) *client {
 }
 
 type cameraFlow struct {
+	pack            bool
+	packed, saved   atomic.Int64
 	guard           *cameraGuard
 	guarded         atomic.Int64
 	decisions       *decisionLog
@@ -108,6 +110,9 @@ func (f *cameraFlow) admit(now time.Time, size int, route, lastRoute string) boo
 
 func (f *cameraFlow) report() {
 	if f.trace {
+		if f.pack {
+			log.Printf("camera pack=zeros-v1 packed=%d saved=%d", f.packed.Load(), f.saved.Load())
+		}
 		if f.guard != nil {
 			log.Printf("camera guard=true guarded=%d", f.guarded.Load())
 		}

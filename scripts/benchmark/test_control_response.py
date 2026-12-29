@@ -3,7 +3,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from build_control_probe import ANDROID, prepare
+from build_camera_lock import ANDROID
+from build_control_probe import prepare
 from control_response import analyze, response, summary, write
 
 

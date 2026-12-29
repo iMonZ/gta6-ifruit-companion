@@ -62,6 +62,8 @@ These optional settings work with PengVIn and Vodka. Turn them on in **Setup** a
 
 These options start off. The phone image still travels from the game to Android. See [reverse display feasibility](../docs/bidirectional-mirroring.md) for the separate Android screen-sharing design.
 
+Build 57 also supports [lossless packing for live Camera pictures](../docs/camera-pack.md). The native relay can enable it on the PC. Leave it off for normal play. It saved bandwidth in the replay, but long Wi-Fi pauses persisted.
+
 ## Item previews
 
 On a supported PengVIn list, tap **Preview** on the bottom handle to see the highlighted item above the controls. The image is read-only. For lists that support browsing, use **Previous** and **Next** below the image to move the highlight one row at a time. The sheet stays open. Close it to see the whole list again. A live message takes priority on the handle. [Garage Lens setup](../pengvin/ifruit-companion/sdk/README.md#garage-lens) requires a separate build.

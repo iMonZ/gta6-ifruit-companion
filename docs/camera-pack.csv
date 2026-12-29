@@ -1,0 +1,5 @@
+device,policy,clips,frames,fps,gaps,worst_ms,excess250_pct,motion,mbps,age_p50_ms,age_p95_ms,age_over250_pct,packed,saved_bytes
+Fold7,base,2,858,19.2,6,454.55,2.03,287,3.91,37.93,426.56,15.3,0,0
+Fold7,zeros,2,849,18.58,9,636.36,2.78,278,3.49,46.67,456.68,19.13,1436,2875824
+REDMAGIC,base,2,792,17.97,12,545.47,3.71,246,3.65,75.84,533.57,28.41,0,0
+REDMAGIC,zeros,2,815,18.42,10,749.98,3.75,269,3.39,86.08,527.45,28.57,1248,2499674

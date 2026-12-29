@@ -1185,3 +1185,33 @@ End sharing and save **Last stream** before restarting the preview. Close the se
 ```
 
 The log contains elapsed times for resume and sample, new source frames drawn, a latched invalid-power flag, charge in µAh, energy in nWh, instantaneous current in µA and temperature in tenths of a degree Celsius. Extraction drops the absolute times and unused energy counter. It checks playback continuity, sample spacing, power state and counter direction. Read `observed` as raw movement of the counter in mAh. Only `charge_mAh` applies the two-decrease minimum. Median discharge current and its inclusive quartiles are separate diagnostics. Record delivery stalls and note any setup changes. A running player alone cannot prove the game displayed the stream. Remove only the test apps you installed.
+
+### Camera Pro lossless Wi-Fi packing
+
+[Build 57 results](../../docs/camera-pack.md) cover the paired Android viewfinder. Leave packing off for a control. The app advertises support, and the native relay must also have `IFRUIT_CAMERA_PACK=1`. A PC copy continues to carry normal JPEGs.
+
+From the repository root, verify the saved [Wi-Fi replay](../../docs/camera-pack.json.gz) and [game takes](../../docs/camera-pack-live.json.gz). These archives contain timing and counters only. The optional last check requires the original recordings under `base/` and `pack/` using the [interrupted transfer naming convention](#interrupted-pc-copies-in-live-games).
+
+```sh
+python3 scripts/benchmark/camera_class.py --pack docs/camera-pack.json.gz | diff docs/camera-pack.csv -
+python3 scripts/benchmark/camera_pack.py docs/camera-pack-live.json.gz | diff docs/camera-pack-live.csv -
+python3 -m unittest discover -s scripts/benchmark -p 'test_camera_pack.py'
+python3 scripts/benchmark/camera_pack.py docs/camera-pack-live.json.gz --clips "$PRIVATE_CLIPS"
+```
+
+Verify a private capture by saving each original timed camera JPEG with a four-byte little-endian length before it. Run `bash scripts/benchmark/check_camera_pack.sh "$ARCHIVE"` with Go, the JDK and Android SDK installed. The test uses a temporary Go overlay, then compares the Java reader's output with every original byte. It requires at least one packed picture. The archive contains game imagery. Keep it private.
+
+For a signed emulator check, run `IFRUIT_TEST_BUNDLED_APK=1 python3 android/tests/source_copy_emulator.py --packed` with the [emulator prerequisites](../../docs/camera-pro.md#reproduction). This mixes ordinary JPEGs with the same moving sequence containing removable JPEG application data. The test checks relay counters, two exported videos and playback. It uses the emulator's loopback connection.
+
+For a new physical replay, use the [early pacing procedure](#early-camera-pacing) with early pacing off throughout. Alternate only `IFRUIT_CAMERA_PACK`, using 1, 0, 0, 1 for REDMAGIC and 0, 1, 1, 0 for Fold7. Use the same binary throughout, `IFRUIT_CAMERA_TRACE=1` and a new secure connection for every take. Store `packed` and `saved` from the completed stream log, or zeros for a control. Choose policy `zeros` or `base`. Check the mode actually applied before accepting a trial.
+
+For a new game comparison, follow the [interrupted transfer procedure](#interrupted-pc-copies-in-live-games) with the following changes.
+
+```sh
+python3 scripts/benchmark/build_pack_probe.py "$LAB/preview"
+bash "$LAB/preview/build.sh"
+```
+
+- Install only on a test handset without a previous preview. This diagnostic build is debuggable and creates its own key inside the new lab directory. Run the packaged game plugin with `IFRUIT_CAMERA_PACK=1` in both cases. Keep the signed app and its data separate.
+- Stop the preview between takes. In the preview's private files directory, use an empty file called `ordinary` to omit the offer on its next launch. Remove just that test file for packed delivery. For example, after first launch and shutdown use `adb -s "$SERIAL" shell run-as com.gta6.ifruit.preview touch files/ordinary` or replace `touch` with `unlink`. The production app has no such switch.
+- Keep the original per-take fields. Add `mode` set to `base` or `pack` and `bytes` equal to the four numbers in the preview's `IFRecord payload` line. They count received pictures, reconstructed JPEG bytes, compact pictures and removed body bytes. These numbers exclude the initial still and the later PC transfer. Use the same pan commands on both takes for a handset. Verify moving pictures, secure Wi-Fi peers, no forwarding and both saved tracks before removing the preview.

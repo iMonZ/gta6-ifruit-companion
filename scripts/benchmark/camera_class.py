@@ -10,18 +10,28 @@ import sys
 from camera_ack import observations
 
 
-POLICIES = {"class": "video", "pacing": "pace", "radio": "lock", "guard": "guard"}
+POLICIES = {"class": "video", "pacing": "pace", "radio": "lock", "guard": "guard", "pack": "zeros"}
 
 
 def validated(traces, *, experiment="class"):
-    # The guard trials run on one handset at a time. All other windows are shared.
+    # The guard and packing trials run on one handset at a time. All other windows are shared.
     # Check that the requested setting took effect on each subscription.
     cases = {}
     for trace in traces:
         trial, device = trace["trial"], trace["device"]
         if not isinstance(trial, int) or trial < 1 or not device or (trial, device) in cases:
             raise ValueError("Invalid or duplicated observation")
-        if experiment == "guard":
+        if experiment == "pack":
+            count, saved = trace["packed"], trace["saved"]
+            if not (0 < trace["selected"] <= trace["input"] - trace["paced"]
+                    and trace["paced"] >= 0 and trace["motion"] > 0):
+                raise ValueError("Invalid camera counts or static clip")
+            if trace["policy"] == "zeros":
+                if not (0 < count <= trace["selected"] and 256 * count <= saved < 98304 * count):
+                    raise ValueError("Missing or implausible packing statistics")
+            elif trace["policy"] != "base" or count or saved:
+                raise ValueError("Unexpected packing on baseline")
+        elif experiment == "guard":
             expected = trace["policy"] == "guard"
             if trace["policy"] not in ("base", "guard") or trace.get("guard") is not expected:
                 raise ValueError("Guard setting differs from the subscription")
@@ -48,18 +58,18 @@ def validated(traces, *, experiment="class"):
     devices = sorted({d for _, d in cases})
     if len(devices) != 2 or not cases or len(cases) % 4:
         raise ValueError("Expected two phones and pairs of trials")
-    if experiment == "guard":
+    if experiment in ("guard", "pack"):
         # One handset at a time. Trial numbers denote positions in each
         # phone's own four-take block, with opposite order on the other.
         if len(cases) % 8:
-            raise ValueError("Incomplete guard block")
+            raise ValueError(f"Incomplete {experiment} block")
         ordered = []
         for start in range(1, len(cases) // 2 + 1, 4):
             block = [cases.get((i, d)) for i in range(start, start + 4) for d in devices]
             if None in block:
-                raise ValueError("Missing guard trial")
-            a, b = block[0]["guard"], block[1]["guard"]
-            if a == b or [t["guard"] for t in block] != [a, b, b, a, b, a, a, b]:
+                raise ValueError(f"Missing {experiment} trial")
+            a, b = block[0]["policy"], block[1]["policy"]
+            if a == b or [t["policy"] for t in block] != [a, b, b, a, b, a, a, b]:
                 raise ValueError("Expected opposite ABBA and BAAB orders")
             ordered.extend(block)
         return ordered
@@ -89,6 +99,8 @@ def compare(traces, *, experiment="class"):
     for stats, trace in zip(observations(ordered), ordered):
         if experiment == "pacing":
             stats.update(queue_stats(trace))
+        if experiment == "pack":
+            stats.update(packed=trace["packed"], saved=trace["saved"])
         rows.append(dict(stats, seconds=trace["seconds"], motion=trace["motion"]))
     for device in sorted({r["device"] for r in rows}):
         phone = [r for r in rows if r["device"] == device]
@@ -105,6 +117,8 @@ def compare(traces, *, experiment="class"):
             if experiment == "pacing":
                 extra = dict(queue_p95_bytes=mean("queue_p95"), unsent_p95_bytes=mean("unsent_p95"),
                              peak_pacing_bps=max(r["pacing_peak"] for r in data))
+            if experiment == "pack":
+                extra = dict(packed=total("packed"), saved_bytes=total("saved"))
             yield dict(device=device, policy=policy, clips=len(data), frames=total("frames"),
                        fps=round(total("frames") / total("seconds"), 2),
                        gaps=total("over250"), worst_ms=max(r["max_ms"] for r in data),
@@ -124,6 +138,8 @@ if __name__ == "__main__":
                       help="validate Android Wi-Fi lock state and release")
     mode.add_argument("--guard", dest="experiment", action="store_const", const="guard",
                       help="validate separate pre-stall guard trials on each handset")
+    mode.add_argument("--pack", dest="experiment", action="store_const", const="pack",
+                      help="check negotiated zero runs and the paired control order")
     parser.set_defaults(experiment="class")
     args = parser.parse_args()
     with gzip.open(args.trace, "rt") as stream:

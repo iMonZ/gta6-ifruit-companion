@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -12,6 +13,7 @@ import java.io.OutputStream;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 
 /** Multipart MJPEG reader with one displayed, one pending and one decoding bitmap. */
 public final class MjpegStream implements Runnable {
@@ -117,8 +119,18 @@ public final class MjpegStream implements Runnable {
             (byte) 0xff, (byte) 0xef, 0, 0x14, 'I', 'F', 'T', 'S', '1', ':'
         };
 
-        void read(InputStream input) throws IOException {
-            length = readPartContentLength(input);
+        private boolean packed;
+
+        void read(InputStream input) throws IOException { read(input, false); }
+
+        void read(InputStream input, boolean negotiated) throws IOException {
+            packed = false;
+            length = readPartContentLength(input, this);
+            if (packed && length >= 0) {
+                if (!negotiated || length == 0) throw new IOException("Unexpected packed frame");
+                unpack(input, length);
+                return;
+            }
             if (length < 0) throw new EOFException("Stream closed");
             if (length == 0) {
                 bytes = scanNextJpeg(input);
@@ -128,6 +140,40 @@ public final class MjpegStream implements Runnable {
                     bytes = new byte[Math.min(MAX_FRAME_BYTES, Math.max(length, bytes.length * 2))];
                 HttpWire.readFully(input, bytes, length);
             }
+        }
+
+        // Rebuild the exact JPEG before timing, recording or decoder handoff.
+        // Account for both lengths before each read so a malformed record
+        // cannot consume any part of the following picture.
+        private void unpack(InputStream input, int wire) throws IOException {
+            if (wire < 5 || wire >= 96 * 1024) throw new IOException("Invalid packed size");
+            DataInputStream in = new DataInputStream(input);
+            int size = in.readInt();
+            int runs = in.readUnsignedByte();
+            if (size <= wire || size > 96 * 1024 || runs < 1 || runs > 16)
+                throw new IOException("Invalid packed header");
+            if (bytes.length < size) bytes = new byte[size];
+            int offset = 0;
+            wire -= 5;
+            for (int i = 0; i < runs; i++) {
+                if (wire < 8) throw new IOException("Short packed run");
+                int literal = in.readInt();
+                int zeros = in.readInt();
+                wire -= 8;
+                if (literal < (i == 0 ? 42 : 1) || literal > wire || literal > size - offset
+                        || zeros < 64 || zeros > size - offset - literal)
+                    throw new IOException("Invalid packed run");
+                in.readFully(bytes, offset, literal);
+                wire -= literal;
+                offset += literal;
+                Arrays.fill(bytes, offset, offset + zeros, (byte) 0);
+                offset += zeros;
+            }
+            if (wire < 2 || wire != size - offset) throw new IOException("Invalid packed trailer");
+            in.readFully(bytes, offset, wire);
+            length = size;
+            if (publishedUs() < 0 || bytes[size - 2] != (byte) 0xff || bytes[size - 1] != (byte) 0xd9)
+                throw new IOException("Invalid packed picture");
         }
     }
 
@@ -159,8 +205,10 @@ public final class MjpegStream implements Runnable {
 
         final String viewer;
         final String pacingLabel;
-        Reader(InputStream input) { this(input, null, ""); }
-        Reader(InputStream input, String viewer, String pacingLabel) {
+        private final boolean packing;
+        Reader(InputStream input) { this(input, null, "", false); }
+        Reader(InputStream input, String viewer, String pacingLabel, boolean packing) {
+            this.packing = packing;
             this.pacingLabel = pacingLabel;
             this.input = input;
             this.viewer = viewer;
@@ -171,7 +219,7 @@ public final class MjpegStream implements Runnable {
             try {
                 while (true) {
                     long begin = System.nanoTime();
-                    next.read(input);
+                    next.read(input, packing);
                     long end = System.nanoTime();
                     synchronized (this) {
                         clock.observe(next, end / 1000);
@@ -312,6 +360,7 @@ public final class MjpegStream implements Runnable {
                 + (client.authHeader == null ? "" : "Authorization: " + client.authHeader + "\r\n")
                 + (endpoint.pinned() ? "X-iFruit-Viewer: " + viewer + "\r\n" : "")
                 + "X-iFruit-Camera-Timing: 1\r\n"
+                + (endpoint.pinned() ? "X-iFruit-Camera-Pack: zeros-v1\r\n" : "")
                 + pacingHeader(endpoint.pinned(), pacing)
                 + "Accept: multipart/x-mixed-replace\r\n"
                 + "Connection: close\r\n\r\n";
@@ -320,7 +369,8 @@ public final class MjpegStream implements Runnable {
         InputStream in = new BufferedInputStream(connected.getInputStream(), 32768);
         HttpWire.Response response = HttpWire.readResponse(in);
         if (response.code != 200) throw new CompanionClient.HttpException(response.code);
-        return new Reader(response.content(in), viewer, pacingLabel(endpoint.pinned(), response));
+        return new Reader(response.content(in), viewer, pacingLabel(endpoint.pinned(), response),
+                endpoint.pinned() && "zeros-v1".equals(response.cameraPack));
     }
 
     static Bitmap decode(byte[] data, int len, BitmapFactory.Options opts, Bitmap reuse)
@@ -394,6 +444,10 @@ public final class MjpegStream implements Runnable {
 
     /** Positive for a framed JPEG, zero for SOI/EOI scanning, or -1 at the end of the stream. */
     static int readPartContentLength(InputStream in) throws IOException {
+        return readPartContentLength(in, null);
+    }
+
+    private static int readPartContentLength(InputStream in, Jpeg part) throws IOException {
         int contentLength = 0;
         int headerBytes = 0;
         boolean sawHeader = false;
@@ -410,10 +464,17 @@ public final class MjpegStream implements Runnable {
             if (line.startsWith("--")) {
                 if (line.endsWith("--")) return -1;
                 contentLength = 0;
+                if (part != null) part.packed = false;
                 continue;
             }
             int colon = line.indexOf(':');
-            if (colon > 0 && "content-length".equalsIgnoreCase(line.substring(0, colon).trim())) {
+            if (colon <= 0) continue;
+            String name = line.substring(0, colon).trim();
+            if (part != null && "content-type".equalsIgnoreCase(name)
+                    && "application/x-ifruit-zeros-v1".equalsIgnoreCase(line.substring(colon + 1).trim())) {
+                part.packed = true;
+            }
+            if ("content-length".equalsIgnoreCase(name)) {
                 int length = HttpWire.parseNumber(line.substring(colon + 1).trim(), 10);
                 if (length <= 0 || length > MAX_FRAME_BYTES || (contentLength != 0 && contentLength != length)) {
                     throw new IOException("Invalid frame length");

@@ -125,7 +125,7 @@ def recover_pair(before):
 
 
 def exercise(f, port, code, local, apk, *, slow=False, extended=False, expired=False,
-             hold=None, recover=False, resume=None):
+             hold=None, recover=False, resume=None, packed=False):
     shell('settings put secure immersive_mode_confirmations confirmed')
     shell('wm dismiss-keyguard')
     adb('install', '--no-incremental', '-r', apk)
@@ -163,6 +163,12 @@ def exercise(f, port, code, local, apk, *, slow=False, extended=False, expired=F
             break
         shell('input swipe 500 950 500 1770 400')
     frames = [picture(49, i) for i in range(20)]
+    if packed:
+        # Alternate small ordinary frames and JPEGs with a removable APP14
+        # payload. Both decode to the same moving marker sequence.
+        padding = b'\xff\xee\x08\x02' + bytes(2048)
+        frames = [frame[:20] + padding + frame[20:] if i % 2 else frame
+                  for i, frame in enumerate(frames)]
     f.camera, f.frame_route, f.image = True, 49, frames[0]
     done = threading.Event()
 
@@ -281,8 +287,9 @@ def exercise(f, port, code, local, apk, *, slow=False, extended=False, expired=F
             assert max(b - a for a, b in zip(stamps, stamps[1:])) > .60
             assert max(b - a for a, b in zip(recovered, recovered[1:])) <= .25
             assert .8 <= recovered[-1] - stamps[-1] <= 1.6, (stamps[-1], recovered[-1])
-        if hold:
+        if hold or packed:
             compare_versions(original, copy, stamps, recovered)
+        if hold:
             large_text_versions()
         if extended:
             assert recovered[-1] > 30
@@ -337,6 +344,19 @@ def exercise(f, port, code, local, apk, *, slow=False, extended=False, expired=F
         wait_for(lambda: 'camRecord' not in views())
         path, = saved() - before
         decode(path, 'interrupted-original')
+        if packed:
+            # Leaving Camera keeps the portrait subscription open. End it
+            # before shutting down the managed relay or it may never log.
+            require_avd()
+            shell('am force-stop ' + emulator.APP)
+            request = urllib.request.Request(local + '/camera-trace', method='POST',
+                                             headers={'Origin': local, 'X-iFruit-Setup': '1'})
+
+            def completed():
+                with urllib.request.urlopen(request, timeout=3) as response:
+                    return any(report['decisions'] for report in json.load(response))
+
+            wait_for(completed)
     finally:
         done.set()
         worker.join(2)
@@ -360,6 +380,7 @@ def tail_overlay(temp, hold):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--packed', action='store_true', help='mix packed and ordinary pictures on one connection')
     mode.add_argument('--limit', action='store_true', help='record past the 30-second PC limit at 200% text')
     mode.add_argument('--long', action='store_true', help='verify a PC copy past the default 30 seconds')
     mode.add_argument('--recover', action='store_true', help='recover an interrupted PC copy and review both files')
@@ -367,7 +388,18 @@ if __name__ == '__main__':
     mode.add_argument('--resume', action='store_true', help='cut the connection during picture eight')
     mode.add_argument('--tail', action='store_true', help='withhold the last 1.2 seconds of live delivery')
     args = parser.parse_args()
-    if args.resume:
+    if args.packed:
+        os.environ.update(IFRUIT_CAMERA_PACK='1', IFRUIT_CAMERA_TRACE='1')
+
+        def check_log(log):
+            reports = re.findall(r'camera pack=zeros-v1 packed=(\d+) saved=(\d+)', log)
+            total = sum(int(n) for n, _ in reports)
+            saved_bytes = sum(int(n) for _, n in reports)
+            assert total >= 10 and saved_bytes > total * 1900, (total, saved_bytes)
+            print('Relay packed', total, 'pictures and saved', saved_bytes, 'bytes')
+
+        emulator.main(lambda *values: exercise(*values, packed=True), check_log=check_log)
+    elif args.resume:
         # The real HTTPS relay returns a short body with the original Content-Length.
         # Interrupt a JPEG, not just the boundary between two pictures.
         source = emulator.ROOT / 'pengvin/ifruit-companion/native/camera_copy.go'
