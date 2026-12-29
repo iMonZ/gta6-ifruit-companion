@@ -6,6 +6,8 @@ See [camera-free Android setup](guide.md#pair-android-without-a-camera) and the 
 
 Current browser clients also show [speed and directions on standby](web-driving.md) when the game supplies vehicle readings. See [video recovery and browser checks](browser-video.md) for Chromium, Firefox and WebKit on Linux and [background and return on Fold7](browser-video.md#fold7-background-and-return-over-wi-fi) in an isolated Android WebView.
 
+See [changing the browser and installer port during play](web-port.md) for the game-managed relay on both runners.
+
 ## What has been tested
 
 | Host | Live controls and Camera | Android tile and streaming | Dashboard and recording | Installation |

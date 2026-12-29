@@ -118,7 +118,18 @@ Build 44 shows the port when Android cannot open a TCP connection in time during
 2. Open **Android connection help**. Choose a free TCP port your firewall already allows from your phone, between 1024 and 65535 and different from the web port. UDP on that port is optional for video. Keep access limited to trusted devices.
 3. Click **Apply** and confirm. This disconnects Android clients. Scan the new secure QR and tap **Pair this phone**. Click **Pair Android securely** for a fresh code for each additional phone.
 
-The game remembers the port. **Use default** restores the web port plus 1000 (normally 9768). Changing ports leaves firewall rules, web setup and credentials alone. Use **Unpair all devices** to revoke access. If the launcher sets `IFRUIT_ANDROID_PORT`, remove or change that override and restart the game to change the port.
+The game remembers the port. **Use default** restores 9768 for a game-managed relay, even after you change the browser port. Changing ports leaves firewall rules, web setup and credentials alone. Use **Unpair all devices** to revoke access. If the launcher sets `IFRUIT_ANDROID_PORT`, remove or change that override and restart the game to change the port.
+
+### If the browser or APK download page will not open
+
+1. Check that the phone and PC are on the same trusted network. Open [desktop setup](http://127.0.0.1:18767/) on the PC. If you only need the installer, choose **Save the APK on this PC** and transfer it to the phone.
+2. To move the web page, finish any downloads first. If you want to remove saved credentials from a browser, choose **Forget this browser** on the old page before moving. Browser storage is separate for each port.
+3. Under **Browser and download connection help**, enter a free TCP port from 1024 to 65535 that your firewall already allows from the phone. Choose a port different from **Android app**. Click **Apply web port** and confirm.
+4. Choose **Install Android app** or **Pair a browser** and scan the new QR on the phone. Success on the PC means the relay can listen. Opening the page from the phone checks that the network lets it through.
+
+This disconnects web clients, including Android in web compatibility mode. Encrypted Android keeps its own address. Changing ports leaves firewall rules and credentials unchanged. Use **Unpair all devices** to revoke access.
+
+The game remembers the setting. **Use default 8768** restores the original port. If a port is busy, choose another or free it and retry. If the controls are disabled, check the standalone relay or launcher's `--port` setting and restart that relay after changing it.
 
 ### Pair manually
 
@@ -153,7 +164,9 @@ The relay looks for an existing compatible service or the default LAN route. Cha
 
 [Android connection help](#if-android-pairing-times-out) saves a custom port beside the game's pairing file with the suffix `.android-port`. A launcher or standalone relay can override this with `IFRUIT_ANDROID_PORT` at startup.
 
-If a compatible relay already owns port 8768, the game leaves it running. QR setup uses another available port and Android saves the normal relay port. If the firewall blocks the temporary port, pair manually or stop the old service before launching. The game leaves unrelated services alone.
+[Browser and download connection help](#if-the-browser-or-apk-download-page-will-not-open) saves the game's web port beside the pairing file with the suffix `.web-port`. A manual relay with `--port` uses that port and defaults to the launch port plus 1000 for Android.
+
+If a compatible relay already owns the requested web port, the game leaves it running. QR setup uses another available port and Android saves the normal relay port. If the firewall blocks the temporary port, pair manually or stop the old service before launching. The game leaves unrelated services alone.
 
 If you are upgrading from v0.3.0, an old Python service can block the QR page. To switch to the bundled relay, close the game and run the following on Linux.
 

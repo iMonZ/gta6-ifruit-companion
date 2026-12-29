@@ -31,7 +31,7 @@ func RelayStart(config *C.char, port C.int) {
 	go func() {
 		defer close(done)
 		for ctx.Err() == nil {
-			err := runRelay(ctx, path, "", int(port), os.Getenv("IFRUIT_ADDRESS"), 8768, 18767)
+			err := runRelayWithTLS(ctx, path, "", int(port), os.Getenv("IFRUIT_ADDRESS"), os.Getenv("IFRUIT_TLS"), defaultWebPort, 18767, true)
 			if err != nil {
 				select {
 				case <-ctx.Done():

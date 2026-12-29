@@ -300,11 +300,99 @@ def run(blocked, expiry):
     print('Chromium setup passed with Android', 'unavailable' if blocked else 'available')
 
 
+def check_web_port(request, local, initial, replacement, busy):
+    """Change the managed port with a real confirmation dialog and read back the QR pixels."""
+    def element(key):
+        obj = request('/element', {'using': 'css selector', 'value': '#' + key})
+        return '/element/' + next(iter(obj.values()))
+
+    def js(expr):
+        return request('/execute/sync', {'script': 'return ' + expr, 'args': []})
+
+    def code():
+        wait_for(lambda: js('qr.complete && qr.naturalWidth && !qr.hidden'))
+        image = base64.b64decode(request(element('qr') + '/screenshot'))
+        return subprocess.check_output(['zbarimg', '-q', '--raw', '-'], input=image, stderr=subprocess.DEVNULL).decode().strip()
+
+    def edit(number, accept=True):
+        field = element('web-port')
+        request(field + '/clear', {})
+        request(field + '/value', {'text': str(number)})
+        request(element('web-apply') + '/click', {})
+        assert str(number) in request('/alert/text')
+        request('/alert/' + ('accept' if accept else 'dismiss'), {})
+
+    request('/url', {'url': local + '/'})
+    assert code() == initial + '/setup'
+    js('document.querySelector("#web-options").open=true')
+    request('/goog/cdp/execute', {'cmd': 'Emulation.setDeviceMetricsOverride',
+                                  'params': dict(width=320, height=704, deviceScaleFactor=1, mobile=True)})
+    assert js('innerWidth === 320 && document.documentElement.scrollWidth <= innerWidth')
+    for key in ('web-port', 'web-apply', 'web-reset'):
+        assert request(element(key) + '/rect')['height'] >= 44
+    request('/goog/cdp/execute', {'cmd': 'Emulation.clearDeviceMetricsOverride', 'params': {}})
+    request(element('new') + '/click', {})
+    wait_for(lambda: js('qr.alt === "One-time browser pairing" && !qr.hidden'))
+    prior = code()
+    assert prior.startswith(initial + '/setup#')
+    android = js('document.querySelector("#android-address").textContent')
+    edit(replacement, False)
+    assert code() == prior
+    edit(busy)
+    wait_for(lambda: js('document.querySelector("#web-result").textContent.includes("unavailable")'))
+    assert code() == prior
+    edit(replacement)
+    wait_for(lambda: js('document.querySelector("#web-result").className === "success"'))
+    changed = code()
+    target = initial.rsplit(':', 1)[0] + ':' + str(replacement)
+    assert changed.startswith(target + '/setup#') and urlsplit(prior).fragment != urlsplit(changed).fragment
+    assert js('document.querySelector("#android-address").textContent') == android
+    assert js('document.querySelector("#web-address").textContent') == urlsplit(target).netloc
+    request(element('install') + '/click', {})
+    wait_for(lambda: js('qr.alt === "Android download page" && !qr.hidden'))
+    assert code() == target + '/setup'
+    with HTTP.open(target + '/iFruitCompanion.apk', timeout=5) as resp:
+        assert resp.read() == (RELEASE / 'iFruitCompanion.apk').read_bytes()
+    print('Browser port edit passed, including cancellation, conflict, new QR and download')
+
+
+def managed_web():
+    with tempfile.TemporaryDirectory() as tmp, socket.socket() as busy:
+        busy.bind(('127.0.0.1', 0))
+        busy.listen()
+        folder = Path(tmp)
+        config = folder / 'fixture.json'
+        config.write_text('{"token":"fixture-0123456789","pin":"0123"}')
+        setting = Path(str(config) + '.web-port')
+        setting.write_text(port())
+        command = [RELEASE / 'ifruit-relay-linux-x86_64', '--managed', '--address', '127.0.0.1',
+                   '--config', config, '--desktop-port', '0', '--vodka-port', '0', '--tls-mode', 'http']
+        env = dict(os.environ, IFRUIT_NO_BROWSER='1', IFRUIT_ANDROID_PORT=port())
+        for attempt in range(2):
+            with subprocess.Popen(command, stdin=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env) as relay:
+                try:
+                    local, public = re.findall(r'127[.]0[.]0[.]1:[0-9]+', relay.stderr.readline())
+                    assert public == '127.0.0.1:' + setting.read_text().strip()
+                    if attempt == 0:
+                        replacement = port()
+                        with browser(folder) as request:
+                            check_web_port(request, 'http://' + local, 'http://' + public,
+                                           replacement, busy.getsockname()[1])
+                        assert setting.read_text().strip() == replacement
+                    else:
+                        with HTTP.open('http://' + public + '/setup', timeout=4) as response:
+                            assert response.status == 200
+                finally:
+                    relay.terminate()
+    print('Browser port persisted on managed restart')
+
+
 if __name__ == '__main__':
     if not __debug__:
         raise SystemExit('Enable Python assertions to run this test.')
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--expiry', action='store_true', help='wait for real Android code expiry')
     args = parser.parse_args()
+    managed_web()
     for unavailable in (False, True):
         run(unavailable, args.expiry)

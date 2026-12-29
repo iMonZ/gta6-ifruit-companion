@@ -227,9 +227,10 @@ func (a *androidRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if companionRoute(r.Method, r.URL.Path) {
 		// Reuse normal allowlisting, stream framing, WS handling and unpair.
-		r.Host = a.parent.public
+		b := a.parent.webBinding()
+		r.Host = b.address
 		r.Header.Set("Authorization", "Bearer "+a.parent.creds.Token+":"+a.parent.creds.PIN)
-		a.parent.ServeHTTP(w, r)
+		a.parent.serveAt(b, w, r)
 		return
 	}
 	video := r.URL.Path == "/api/share/avc"

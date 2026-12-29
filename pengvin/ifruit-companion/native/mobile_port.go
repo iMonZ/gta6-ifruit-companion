@@ -68,17 +68,39 @@ func (s *relay) mobileFingerprint() [32]byte {
 	return sha256.Sum256([]byte(identity))
 }
 
+func (s *relay) mobileOverride(override string) string {
+	if override == "" {
+		if data, err := os.ReadFile(s.configPath + ".android-port"); err == nil {
+			return strings.TrimSpace(string(data))
+		}
+	}
+	return override
+}
+
+// The Android default is derived from the launch port, not a later browser
+// edit. Validate explicit overrides against the active web endpoint instead.
+func (s *relay) androidChoice(value string) (int, error) {
+	port, err := configuredAndroid(s.port, value)
+	b := s.webBinding()
+	if !b.unavailable && port == b.port {
+		return 0, errors.New("port already used by web")
+	}
+	return port, err
+}
+
+func configuredAndroid(base int, value string) (int, error) {
+	if value != "" {
+		return androidPort(0, value)
+	}
+	return androidPort(base, "")
+}
+
 func (s *relay) initializeMobile(ctx context.Context, ip, override string) bool {
 	m := &s.mobile
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.ctx, m.ip, m.locked = ctx, ip, override != ""
-	if !m.locked {
-		if data, err := os.ReadFile(s.configPath + ".android-port"); err == nil {
-			override = strings.TrimSpace(string(data))
-		}
-	}
-	port, err := androidPort(s.port, override)
+	port, err := s.androidChoice(s.mobileOverride(override))
 	if err == nil {
 		m.port = port
 		err = s.activateMobile(port, false)
@@ -119,18 +141,21 @@ func (m *mobilePorts) close() {
 	m.active = nil
 }
 
-func saveMobilePort(path string, port, base int) error {
-	if port == base+1000 {
-		if info, err := os.Lstat(path); os.IsNotExist(err) {
+func savePort(path string, port, defaultPort int) error {
+	info, err := os.Lstat(path)
+	if err == nil && !info.Mode().IsRegular() {
+		return errors.New("not a port settings file")
+	}
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if port == defaultPort {
+		if os.IsNotExist(err) {
 			return nil
-		} else if err != nil {
-			return err
-		} else if !info.Mode().IsRegular() {
-			return errors.New("not a port settings file")
 		}
 		return os.Remove(path)
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".android-port-*")
+	f, err := os.CreateTemp(filepath.Dir(path), ".ifruit-port-*")
 	if err != nil {
 		return err
 	}
@@ -173,7 +198,7 @@ func (s *relay) activateMobile(port int, persist bool) error {
 		return err
 	}
 	if persist {
-		if err := saveMobilePort(s.configPath+".android-port", port, s.port); err != nil {
+		if err := savePort(s.configPath+".android-port", port, s.port+1000); err != nil {
 			return err
 		}
 	}
@@ -213,7 +238,7 @@ func (s *relay) changeMobile(w http.ResponseWriter, r *http.Request) {
 	if value == "default" {
 		value = ""
 	}
-	port, err := androidPort(s.port, value)
+	port, err := s.androidChoice(value)
 	if err != nil {
 		http.Error(w, "Choose a port from 1024 to 65535 other than the web port", 400)
 		return
