@@ -16,6 +16,7 @@ const creds = { token: 'fixture-0123456789', pin: '0123' };
 const fixture = () => {
   const state = {
     streams: 0,
+    denied: 0,
     open: 0,
     pings: 0,
     polls: 0,
@@ -36,13 +37,14 @@ const fixture = () => {
       distance: 138.25,
       bearing: 31,
       road_m: 415.343,
-      turn: 'right',
+      turn: state.turn || 'right',
       turn_m: 98.873,
     },
   });
   const game = http.createServer((req, res) => {
     if (req.method === 'POST') state.actions.push(req.url.split('?')[0]);
-    if (req.headers.authorization !== 'Bearer ' + creds.token + ':' + creds.pin) {
+    if (state.reject || req.headers.authorization !== 'Bearer ' + creds.token + ':' + creds.pin) {
+      ++state.denied;
       res.writeHead(401);
       res.end();
       return;
@@ -78,9 +80,10 @@ const fixture = () => {
   });
   const wss = new WebSocketServer({ noServer: true });
   game.on('upgrade', (req, socket, head) => {
-    if (state.httpOnly) return socket.destroy();
+    if (state.httpOnly || state.reject) return socket.destroy();
     wss.handleUpgrade(req, socket, head, (ws) => {
       state.open++;
+      ws.send(JSON.stringify(status()));
       ws.on('message', (raw) => {
         const type = JSON.parse(raw).t;
         if (type !== 'ping') state.actions.push(type);
@@ -224,6 +227,43 @@ async function check(engine) {
     const until = Date.now() + 5000;
     while (s.open < 2 && Date.now() < until) await page.waitForTimeout(100);
     assert.equal(s.open, 2);
+    s.visible = true;
+    await moving();
+    // Exercise the page lifecycle handlers without simulating a physical lock.
+    async function hide() {
+      await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+      const until = Date.now() + 3000;
+      while ((s.video.size || wss.clients.size) && Date.now() < until) await page.waitForTimeout(50);
+      assert.equal(s.video.size + wss.clients.size, 0);
+      assert(!(await screen.isVisible()) && !(await drive.isVisible()));
+    }
+    const show = () => page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
+    await hide();
+    const idle = s.frames;
+    s.quiet = true;
+    s.visible = false;
+    s.turn = 'left';
+    await page.waitForTimeout(1600);
+    assert.equal(s.frames, idle);
+    await show();
+    await drive.waitFor();
+    assert.match(await drive.getAttribute('aria-label'), /Turn left/);
+    await hide();
+    s.reject = true;
+    await show();
+    await page.locator('#setup').waitFor();
+    assert.match(await page.locator('#setup-msg').innerText(), /rejected/i);
+    assert.equal(await page.evaluate(() => !!localStorage.getItem('ifruit_t')), true);
+    await hide();
+    await show();
+    await page.waitForTimeout(1800);
+    assert.equal(s.denied, 1, 'rejected credentials should not loop');
+    s.reject = s.quiet = false;
+    await page.fill('#in-token', creds.token);
+    await page.fill('#in-pin', creds.pin);
+    await page.click('#save-pairing');
+    await drive.waitFor();
+    assert.match(await drive.getAttribute('aria-label'), /Turn left/);
     s.visible = true;
     await moving();
     assert.deepEqual(s.actions, []);

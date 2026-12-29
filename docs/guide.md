@@ -204,6 +204,8 @@ Open **Setup** from standby or the bottom controls. On Android, check the PC add
 
 If another device or the PC removes your access during viewing, build 33 shows **Pairing rejected** and stops the video. Open **Setup** to check the saved PC. Scan a fresh code from the PC you trust. If setup is restarting, wait a few seconds and reopen it. A rejected sign-in alone does not tell you who changed access.
 
+On the web, **The PC rejected this pairing** opens Setup and stops automatic retries. Check the PC address, then scan a new **Pair a browser** code or enter the current token and PIN. The saved pairing stays in this browser until you replace it or choose **Forget this browser**.
+
 If the app cannot confirm unpairing, **other devices may still have access**. A lost reply can also mean the PC already changed its credentials. Check the game and Wi-Fi. Retry if the saved pairing still works. Otherwise open setup on the PC and unpair there before reconnecting.
 
 ## Controls

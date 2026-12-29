@@ -66,3 +66,22 @@ We built twice with UTC and Pacific/Honolulu and compared all nine checksums. An
 | PengVIn Linux archive | `2673ac25040b4f4b4f414b30590d359fd5b0aada5d42299082a2c4720f36d407` |
 | Managed Linux relay | `7983e8c3252eb45c17d54cc8c00aa86ab57b32cddc69bd7f4261f4c07d6a6f3d` |
 | Vodka VISE archive | `42fc0f7c22382798e6085a9bc562e4424ef4c3c5afa399a73455130f48bba80a` |
+
+## Fold7 background and return over Wi-Fi
+
+The next build changes how the browser leaves and returns to a page. Hiding the page cancels the active gesture, retires both connections and clears the picture and route. Returning opens fresh connections and waits for a status snapshot. A quiet socket can otherwise leave the dashboard blank until the next game event. A rejected pairing opens **Setup** and stops automatic retries. A network failure alone does not remove saved credentials.
+
+On December 28, 2026, a temporary isolated WebView on the Fold7 cover display loaded the packaged Linux relay over router Wi-Fi. The phone reported Android API 37, WebView 161.0.8219.7 and 411 × 903 CSS pixels. We used a synthetic game endpoint with disposable credentials on the PC. It alternated two JPEGs at 10 Hz while connected. The PC answered locally on TCP 8768 but a phone request timed out. We ran the helper on TCP 53317 for this test. We verified the phone route through wlan0 and the peer address on the relay. No ADB ports were forwarded and no firewall rule changed.
+
+| Check | Previous package from `32aa649` | Updated package |
+| --- | --- | --- |
+| Background video over a five-second interval starting 1.3 seconds after Home | 45 JPEGs, 2,422,092 payload bytes in one run | Zero pictures and zero payload bytes in both runs. Video and socket connections closed. |
+| Return while first fresh picture is withheld | Reconnecting video after the long pause | Reconnecting video with the old image cleared, then fresh images in both runs |
+| Change the route while hidden, return with only the opening snapshot available | Dashboard blank until periodic status pushes resumed | Turn left, 99 m, 415 m remaining in both runs |
+| Terminate both connections and reject the pairing while hidden | Seven denied HTTP requests and still reconnecting four seconds after return with HTTP 401 | Setup visible after one rejection. No further requests in the three seconds after the prompt. One run each with HTTP 401 and 403. |
+
+The first rejection trial only denied new requests. Existing connections kept working, so we explicitly ended them to model revocation. Counts cover JPEG payloads offered by the fixture to the relay. Wireless overhead and battery consumption were not measured. No game commands were observed. The preview was removed and existing companion package paths and movie lists matched their original values.
+
+The updated [browser test](../scripts/test-web-engines.cjs) also passed in the three Linux engines above. It dispatches page events, checks both connections close, changes the route, rejects a pairing and accepts a successful manual retry. The Fold7 check used Android Home and return with an actual WebView. These checks do not exercise a mobile browser profile, folding, a device lock, REDMAGIC or gameplay on the new build. The live games table above describes the preceding package.
+
+The Linux relay tested on the Fold7 has SHA-256 `f32c75c663a14920ab82821e09fe4d72ec8a4ee4e4220fb66b868302b262b5b3`. The APK remained byte-identical. Two package builds in different time zones matched for all nine artifacts.

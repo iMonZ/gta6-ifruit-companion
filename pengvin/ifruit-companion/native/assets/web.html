@@ -306,8 +306,6 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
     localStorage.setItem('ifruit_drive_enabled', driveEnabled.checked ? '1' : '0');
     if (!driveEnabled.checked) clearDrive();
   });
-  window.addEventListener('pagehide', clearDrive);
-  document.addEventListener?.('visibilitychange', () => { if (document.hidden) clearDrive(); });
   function applyPrefs() {
     document.documentElement?.setAttribute?.('data-theme', theme);
     btnTheme.textContent = theme === 'light' ? 'Light' : 'Dark';
@@ -348,6 +346,7 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
     }
     history.replaceState(null, '', '/');
   }
+  let suspended = !!document.hidden, awaitingStatus = suspended, rejected = false;
   let ws = null, wsTimer = null, heartbeat = null, pollTimer = null, pollGeneration = 0;
   let streamLive = false, video = null, retryTimer = null, retryDelay = 350;
   let noticeTimer;
@@ -397,6 +396,7 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
     } finally { sendingTouch = false; }
   }
   function allowed(type, btn) {
+    if (suspended || awaitingStatus || rejected) return false;
     if (type === 'config') return true;
     if (st.view_only) return false;
     if (type === 'look' || type === 'camera') {
@@ -489,6 +489,7 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
   async function readVideo(signal, publish) {
     // WebKit rejects multipart fetches. Ask for the same bytes as binary.
     const r = await fetch('/stream', {headers:{...authHeaders(), Accept:'application/octet-stream'}, signal});
+    if (signal.aborted || checkRejection(r)) return;
     if (!r.ok) throw Error('Video unavailable');
     const reader = r.body.getReader(), consume = jpegReader(publish);
     for (;;) {
@@ -510,7 +511,7 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
     }
   }
   function ensureStream() {
-    if (!creds.t || video || retryTimer !== null) return;
+    if (suspended || rejected || !creds.t || video || retryTimer !== null) return;
     const owner = creds, session = video = {last:performance.now()};
     function lost() {
       if (session !== video) return;
@@ -559,6 +560,7 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
       if (st.phone_visible && !document.hidden && performance.now() - stamp >= 3500) {
         try {
           const r = await fetch('/api/status', {headers:authHeaders(), signal:AbortSignal.timeout?.(3000)});
+          if (session !== video || checkRejection(r)) return;
           const sample = r.ok && await r.json();
           if (session !== video) return;
           if (st.phone_visible && sample.phone_visible && stamp === session.last && Number.isFinite(sample.frames)) {
@@ -572,8 +574,11 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
     }
     session.timer = setTimeout(checkVideo, 3500);
   }
-  function changePairing(t, pin) {
+  function disconnect() {
+    // Finish a held contact on its original route before retiring the socket.
     cancelTouches();
+    clearPillTimer();
+    pillStartY = null;
     stopPoll();
     clearTimeout(wsTimer);
     clearTimeout(heartbeat);
@@ -581,8 +586,27 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
     retryTimer = null;
     retryDelay = 350;
     stopVideo();
+    if (ws) { ws.onopen = ws.onmessage = ws.onclose = null; ws.close(); ws = null; }
     clearDrive();
+    lastFrameCount = liveFps = lastRttMs = null;
     st = {phone_visible:false, camera:false, stream_fps:60, jpeg_quality:62};
+  }
+  function checkRejection(response) {
+    if (response.status !== 401 && response.status !== 403) return false;
+    // Keep the saved pairing for the user to manage. Only an acknowledged
+    // unpair or an explicit local Forget removes it.
+    disconnect();
+    closeGallery();
+    rejected = true;
+    awaitingStatus = false;
+    renderStatus();
+    setup.classList.remove('hidden');
+    if (!unpairing) setupMessage('The PC rejected this pairing. Check the address or scan a new browser code from the PC.');
+    return true;
+  }
+  function changePairing(t, pin) {
+    disconnect();
+    rejected = false;
     renderStatus();
     creds = {t, pin};
     localStorage.setItem('ifruit_t', t);
@@ -617,6 +641,8 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
     }
   }
   function applyStatus(s, deliveryDelay = 0) {
+    if (suspended) return;
+    awaitingStatus = false;
     updateDrive(s, deliveryDelay);
     // During a handover a camera flag from the outgoing app can linger.
     const route = inputRoute(s);
@@ -668,7 +694,8 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
     if (!(vis && cam)) hideCaptureToast();
     syncWakeLock(vis);
     if (!vis) {
-      statusText.textContent = st.phone_visible ? 'Reconnecting video…' :
+      statusText.disabled = $('standby-messages').disabled = awaitingStatus;
+      statusText.textContent = awaitingStatus ? 'Reconnecting…' : st.phone_visible ? 'Reconnecting video…' :
         st.stowing ? 'Putting phone away…' : st.game_hooked ? 'Tap to wake' :
         reading ? 'Waiting for phone controls…' : 'Waiting for the game…';
       sheetBg.classList.add('hidden');
@@ -681,12 +708,13 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
   }
   function schedulePoll() {
     // Keep the scheduled tick (including its in-flight fetch) across socket retries.
-    if (pollTimer !== null || !creds.t || ws?.readyState === 1) return;
+    if (suspended || rejected || pollTimer !== null || !creds.t || ws?.readyState === 1) return;
     const generation = pollGeneration;
     pollTimer = setTimeout(async () => {
       try {
         const t0 = performance.now();
         const r = await fetch('/api/status', {headers:authHeaders(), signal:AbortSignal.timeout?.(5000)});
+        if (generation !== pollGeneration || checkRejection(r)) return;
         const data = r.ok ? await r.json() : null;
         if (generation !== pollGeneration) return;
         if (r.ok) lastRttMs = Math.max(0, Math.round(performance.now() - t0));
@@ -703,6 +731,7 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
     $('btn-unpair').disabled = $('btn-forget').disabled = !creds.t || unpairing;
     if (!creds.t) { setup.classList.remove('hidden'); return; }
     if (!retrying) setup.classList.add('hidden');
+    if (suspended || rejected) return;
     ensureStream();
     clearTimeout(heartbeat);
     if (ws) {
@@ -943,6 +972,7 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
   $('standby-messages').addEventListener('click', ev => {
     ev.stopPropagation();
     if (!creds.t) { setup.classList.remove('hidden'); return; }
+    if (suspended || awaitingStatus || rejected) return;
     if (!send({t:'quick_messages'})) api('/api/quick/messages');
     statusText.textContent = 'Opening Messages…';
   });
@@ -1166,20 +1196,12 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
       localStorage.setItem('ifruit_t', '');
       localStorage.setItem('ifruit_pin', '');
     }
-    cancelTouches();
-    stopPoll();
-    clearTimeout(wsTimer);
-    clearTimeout(heartbeat);
-    clearTimeout(retryTimer);
-    retryTimer = null;
-    stopVideo();
-    if (ws) { ws.onopen = ws.onmessage = ws.onclose = null; ws.close(); ws = null; }
+    disconnect();
+    awaitingStatus = rejected = false;
     creds = {t:'', pin:''};
     $('btn-unpair').disabled = $('btn-forget').disabled = true;
     $('in-token').value = '';
     $('in-pin').value = '';
-    clearDrive();
-    st = {phone_visible:false, camera:false, stream_fps:60, jpeg_quality:62};
     renderStatus();
     setup.classList.remove('hidden');
     setupMessage(message);
@@ -1256,6 +1278,33 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
       changePairing(t, pin);
       applyStatus(next, performance.now() - started);
     } catch { if (attempt === pairingAttempt) setupMessage('Cannot reach PC relay.'); }
+  });
+  function suspendPage() {
+    if (suspended) return;
+    disconnect();
+    suspended = true;
+    awaitingStatus = !!creds.t && !rejected;
+    renderStatus();
+  }
+  function resumePage() {
+    if (!suspended || document.hidden) return;
+    suspended = false;
+    if (!creds.t) return;
+    if (localStorage.getItem('ifruit_t') !== creds.t ||
+        (localStorage.getItem('ifruit_pin') || '') !== creds.pin) {
+      forgetPairing('Pairing changed in another tab. Reload or enter the current pairing.');
+      return;
+    }
+    if (rejected) return;
+    // Status is change-driven. Reopen even a quiet socket for a fresh
+    // snapshot, without closing setup or waking the game phone.
+    connect(true);
+  }
+  window.addEventListener('pagehide', suspendPage);
+  window.addEventListener('pageshow', resumePage);
+  document.addEventListener?.('visibilitychange', () => {
+    if (document.hidden) suspendPage();
+    else resumePage();
   });
   applyPrefs();
   registerSW();

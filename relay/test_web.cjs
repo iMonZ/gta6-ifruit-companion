@@ -51,11 +51,11 @@ function page(onRequest, browser = {}) {
   for (const [, cam] of html.matchAll(/data-cam="([a-z_]+)"/g)) {
     cameras[cam] = {...element(), dataset:{cam}};
   }
-  vm.runInNewContext(source, {
-    document:{getElementById:id => ids[id] ??= element(),
+  const document = {...element(), hidden:false, getElementById:id => ids[id] ??= element(),
       querySelectorAll:selector => selector === '[data-btn]' ? Object.values(buttons)
-        : selector === '[data-cam]' ? Object.values(cameras) : []},
-    window, location:{hash:'', protocol:'http:', host:'localhost'},
+        : selector === '[data-cam]' ? Object.values(cameras) : []};
+  vm.runInNewContext(source, {
+    document, window, location:{hash:'', protocol:'http:', host:'localhost'},
     localStorage:{getItem:key => storage.get(key) ?? 'fixture', setItem:(key,value) => storage.set(key,value)},
     WebSocket:class {
       constructor() { ws = this; }
@@ -78,7 +78,8 @@ function page(onRequest, browser = {}) {
     message({t:'status', phone_visible:true});
     ids.screen.onload();
   }
-  return {ids, storage, buttons, cameras, window, advance, open, close:() => ws.close(), message, sent, requests, streams};
+  function hide(hidden) { document.hidden = hidden; document.visibilitychange(); }
+  return {ids, storage, buttons, cameras, window, hide, socket:()=>ws, advance, open, close:() => ws.close(), message, sent, requests, streams};
 }
 
 test('fast socket failures cannot postpone HTTP polling or churn a pending stream', async () => {
@@ -1323,7 +1324,7 @@ test('browser dashboard opt-out, page hide and forget all retire the visible rea
   box.checked=true;box.change();
   p.drive();assert.ok(!p.ids.drive.hidden);
   p.window.pagehide();assert.ok(p.ids.drive.hidden);
-  p.drive();p.ids['btn-forget'].click();
+  p.window.pageshow();p.open();p.drive();p.ids['btn-forget'].click();
   assert.ok(p.ids.drive.hidden);
 });
 
@@ -1427,4 +1428,111 @@ test('slow browser decodes skip superseded pictures and revoke all blob URLs on 
   assert(signals[1].aborted && p.ids.screen.hidden);
   assert.deepEqual(revoked,['blob:1','blob:3','blob:4']);
   assert.equal(signals.length,2);
+});
+
+test('hidden pages drop both connections and cancel the old drag before a single fresh resume', async () => {
+  const p = page(); p.open();
+  const socket = p.socket(), oldLoad = p.ids.screen.onload;
+  p.ids.screen.pointerdown(first);
+  p.hide(true);
+  p.window.pagehide();
+  p.window.pageshow(); // The restored page may still be in the background.
+  oldLoad();
+  await p.advance(10000);
+  assert.equal(socket.readyState,3);
+  assert.equal(p.streams.at(-1),null);
+  assert(p.ids.screen.hidden);
+  assert.deepEqual(p.sent,[{t:'touch',x:.25,y:.25,down:1},{t:'touch',x:.25,y:.25,down:0,cancel:1}]);
+  p.hide(false);
+  p.window.pageshow();
+  p.ids.standby.click();
+  p.ids['standby-messages'].click({stopPropagation(){}});
+  assert.equal(p.requests.length,0);
+  assert.equal(p.streams.filter(Boolean).length,2);
+  assert.notEqual(socket,p.socket());
+  p.ids.screen.onload();
+  assert(p.ids.screen.hidden,'a frame alone cannot restore the previous control state');
+  p.open();
+  assert(!p.ids.screen.hidden);
+  p.ids.screen.pointerup(first);
+  assert.equal(p.sent.length,2);
+});
+
+test('hidden retry, in-flight HTTP status and a pairing forgotten elsewhere cannot restart a page', async () => {
+  let finish;
+  const p=page(()=>new Promise(resolve=>{finish=resolve}));
+  const pending=p.advance(1500);
+  p.ids.screen.onerror();
+  p.close();
+  p.hide(true);
+  finish({ok:true,json:async()=>({drive:trip})});
+  await pending;
+  await p.advance(9000);
+  assert(p.ids.drive.hidden && p.ids.screen.hidden);
+  assert.equal(p.requests.length,1);
+  p.storage.set('ifruit_t','');
+  p.storage.set('ifruit_pin','');
+  p.hide(false);
+  await p.advance(6000);
+  assert(!p.ids.setup.hidden);
+  assert.equal(p.requests.length,1);
+  assert.equal(p.streams.filter(Boolean).length,1);
+});
+
+test('return to a backgrounded setup preserves edits and accepts a new route on the first snapshot', () => {
+  const p=drivePage();
+  p.drive();
+  p.ids['standby-setup'].click({stopPropagation(){}});
+  p.ids['in-token'].value='unsaved';
+  p.hide(true);
+  p.hide(false);
+  assert(!p.ids.setup.hidden && p.ids.drive.hidden);
+  assert.equal(p.ids['in-token'].value,'unsaved');
+  p.open();
+  p.drive({turn:'left'});
+  assert.equal(p.ids['drive-heading'].textContent,'Turn left');
+});
+
+for (const status of [401,403]) {
+  test('status '+status+' stops background retries and preserves pairing until a replacement is accepted', async () => {
+    let blocked=true;
+    const p=page(()=>blocked?{ok:false,status}:{ok:true,json:async()=>({game_hooked:true})});
+    p.close();
+    await p.advance(1500);
+    assert.match(p.ids['setup-msg'].textContent,/rejected/i);
+    assert(!p.ids.setup.hidden && p.ids.screen.hidden && p.ids.drive.hidden);
+    assert.equal(p.storage.get('ifruit_t'),'fixture');
+    assert.equal(p.streams.at(-1),null);
+    p.hide(true);p.hide(false);
+    await p.advance(9000);
+    assert.equal(p.requests.length,1);
+    assert.equal(p.streams.filter(Boolean).length,1);
+    blocked=false;
+    p.ids['standby-setup'].click({stopPropagation(){}});
+    p.ids['in-token'].value='replacement';
+    p.ids['in-pin'].value='1234';
+    await p.ids['setup-form'].submit({preventDefault() {}});
+    p.open();
+    assert(p.ids.setup.hidden && !p.ids.screen.hidden);
+    assert.equal(p.storage.get('ifruit_t'),'replacement');
+  });
+}
+
+test('a video rejection closes the live control socket but a late rejection cannot retire its replacement', async () => {
+  let rejectOld;
+  const p=page(null,{AbortController, ReadableStream,
+    fetch:async url=>url==='/stream'?new Promise(resolve=>{rejectOld=resolve}):
+      {ok:true,json:async()=>({game_hooked:true})}});
+  p.open();
+  const old=rejectOld;
+  p.hide(true);p.hide(false);
+  p.open();
+  old({ok:false,status:401});
+  await new Promise(setImmediate);
+  assert(p.ids.setup.hidden && !p.ids.screen.hidden);
+  rejectOld({ok:false,status:403});
+  await new Promise(setImmediate);
+  assert(p.ids.screen.hidden && !p.ids.setup.hidden);
+  assert.equal(p.socket().readyState,3);
+  assert.match(p.ids['setup-msg'].textContent,/rejected/i);
 });
