@@ -125,10 +125,10 @@ final class Handset {
 
     static final class Gyro {
         private float rising, falling, previousRate, velocity, trend, steady;
-        private float pan, fine, follow;
+        private float pan, fine, follow, hold, activity;
 
         void reset() {
-            rising = falling = previousRate = velocity = trend = steady = pan = fine = follow = 0;
+            rising = falling = previousRate = velocity = trend = steady = pan = fine = follow = hold = activity = 0;
         }
 
         private static float blend(float x) {
@@ -149,6 +149,9 @@ final class Handset {
             float rate = delta / seconds;
             float change = rate - steady, prior = previousRate - steady;
             float alpha = (float) -Math.expm1(-seconds / .075f);
+            // Keep the peak through a brief stop even when the sustained
+            // estimate below snaps to zero after two agreeing samples.
+            activity = Math.max(Math.abs(rate), activity * (1 - alpha));
             // Repeated increases and decreases are evidence of shake.
             // A single acceleration has no opposing movement to count.
             float diff = rate - previousRate;
@@ -185,10 +188,21 @@ final class Handset {
             float total = direct + second;
             float recent = Math.max(Math.abs(rate), Math.max(Math.abs(velocity), Math.abs(trend)));
             float limit = Math.max(1.06f * recent * seconds, Math.max(Math.abs(direct), Math.abs(second)));
-            if (Math.abs(total) <= limit) return total;
-            float output = Math.copySign(limit, total);
-            follow += total - output;
-            return output;
+            if (Math.abs(total) > limit) {
+                float output = Math.copySign(limit, total);
+                follow += total - output;
+                total = output;
+            }
+            // Only damp small, alternating movements. A constant slow pan
+            // has zero jitter. Return any deferred angle gradually even
+            // after a stop. Limit the extra lag to 1.5 mrad per axis.
+            float motion = Math.max(speed, Math.max(Math.abs(velocity), activity * .40f));
+            float weight = 1 - blend((motion - .030f) / .065f);
+            float stored = weight * blend(jitter / .025f) * total;
+            float previous = hold;
+            float retain = (float) Math.exp(-seconds / .065f);
+            hold = Math.max(-.0015f, Math.min(.0015f, (hold + stored) * retain));
+            return total + (previous - hold);
         }
     }
 

@@ -25,6 +25,37 @@ public class HandsetTest {
         g.step(.01f, dt);
         check(g.step(.2f, .25f) == 0 && g.step(0, dt) == 0);
     }
+    static void checkSmallMotion(int hz) {
+        float dt = 1f / hz;
+        Handset.Gyro gyro = new Handset.Gyro();
+        double squared = 0, remaining = 0;
+        for (int i = 0; i < 2 * hz; ++i) {
+            float delta = (float) (.05 * Math.sin(12 * Math.PI * i / hz) * dt);
+            float out = gyro.step(delta, dt);
+            remaining += delta - out;
+            if (i >= hz) squared += (out / dt) * (out / dt);
+        }
+        check(Math.sqrt(squared / hz) < .005);
+        for (int i = 0; i < hz; ++i) remaining -= gyro.step(0, dt);
+        check(Math.abs(remaining) < .00001);
+
+        // A very slow intentional adjustment must still start immediately.
+        for (float rate : new float[] {-.09f, -.02f, .02f, .09f}) {
+            gyro.reset();
+            double angle = 0;
+            for (int i = 0; i < hz; ++i) {
+                float move = gyro.step(rate * dt, dt);
+                check(move / (rate * dt) > 0 && move / (rate * dt) <= 1.001f);
+                angle += move;
+            }
+            check(angle / rate > .920);
+            for (int i = 0; i < hz; ++i) angle += gyro.step(0, dt);
+            check(Math.abs(angle - rate) < .00001);
+        }
+        gyro.step(.04f * dt, dt);
+        gyro.step(-.04f * dt, dt);
+        check(gyro.step(0, .21f) == 0 && gyro.step(0, dt) == 0);
+    }
     static void checkPanTransitions(int hz) {
         float dt = 1f / hz;
         Handset.Gyro gyro = new Handset.Gyro();
@@ -174,6 +205,7 @@ public class HandsetTest {
         check(Handset.yawWeight(.98f) > 0 && Handset.yawWeight(.98f) < 1);
         for (int hz : new int[] {50, 60, 90, 120, 200}) {
             checkGyroRate(hz);
+            checkSmallMotion(hz);
             checkPanTransitions(hz);
             checkPanTremor(hz);
         }

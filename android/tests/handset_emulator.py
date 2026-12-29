@@ -69,6 +69,17 @@ def background(f):
         time.sleep(1)
 
 
+def setup_control(name, *, up=False):
+    # Setup scrolls. UIAutomator only returns controls within the viewport.
+    for attempt in range(4):
+        ui = views()
+        if name in ui:
+            return ui[name]
+        if attempt < 3:
+            shell('input swipe 540 920 540 1620 500' if up else 'input swipe 540 1620 540 920 500')
+    raise AssertionError(f'Missing {name} in setup, visible controls {sorted(ui)}')
+
+
 def motion(f):
     # Goldfish's fused game rotation vector consumes the uncalibrated gyroscope.
     assert b'gyroscope-uncalibrated: enabled' in adb('emu', 'sensor', 'status')
@@ -152,11 +163,11 @@ def motion(f):
 
     smooth = camera()
     tap(views()['standbySetup'])
-    ui = views()
-    assert ui['chkSmooth'].get('checked') == 'true'
-    tap(ui['chkSmooth'])
+    smooth_toggle = setup_control('chkSmooth')
+    assert smooth_toggle.get('checked') == 'true'
+    tap(smooth_toggle)
     f.visible = True
-    tap(ui['connectBtn'])
+    tap(setup_control('connectBtn', up=True))
     raw = camera()
     print(f'8 Hz total movement with stabilization {smooth:.1f}, without {raw:.1f}', flush=True)
     assert 0 < smooth < .65 * raw, (smooth, raw)
@@ -179,10 +190,10 @@ def exercise(f, port, code, local, apk):
     wait_for(lambda: len(f.polls) >= 3)
     motion(f)
     tap(views()['standbySetup'])
-    ui = views()
-    assert ui['chkSmooth'].get('checked') == 'false'
-    assert ui['chkHandset'].get('checked') == 'false'
-    tap(ui['chkHandset'])
+    assert setup_control('chkSmooth').get('checked') == 'false'
+    handset = setup_control('chkHandset', up=True)
+    assert handset.get('checked') == 'false'
+    tap(handset)
     denied = views()
     assert 'btnCallScreen' in denied
     assert 'can ring without waking' in denied['handsetHint'].get('text')
@@ -190,11 +201,12 @@ def exercise(f, port, code, local, apk):
     shell('input keyevent KEYCODE_HOME')
     shell(f'cmd appops set {APP} USE_FULL_SCREEN_INTENT allow')
     shell('am', 'start', '-W', '-n', APP + '/.MainActivity')
+    setup_control('handsetHint')
     granted = views()
     assert granted['chkHandset'].get('checked') == 'true'
     assert 'btnCallScreen' not in granted
     assert 'Full-screen access is on' in granted['handsetHint'].get('text')
-    tap(granted['connectBtn'])
+    tap(setup_control('connectBtn', up=True))
     wait_for(lambda: '801' in ids() and f.upgrades > 0)
     shell('locksettings set-disabled false')
     background(f)

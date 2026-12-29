@@ -648,3 +648,36 @@ Use `adb -s "$serial" shell run-as com.gta6.ifruit.preview` with the following a
 Place `time`, `symbols`, `relay` and `timeline` in a directory per run, such as `pg-redmagic-v1` or `vod-fold7-c2`. Keep only filtered timing events in `relay`. Export using `python3 scripts/benchmark/fallback.py NEW.json.gz /path/to/trials/* > NEW.csv`. The extractor replaces phone timestamps with unique input numbers. The numeric trace contains no images. Phone events and relay events have independent origins. All trace times use microseconds. Desktop samples share the relay clock.
 
 The extra phone event codes are 12 for the single simulated zero write, 13 for each blocked attempt, 14 for the requested transition, 15 for the outgoing encoder result and 16 for the withheld picture. A type 15 event contains an independent-picture flag and byte length. The analyzer checks for an independent restart, the expected still count and a compatible encoded byte length for the first accepted TCP picture. The game image check uses the replay stamp. A missing still observation leaves the corresponding duration blank.
+
+### Record a guided handheld motion trial
+
+Use the [separate trial app](../../android/tests/motion-trial) on a consenting developer's phone. It has no permissions. It saves relative yaw and pitch changes, tilt weights, cue numbers, sample and callback times relative to the start, and filtered changes. Keep the CSV private. Start with an unused local directory and confirm the test package is absent. Run these commands from the repository root with one selected device.
+
+```bash
+set -eu
+umask 077
+lab=$(mktemp -d)
+pkg=com.gta6.ifruit.motiontrial
+device() { adb -s "${ANDROID_SERIAL:?select a device}" "$@"; }
+test -z "$(device shell pm list packages "$pkg")"
+bash android/tests/motion-trial/build.sh "$lab/app"
+device install "$lab/app/trial.apk"
+device shell am start -W -n "$pkg/com.gta6.ifruit.MotionTrial"
+```
+
+Hold the phone upright, tap **Start** and follow the 29 seconds of cues. Make small turns and pause at each hold. Keep the test visible. Wait for **Done**. In the same shell, copy the file, verify its hash and remove only the trial package installed above.
+
+```bash
+device exec-out run-as "$pkg" cat files/motion.csv > "$lab/motion.csv"
+test -s "$lab/motion.csv"
+test "$(sha256sum "$lab/motion.csv" | cut -d' ' -f1)" = \
+     "$(device shell run-as "$pkg" sha256sum files/motion.csv | cut -d' ' -f1)"
+device uninstall "$pkg"
+javac --release 11 -d "$lab/classes" android/src/com/gta6/ifruit/Handset.java scripts/benchmark/GyroMotion.java
+for mode in verify raw
+do
+    java -cp "$lab/classes" com.gta6.ifruit.GyroMotion "$mode" < "$lab/motion.csv"
+done
+```
+
+Run `verify` with the filter used for capture. It compares every filtered change within 0.0000001 rad. Recompile with a candidate Handset.java and use `replay` on the same file. For an APK comparison, use the DEX procedure above with GyroMotion as the entry point and the mode as its argument. Reject trials with discontinuities, missing turns or incomplete coverage. The [build 50 report](../../docs/camera-motion-50.md) defines the measurement windows.
