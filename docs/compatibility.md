@@ -60,7 +60,7 @@ The [Android 16 test](../android/tests/share_emulator.py) separately upgraded si
 
 ## Manual VISE upgrades
 
-For a plugin you copied yourself from the original 0.8.0 ZIP, use [upgrade-manual](../vodka/asi/INSTALL.md#which-upgrade-should-i-use). The [December 29 checks](installer-recovery.md#manual-upgrade-from-080) used that release on copies of stock Vodka and Bogdy. For profiles managed by another tool, use the original manager.
+For a plugin you copied yourself from the original 0.8.0 or 0.9.0 ZIP, use [upgrade-manual](../vodka/asi/INSTALL.md#which-upgrade-should-i-use). The [December 29 checks](installer-recovery.md#manual-upgrade-from-080) used 0.8.0 on copies of stock Vodka and Bogdy. The [0.9.0 check](installer-recovery.md#manual-upgrade-from-090) used a disposable runner fixture on Linux. For profiles managed by another tool, use the original manager.
 
 ## Installation evidence · December 28, 2026
 

@@ -62,7 +62,7 @@ Run `python3 vodka/asi/tests/installer.py` on Linux or `py -3 vodka/asi/tests/in
 
 ## Manual upgrade from 0.8.0
 
-The [upgrade instructions](../vodka/asi/INSTALL.md#which-upgrade-should-i-use) cover the original VISE plugin copied by hand. Normal **install** still refuses an unmanaged plugin. **upgrade-manual** requires the exact 0.8.0 file. The installer refuses a VIper store marker in the runner folder and asks about ownership during guided setup. A missing marker does not establish who manages the plugin. Stay with your mod manager if it installed the file.
+The [upgrade instructions](../vodka/asi/INSTALL.md#which-upgrade-should-i-use) cover the original VISE plugin copied by hand. Normal **install** still refuses an unmanaged plugin. **upgrade-manual** accepts only an exact match for the 0.8.0 or 0.9.0 plugin. The installer refuses a VIper store marker in the runner folder and asks about ownership during guided setup. A missing marker does not establish who manages the plugin. Stay with your mod manager if it installed the file.
 
 ### Checks on December 29, 2026
 
@@ -84,5 +84,19 @@ The installer suite passed 38 tests on Linux and 35 under Wine. Three alias and 
 ```sh
 python3 vodka/asi/tests/manual_upgrade.py \
   /path/to/v0.8.0/ifruit-companion-vodka-vise.zip \
+  dist/v1.0.0/ifruit-companion-vodka-vise.zip
+```
+
+## Manual upgrade from 0.9.0
+
+Build 60 initially refused the manual plugin from [the 0.9.0 release](https://github.com/iggut/gta6-ifruit-companion/releases/tag/v0.9.0). The revised installer recognizes the original file by SHA-256. If you installed it yourself, run **status**, check the reported version and use **upgrade-manual**. Keep mod manager installations with the original manager.
+
+The released VISE ZIP matched GitHub’s published SHA-256 `cf0739d97970b4ba6006a7f8260bcda6dba14c97773ba5cfdece5bd5e364fd4b`. The plugin inside matched `d9212243a0fc5879e36f53de8ce76534c0a40844e11f83a9a8ac53e42afc2d94`.
+
+The Linux archive test used a disposable profile. It refused a VIper store marker, a modified plugin and an ordinary install over a manual copy. After confirmation, setup created a verified backup and rollback restored the original bytes. Both 0.8.0 and 0.9.0 passed. This check covers file operations. It does not start the game or exercise native Windows.
+
+```sh
+python3 vodka/asi/tests/manual_upgrade.py \
+  /path/to/v0.9.0/ifruit-companion-vodka-vise.zip \
   dist/v1.0.0/ifruit-companion-vodka-vise.zip
 ```

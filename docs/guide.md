@@ -62,7 +62,7 @@ For the 1.0.0 preview, see the [runner matrix](compatibility.md) and [checked in
 Use stock Windows x64 `vodka.exe` on Windows or Proton. The tested runner is **Vodka v0.9.0-rc.2** with **retail Series X 1.0.2.1**, VISE 0.9.8 or newer, the matching native map and SDL3 gamepad support.
 
 1. Close the game. If upgrading, back up manual installs outside the active plugin directory. Disable FruitBowl's companion, Phone2D, older phone camera plugins, `ifruit-thirdperson.asi` and `ifruit_companion_helper.luau`. Stop any old companion relay. FruitBowl uses the same ASI filename.
-2. Install the [Vodka VISE ZIP](https://github.com/iggut/gta6-ifruit-companion/releases/latest/download/ifruit-companion-vodka-vise.zip) with your mod manager or use [guided setup](../vodka/asi/INSTALL.md#checked-install-upgrade-and-removal) from the extracted ZIP. If you copied the 0.8.0 plugin yourself, choose [upgrade-manual](../vodka/asi/INSTALL.md#which-upgrade-should-i-use) to keep a verified rollback copy.
+2. Install the [Vodka VISE ZIP](https://github.com/iggut/gta6-ifruit-companion/releases/latest/download/ifruit-companion-vodka-vise.zip) with your mod manager or use [guided setup](../vodka/asi/INSTALL.md#checked-install-upgrade-and-removal) from the extracted ZIP. If you copied the 0.8.0 or 0.9.0 plugin yourself, choose [upgrade-manual](../vodka/asi/INSTALL.md#which-upgrade-should-i-use) to keep a verified rollback copy.
 3. Start stock `vodka.exe`. With the older launcher wrapper, set `VODKA_IFRUIT=0` to select it. The plugin runs its own relay inside the game. [Pair your phone](#pairing) and return to Story Mode.
 
 Restart Vodka after changing plugins. For removal and migration, see the [ASI installation guide](../vodka/asi/INSTALL.md).
