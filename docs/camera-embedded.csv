@@ -1,0 +1,9 @@
+game,trial,driver,order,mode,shared_inputs,desktop_frames,mean_bytes,source_max_ms,device,commands,samples,seconds,frames,gaps,max_ms,excess_ms,changed,tracked,missed,span_px,queue_extra_p95_ms,max_read_ms,pts_outliers,max_error_us,covered_gaps,min_intermediate,max_intermediate,gaps_with_peer_picture
+PengVIn,1,Fold7,A,opt-in,,624,15456,69.69,Fold7,720,743,22.116067,449,8,481.57,583.655,6,177,2,44.39,490.01,553.65,0,6,8,6,13,7
+PengVIn,1,Fold7,A,opt-in,,624,15456,69.69,REDMAGIC,0,743,22.180889,470,5,445.16,340.101,4,195,2,52.39,476.03,544.88,0,92,5,7,11,3
+PengVIn,2,REDMAGIC,B,opt-in,,613,15551,69.25,Fold7,0,796,22.002756,490,1,421.86,171.855,19,208,0,40.51,394.63,474.93,0,6,1,10,10,1
+PengVIn,2,REDMAGIC,B,opt-in,,613,15551,69.25,REDMAGIC,718,796,21.913078,481,4,489.76,412.178,15,195,0,41.18,487.51,851.2,0,89,4,5,13,4
+Vodka,1,REDMAGIC,A,opt-in,,947,23177,46.24,Fold7,0,796,22.093511,305,9,485.35,988.99,51,128,0,39.24,493.49,660.32,0,6,9,11,20,7
+Vodka,1,REDMAGIC,A,opt-in,,947,23177,46.24,REDMAGIC,732,796,22.084522,307,8,453.54,677.211,53,125,0,41.31,517.49,725.6,0,15,8,11,19,7
+Vodka,2,Fold7,B,opt-in,,944,24054,47.78,Fold7,725,743,21.9906,318,7,367.41,431.922,27,144,0,37.81,391.78,684.15,0,6,7,10,15,7
+Vodka,2,Fold7,B,opt-in,,944,24054,47.78,REDMAGIC,0,743,22.057422,310,9,366.51,775.014,32,140,0,37.68,462.01,490.47,0,6,9,12,15,9

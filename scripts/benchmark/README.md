@@ -846,3 +846,15 @@ For a new run, build the benchmark relay with `python3 scripts/benchmark/build_c
 One phone replays the recorded input and fixed pans. Feed the other preview the same scheduled samples with both deltas zero. Check sample indices, completion, successful driver commands and zero observer commands before accepting either clip. Match the camera route and each queue publication against the desktop observer before removing route IDs. Preserve independent MP4 and queue presentation times. Run the [clip checks](clips.py), then track horizontal movement on decoded frames from 12.5 seconds onward using [translation](gyro_picture.py) with top edge 336, retrying at 24 if detail is insufficient. Mark failed steps as missing.
 
 The trace contains ordered windows with one source timeline and two phone logs each. The source triples hold publication time, receipt time and JPEG part size. Phone queue triples hold publication time, local admission time and requested presentation time. All times are relative microseconds. Motion triples hold the ending frame timestamp, horizontal displacement in pixels and count of successfully tracked points. An absent displacement has zero points. The analyzer counts timestamp disagreements over 100 microseconds separately. No absolute wall clock, pairing credentials, raw sensor input or game pictures are needed to reproduce the table.
+
+### Packaged camera relays
+
+Recompute the [embedded relay measurements](../../docs/camera-embedded.md) with
+
+```sh
+python3 scripts/benchmark/camera_embedded.py docs/camera-embedded.json.gz
+```
+
+Use the [live recording procedure](#live-camera-budget-comparison) with the two packaged plugins and their own relays. Omit the external selector. Set `IFRUIT_CAMERA_SHARE=1` in the launcher, leave normal pacing enabled and verify each loaded plugin against its package. Record Fold7 A then REDMAGIC B on PengVIn and REDMAGIC A then Fold7 B on Vodka. Keep both viewers connected during each window. Store `mode` as `opt-in` and unavailable `sharing` and `paced` counters as JSON null. The CSV leaves `shared_inputs` blank. The analyzer rejects inferred counts.
+
+All other timing and motion fields follow the live comparison format. Reject a queue-to-MP4 error over 100 µs on either device before comparing gaps. `covered_gaps` counts intervals strictly over 250 ms with two timed endpoints inside the peer queue’s publication range. Exclude the opening preview. Count desktop publications strictly between the endpoints for the minimum and maximum intermediate counts. Count a gap once in `gaps_with_peer_picture` if the other phone recorded any of those publications. Never compare handset clock origins.

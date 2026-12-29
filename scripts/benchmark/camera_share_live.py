@@ -75,23 +75,28 @@ def compare(windows):
                 or any(type(n) is not int or n <= 0 for n in counts)
                 or len(w["paced"]) != 2 or min(w["paced"]) < 0):
             raise ValueError("Unconfirmed relay policy")
-        if sorted(p["device"] for p in w["phones"]) != phones:
-            raise ValueError("Expected both viewers")
-        stamps, receipts, sizes = zip(*w["source"])
-        if (len(stamps) < 2 or not increasing(stamps) or not increasing(receipts)
-                or min(sizes) <= 0):
-            raise ValueError("Invalid desktop observations")
-        source = set(stamps)
-        common = dict(game=game, trial=i + 1, driver=driver, order=w["order"], mode=mode,
-                      shared_inputs=sum(counts), desktop_frames=len(source),
-                      mean_bytes=round(statistics.mean(sizes)),
-                      source_max_ms=round(max(b-a for a, b in pairwise(stamps)) / 1000, 2))
-        for p in w["phones"]:
-            expected = 743 if driver == "Fold7" else 796
-            if p["samples"] != expected or not 0 <= p["commands"] <= expected or (
-                    (p["commands"] > 0) != (p["device"] == driver)):
-                raise ValueError("Missing or competing motion commands")
-            yield dict(common, **describe(p, source))
+        yield from paired(w, sum(counts))
+
+
+def paired(w, shared_inputs):
+    game, driver, mode = w["game"], w["driver"], w["mode"]
+    if sorted(p["device"] for p in w["phones"]) != ["Fold7", "REDMAGIC"]:
+        raise ValueError("Expected both viewers")
+    stamps, receipts, sizes = zip(*w["source"])
+    if (len(stamps) < 2 or not increasing(stamps) or not increasing(receipts)
+            or min(sizes) <= 0):
+        raise ValueError("Invalid desktop observations")
+    source = set(stamps)
+    common = dict(game=game, trial=w["trial"], driver=driver, order=w["order"], mode=mode,
+                  shared_inputs=shared_inputs, desktop_frames=len(source),
+                  mean_bytes=round(statistics.mean(sizes)),
+                  source_max_ms=round(max(b-a for a, b in pairwise(stamps)) / 1000, 2))
+    for p in w["phones"]:
+        expected = 743 if driver == "Fold7" else 796
+        if p["samples"] != expected or not 0 <= p["commands"] <= expected or (
+                (p["commands"] > 0) != (p["device"] == driver)):
+            raise ValueError("Missing or competing motion commands")
+        yield dict(common, **describe(p, source))
 
 
 if __name__ == "__main__":
