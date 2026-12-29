@@ -8,6 +8,10 @@ In Android build 61, open **Camera → Last clip** after saving [both versions](
 
 A frame count alone cannot establish whether the scene changed. Watch both versions before deciding which to keep. The shortcut plays a separate file. It leaves the original and live stream unchanged.
 
+## Pausing playback
+
+In build 61 the paused image could be ahead of the clock. A test showed the PC picture from 2.16 seconds while the clock still read 0:01. The player had kept the last quarter-second update. Build 62 reads the player position again when you pause or open **Details**. The clock displays whole seconds. When you drag the slider, it follows your finger.
+
 ## How the app matches the videos
 
 The first frame on the phone is a snapshot of the live preview. The PC copy starts with the first picture the relay returns. Using the same player time in both files can miss the scene.

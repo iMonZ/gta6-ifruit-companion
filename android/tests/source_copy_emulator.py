@@ -69,7 +69,12 @@ def review_match(original, copy, stamps, recovered, replay):
     # The marker repeats every 1.6 s. Resolve the cycle using the approximate
     # time, then match the picture independently of the phone's saved index.
     start, = [t for t, x in zip(recovered, pc) if abs(t - at) < .7 and abs(x - phone[index]) < 1]
-    shown, = [t for t, x in zip(recovered, pc) if elapsed - .12 <= t < elapsed + 1.12 and abs(x - paused) < 1]
+    # At 80 ms per frame a picture can straddle a clock boundary. Keep the
+    # window shorter than one cycle. A stale 250 ms player tick can fail this.
+    candidates = [t for t, x in zip(recovered, pc) if abs(x - paused) < 1]
+    matches = [t for t in candidates if elapsed - .12 <= t < elapsed + 1.12]
+    assert len(matches) == 1, (elapsed, candidates)
+    shown, = matches
     assert start - 1.12 <= shown < start + .25, (start, shown, elapsed)
     print('Matched PC gap at', start, 's and paused picture at', shown, 's')
     choose('close')

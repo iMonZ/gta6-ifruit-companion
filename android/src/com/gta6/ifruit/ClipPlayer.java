@@ -149,6 +149,9 @@ final class ClipPlayer implements SeekBar.OnSeekBarChangeListener {
     private void pause() {
         video.pause();
         video.removeCallbacks(tick);
+        // The last tick can be 250 ms old. Refresh the clock and accessible
+        // slider on Pause or Details, without overwriting a drag in progress.
+        if (!dragging && media != null) position(video.getCurrentPosition());
         play.setText("Play");
     }
 
