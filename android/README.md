@@ -30,6 +30,8 @@ Tap **Stream details** on the sharing screen for a snapshot. Switching back to i
 - **Whole phone battery** appears after sharing stops. Unplug before sharing, stay on battery and share for at least a minute. Some phones need several minutes for the counter to change enough. The reading covers the entire phone, including screen brightness, other apps and the connection. It starts at capture setup, before the first upload.
 - **mWh** measures the drop in remaining energy. **mAh** measures the drop in remaining charge when the energy gauge cannot provide a usable reading. Compare the same unit on the same phone over similar durations. Avoid converting charge to energy from a single voltage reading, particularly on multi-cell devices.
 
+If you see **Too few battery changes**, a flat reading can mean the gauge updates in batches. Try a longer share on battery. To compare settings, keep the phone, screen, brightness, network, clip and duration the same. Repeat each setting. A single large drop can include earlier activity. See the [two-phone playback comparison](../docs/playback-charge.md) for an example.
+
 The **Session** line for each transport shows how many timed acceptances took longer than 250 ms and the longest wait. It includes delays from the beginning of the share, even after the recent samples have rolled over. Unanswered uploads have no measured delay.
 
 The report separates JPEG, TLS video and encrypted UDP video. Counts cover the session. Median and p95 use up to the latest 256 samples per measurement. The report stores no pixels, text, server addresses or pairing secrets.

@@ -15,12 +15,14 @@ import android.webkit.*;
 public final class GridActivity extends Activity {
     private Thread test;
     private Grid grid;
+    private PlaybackGauge gauge;
     private WebView web;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         grid = new Grid();
+        if (grid.footage && grid.measurePower) gauge = new PlaybackGauge(this);
         setContentView(grid);
         runTest(getIntent());
     }
@@ -122,6 +124,16 @@ public final class GridActivity extends Activity {
         }
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        if (gauge != null) gauge.resume();
+    }
+
+    @Override protected void onPause() {
+        if (gauge != null) gauge.pause();
+        super.onPause();
+    }
+
     @Override protected void onDestroy() {
         if (test != null) test.interrupt();
         if (web != null) web.destroy();
@@ -130,7 +142,7 @@ public final class GridActivity extends Activity {
 
     private final class Grid extends View {
         final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        boolean frozen, footage;
+        boolean frozen, footage, measurePower;
         private int run, presses, drawn;
         private int marker;
 
@@ -181,6 +193,7 @@ public final class GridActivity extends Activity {
             try {
                 String[] images = getAssets().list("footage");
                 footage = images != null && images.length == 252;
+                measurePower = java.util.Arrays.asList(getAssets().list("")).contains("power-trial");
             } catch (java.io.IOException ignored) { /* Plain grid build. */ }
             setOnClickListener(view -> { frozen = !frozen; invalidate(); });
         }
@@ -194,6 +207,7 @@ public final class GridActivity extends Activity {
                     } catch (java.io.IOException e) {
                         throw new IllegalStateException(e);
                     }
+                    if (gauge != null && current != null) gauge.frame();
                     lastFrame = frame;
                     shown = SystemClock.elapsedRealtime();
                 }

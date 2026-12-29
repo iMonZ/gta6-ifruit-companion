@@ -1044,3 +1044,49 @@ Run baseline, early, early, baseline on REDMAGIC and the reverse sequence on Fol
 python3 scripts/benchmark/camera_class.py --guard docs/camera-guard.json.gz > /tmp/camera-guard.csv
 cmp docs/camera-guard.csv /tmp/camera-guard.csv
 ```
+
+## Matched playback and sharing
+
+The [charge study](../../docs/playback-charge.md) pairs each handset with its own local playback control. Use the same test grid APK on both. Select a fresh directory and phones without an existing test grid.
+
+```bash
+trial=$(mktemp -d)
+GRID_POWER_TRIAL=1 GRID_CAMERA_Y4M=/path/to/local.y4m \
+    bash android/tests/share-grid/build.sh "$trial/player"
+```
+
+Install the test APK on each phone. Open the grid and leave it playing. The player sets its **window** brightness to 0.22 and keeps the screen awake while visible. With both phones on battery, open the Android tile in the game and share only the grid from one phone. Verify moving footage, the hardware H.264 and Auto selections, the router Wi-Fi routes, no ADB forward or reverse mappings, and no projection from the control. Keep the other phone playing the same clip. Check the foreground app, window brightness and network throughout.
+
+From the repository root, set `tool=$PWD/scripts/benchmark/playback_charge.py`. For each phone, set `ANDROID_SERIAL` in a separate shell. In a private folder, choose a unique prefix for each runner, sender and handset. Take both start readings close together once the grid is visible again. Use the phone's uptime in seconds. Save overlapping log snapshots in case the buffer rolls over.
+
+```bash
+prefix=PengVIn-REDMAGIC-Fold7
+pid=$(adb shell pidof com.gta6.ifruit.testgrid)
+adb shell cat /proc/uptime | cut -d' ' -f1 > "$prefix.start"
+for i in 0 1 2 3 4 5; do
+    if [ "$i" != 0 ]; then sleep 28; fi
+    adb logcat --pid="$pid" -b main -d -v raw -s GridGauge:I |
+        grep -E '^[0-9]+( -?[0-9]+){7}$' >> "$prefix.log"
+done
+```
+
+End sharing and save **Last stream** before restarting the preview. Close the sender's companion and return to local playback. Swap roles and repeat. Reverse the order on the other runner. Use Python 3.10 or newer and the same private folder as above. Set `tool` in the shell running the extraction.
+
+```bash
+(
+    set -e
+    header=--header
+    for runner in PengVIn Vodka; do
+        for sender in REDMAGIC Fold7; do
+            for phone in Fold7 REDMAGIC; do
+                prefix=$runner-$sender-$phone
+                python3 "$tool" extract "$runner" "$sender" "$phone" \
+                    "$(cat "$prefix.start")" "$prefix.log" $header
+                header=
+            done
+        done
+    done
+) > study.csv && python3 "$tool" report study.csv
+```
+
+The log contains elapsed times for resume and sample, new source frames drawn, a latched invalid-power flag, charge in µAh, energy in nWh, instantaneous current in µA and temperature in tenths of a degree Celsius. Extraction drops the absolute times and unused energy counter. It checks playback continuity, sample spacing, power state and counter direction. Read `observed` as raw movement of the counter in mAh. Only `charge_mAh` applies the two-decrease minimum. Median discharge current and its inclusive quartiles are separate diagnostics. Record delivery stalls and note any setup changes. A running player alone cannot prove the game displayed the stream. Remove only the test apps you installed.

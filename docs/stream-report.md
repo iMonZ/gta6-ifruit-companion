@@ -2,6 +2,10 @@
 
 In **Share to game**, choose the required transport before granting screen capture. Select a single app, then return to iFruit after the trial. If the session has ended, use **Share to game → Last stream**. Read [the measurement definitions](../android/README.md#measure-a-sharing-session) before comparing values.
 
+## Battery comparison on physical phones
+
+The [moving replay study](playback-charge.md) compares Android sharing with local playback in PengVIn and Vodka. It separates charge recorded by the phone from sampled current. Both phones reported battery operation. A flat or infrequently updated gauge can still make a session too short to measure.
+
 ## UDP recovery in build 45
 
 The [controlled interruption study](fallback-45.md) used the actual **Last stream** dialog on the Fold7 and REDMAGIC. Each report identified a recovered packet, a switch to TCP and a full send queue. The test preview intentionally supplied the zero-write results. Other send exceptions take a separate reporting path.
@@ -65,10 +69,10 @@ Separate build 39 previews selected only the moving Parkrun replay in the Androi
 
 Both phones also sent five JPEG pictures. The video path was encrypted UDP. Feedback uses the last 256 acceptances. [Receiver timestamps and payload sizes](stream-39-arrivals.csv.gz) use milliseconds since the fixture accepted the start request. Receiver gaps cover successive AVC requests at the fixture across the entire stream, using host monotonic timestamps rounded to milliseconds. Sender and receiver counts differ if pictures are skipped, lost or rejected before forwarding. The REDMAGIC discrepancy alone cannot distinguish these causes. Seven REDMAGIC intervals exceeded 100 ms and 41 were 3 ms or less. Neither occurred on Fold7. The local package build overlapped part of the REDMAGIC test. No measurements here establish in-game display timing.
 
-Both reports correctly identified external power and suppressed numeric consumption. The REDMAGIC charge counter fell from 5,384,000 to 5,380,000 µAh while USB charging. The Fold7 remained at 3,520,000 µAh. Neither change measures the energy used by the phone. A real unplugged comparison on both games and both phones remains open. Both preview applications and test grids were removed and the previous application lists verified.
+Both reports correctly identified external power and suppressed numeric consumption. The REDMAGIC charge counter fell from 5,384,000 to 5,380,000 µAh while USB charging. The Fold7 remained at 3,520,000 µAh. Neither change measures the energy used by the phone. Both preview applications and test grids were removed and the previous application lists verified.
 
 ### Regression coverage
 
 [Counter tests](../android/tests/ShareBatteryTest.java) exercise both units with known numerical inputs. They cover missing and stationary gauges, upward jumps, short sessions, charger connection and unknown status. [Report tests](../android/tests/ShareStatsTest.java) check that completion freezes the result. Run `bash android/tests/run.sh` from the repository root.
 
-The [Android 16 emulator test](../android/tests/share_emulator.py) used the signed build 39 APK bundled in the native relay. We verified a fresh install and a separate in-place upgrade after secure pairing on signed build 38. Both used the generated test grid, single-app projection, JPEG over TLS and an emulator-only reverse mapping. Briefly connecting simulated power during capture excluded the session even when both endpoints were unplugged. The next short session showed the one-minute minimum. The upgrade preserved pairing. This checks the app and its report lifecycle. Physical fuel gauge accuracy and numerical discharge during gameplay still need measurement.
+The [Android 16 emulator test](../android/tests/share_emulator.py) used the signed build 39 APK bundled in the native relay. We verified a fresh install and a separate in-place upgrade after secure pairing on signed build 38. Both used the generated test grid, single-app projection, JPEG over TLS and an emulator-only reverse mapping. Briefly connecting simulated power during capture excluded the session even when both endpoints were unplugged. The next short session showed the one-minute minimum. The upgrade preserved pairing. This checks the app and its report lifecycle. The emulator cannot establish physical fuel gauge accuracy.

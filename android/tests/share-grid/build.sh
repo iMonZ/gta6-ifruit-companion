@@ -39,6 +39,10 @@ if [[ -n ${GRID_CAMERA_Y4M:-} ]]; then
     ffmpeg -loglevel error -threads 3 -i "$GRID_CAMERA_Y4M" -an -frames:v 252 \
         -vf 'fps=25,crop=504:720,scale=480:688' -threads 3 -q:v 3 -start_number 0 "$assets/footage/%d.jpg"
     test -s "$assets/footage/251.jpg"
+    if [[ ${GRID_POWER_TRIAL:-0} == 1 ]]; then echo 1 > "$assets/power-trial"; fi
+elif [[ ${GRID_POWER_TRIAL:-0} == 1 ]]; then
+    echo "Set GRID_CAMERA_Y4M for a playback power trial" >&2
+    exit 2
 fi
 "$bt/aapt2" link -o "$out/grid.zip" -I "$platform" -A "$assets" --manifest "$out/AndroidManifest.xml" \
     --min-sdk-version 29 --target-sdk-version 34
