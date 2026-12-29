@@ -1032,6 +1032,30 @@ python3 scripts/benchmark/recording_exit.py docs/camera-double-record.json
 python3 scripts/benchmark/recording_exit.py docs/camera-double-record.json --clips "$PRIVATE_CLIPS"
 ```
 
+### Interrupted PC copies in live games
+
+[Results and limits](../../docs/camera-resume-live.md) · [Relative timing archive](../../docs/camera-resume-live.json.gz)
+
+From the repository root, run the timing and regression checks. The optional last command needs FFmpeg, NumPy and private phone exports named like `PengVIn-Fold7-phone.mp4` and `Vodka-REDMAGIC-pc.mp4`. It checks the handset digests, track clocks, full decode, movement and per-sample timestamps.
+
+```sh
+python3 scripts/benchmark/copy_resume.py docs/camera-resume-live.json.gz
+python3 -m unittest discover -s scripts/benchmark -p test_copy_resume.py
+python3 scripts/benchmark/copy_resume.py docs/camera-resume-live.json.gz --clips "$PRIVATE_CLIPS"
+```
+
+To make a new capture, follow the [long recording procedure](#long-recordings-and-frame-delivery) with the following overlay in a fresh private lab. Use a separate test signing key. Keep the packaged relay and game plugins unchanged. No relay tracing option is required.
+
+```sh
+python3 scripts/benchmark/build_copy_probe.py "$LAB/preview"
+bash "$LAB/preview/build.sh"
+```
+
+1. Pair the preview over router Wi-Fi with **PC copy** and its 60-second extension enabled. Keep an independent local camera observer and record the route, publication time and JPEG byte count. Verify the connected peers and absence of ADB tunnels. Run six alternating pan cycles between taps on Record and Stop. Check the recording indicator before and after the motion. Stay in Camera until both files appear.
+2. Collect numerical `IFCopy`, `IFRecord` and recording counters from that process, one take at a time. Pass raw message lines to `copy_resume.read_copy` and `record_timeline.read_samples(..., allow_heartbeat=True)`. Preserve negative skip markers. Require one `cut COMPLETE REMAINING BYTES`, one matching `resume COMPLETE REMAINING` and ordered `copy OFFSET STAMP...` batches. The preview closes only the download stream after half the next JPEG. The shipping retry reads that picture again.
+3. Use the archive's per-take fields. For `source`, column one of `rows` and column one of `desktop`, subtract the same origin, one microsecond before the earliest phone or copy publication. Keep desktop observations within the inclusive copy window on the same route, with JPEG lengths in column two. Arrival and encoder times in `rows` are already relative. Keep both exported movies locally. Confirm their on-device hashes, then use `clips.decoded`, `clips.movement` and `recording_exit.long_gaps` for the two file records. Check the stream time base separately with FFprobe.
+4. Run `copy_resume.verify` for each trial and retain the raw deviations even if a prediction agrees. The two timing models are fixed for this dataset. Report any new mismatch before investigating other clocks. Use the independent observer's overlap count to distinguish an unobserved publication from a missing movie sample.
+
 ### Long recordings and frame delivery
 
 [Measured runs and limitations](../../docs/camera-timeline.md) · [Relative evidence](../../docs/camera-timeline.json.gz)

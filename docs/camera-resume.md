@@ -11,7 +11,11 @@ Use [secure Android pairing and PC copy setup](camera-pro.md#save-a-second-video
 - A second interruption, invalid picture or insufficient coverage leaves the original in **Movies/iFruit**. If Android closes the app during encoding, see [interrupted recording recovery](camera-pro.md#recover-an-interrupted-recording).
 - This protects the optional second file. It cannot remove stalls from the live viewfinder or recover a picture that the game never produced. Compare both versions in [Last clip](camera-review-54.md) before choosing which to keep.
 
-## Results on December 29, 2026
+## Live gameplay on December 29, 2026
+
+In [four longer in-game tests](camera-resume-live.md) on PengVIn and Vodka, both phones finished the interrupted PC copies. The originals contained 21 gaps longer than 250 ms. The longest interval in any copy was 95.21 ms. The live view can still pause.
+
+## Controlled replay on December 29, 2026
 
 We replayed a sequence of 300 moving Vodka camera pictures at 25 Hz through an isolated native relay. On each transfer a test-only change ended the HTTPS response halfway through picture 81, after the relay had announced the full length. We compared the final MP4 timestamps with every publication timestamp in the selected sequence, relative to the first. Both phones requested a continuation after 80 complete pictures.
 
