@@ -1,4 +1,4 @@
-"""Compare paired camera traffic classes from anonymous socket, handoff and MP4 traces."""
+"""Compare paired camera delivery policies from anonymous socket, handoff and MP4 traces."""
 import argparse
 import csv
 import gzip
@@ -10,15 +10,28 @@ import sys
 from camera_ack import observations
 
 
-def validated(traces):
+POLICIES = {"class": "video", "pacing": "pace", "radio": "lock"}
+
+
+def validated(traces, *, experiment="class"):
     # Two phones share each window. Never treat missing or reconnected
-    # streams as independent samples or assume the requested DSCP took effect.
+    # streams as independent samples or assume the requested setting took effect.
     cases = {}
     for trace in traces:
         trial, device = trace["trial"], trace["device"]
         if not isinstance(trial, int) or trial < 1 or not device or (trial, device) in cases:
             raise ValueError("Invalid or duplicated observation")
-        if (trace["policy"], trace["dscp"]) not in (("base", 0), ("video", 32)):
+        if experiment == "radio":
+            expected = trace["policy"] == "lock"
+            if trace["policy"] not in ("base", "lock") or trace.get("held") is not expected:
+                raise ValueError("Incorrect Wi-Fi lock state")
+            if trace.get("released") is not True:
+                raise ValueError("Missing Wi-Fi lock release")
+        elif experiment == "pacing":
+            limits = (trace["policy"], trace.get("rate_limit"), trace.get("unsent_limit"))
+            if limits not in (("base", -1, 0), ("pace", 768000, 4096)):
+                raise ValueError("Unexpected kernel pacing limits")
+        elif (trace["policy"], trace.get("dscp")) not in (("base", 0), ("video", 32)):
             raise ValueError("Unexpected traffic class")
         if not 0 < trace["seconds"] < math.inf or not 0 <= trace["motion"] < len(trace["pts"]):
             raise ValueError("Invalid duration or thumbnail count")
@@ -39,14 +52,25 @@ def validated(traces):
     return result
 
 
-def compare(traces):
-    ordered = validated(traces)
+def queue_stats(trace):
+    samples = [r for r in trace["sockets"] if 0 <= r["arrival_us"] < trace["stop"]]
+    if not samples or any(r["notsent"] < 0 or r["pacing_bps"] <= 0 for r in samples):
+        raise ValueError("Missing packet pacing observations")
+    unsent = sorted(r["notsent"] for r in samples)
+    return dict(unsent_p95=unsent[math.ceil(0.95 * len(samples)) - 1],
+                pacing_peak=max(r["pacing_bps"] for r in samples))
+
+
+def compare(traces, *, experiment="class"):
+    ordered = validated(traces, experiment=experiment)
     rows = []
     for stats, trace in zip(observations(ordered), ordered):
+        if experiment == "pacing":
+            stats.update(queue_stats(trace))
         rows.append(dict(stats, seconds=trace["seconds"], motion=trace["motion"]))
     for device in sorted({r["device"] for r in rows}):
         phone = [r for r in rows if r["device"] == device]
-        for policy in ("base", "video"):
+        for policy in ("base", POLICIES[experiment]):
             data = [r for r in phone if r["policy"] == policy]
 
             def total(key):
@@ -55,21 +79,31 @@ def compare(traces):
             def mean(key):
                 return round(statistics.mean(r[key] for r in data), 2)
 
+            extra = {}
+            if experiment == "pacing":
+                extra = dict(queue_p95_bytes=mean("queue_p95"), unsent_p95_bytes=mean("unsent_p95"),
+                             peak_pacing_bps=max(r["pacing_peak"] for r in data))
             yield dict(device=device, policy=policy, clips=len(data), frames=total("frames"),
                        fps=round(total("frames") / total("seconds"), 2),
                        gaps=total("over250"), worst_ms=max(r["max_ms"] for r in data),
                        excess250_pct=round(total("excess250_ms") / total("seconds") / 10, 2),
                        motion=total("motion"), mbps=mean("mbps"),
                        age_p50_ms=mean("age_p50_ms"), age_p95_ms=mean("age_p95_ms"),
-                       age_over250_pct=mean("age_over250_pct"))
+                       age_over250_pct=mean("age_over250_pct"), **extra)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("trace", help="Gzipped JSON array of paired traces")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--pacing", dest="experiment", action="store_const", const="pacing",
+                      help="validate kernel rate and unsent byte limits")
+    mode.add_argument("--radio", dest="experiment", action="store_const", const="radio",
+                      help="validate Android Wi-Fi lock state and release")
+    parser.set_defaults(experiment="class")
     args = parser.parse_args()
     with gzip.open(args.trace, "rt") as stream:
-        results = list(compare(json.load(stream)))
+        results = list(compare(json.load(stream), experiment=args.experiment))
     writer = csv.DictWriter(sys.stdout, results[0], lineterminator="\n")
     writer.writeheader()
     writer.writerows(results)

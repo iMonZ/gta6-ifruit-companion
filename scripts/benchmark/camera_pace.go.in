@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package main
+
+import (
+	"errors"
+	"log"
+	"net"
+	"os"
+	"syscall"
+)
+
+// These constants aren't exposed by Go's frozen syscall package on Linux/amd64.
+const (
+	maxPacingRate = 47 // SO_MAX_PACING_RATE
+	notSentLowat  = 25 // TCP_NOTSENT_LOWAT
+)
+
+type cameraLimits struct{ rate, unsent int }
+
+var testLimits = cameraLimits{768000, 4096}
+
+func readLimits(fd int) (cameraLimits, error) {
+	rate, err := syscall.GetsockoptInt(fd, syscall.SOL_SOCKET, maxPacingRate)
+	if err != nil {
+		return cameraLimits{}, err
+	}
+	unsent, err := syscall.GetsockoptInt(fd, syscall.IPPROTO_TCP, notSentLowat)
+	return cameraLimits{rate, unsent}, err
+}
+
+func (l cameraLimits) set(fd int) error {
+	if err := syscall.SetsockoptInt(fd, syscall.SOL_SOCKET, maxPacingRate, l.rate); err != nil {
+		return err
+	}
+	return syscall.SetsockoptInt(fd, syscall.IPPROTO_TCP, notSentLowat, l.unsent)
+}
+
+func probeLimits(tcp *net.TCPConn, enabled bool) (cameraLimits, func(), error) {
+	c, err := tcp.SyscallConn()
+	if err != nil {
+		return cameraLimits{}, nil, err
+	}
+	var before, after cameraLimits
+	var failure error
+	err = c.Control(func(raw uintptr) {
+		fd := int(raw)
+		before, failure = readLimits(fd)
+		if failure != nil {
+			return
+		}
+		after = before
+		if !enabled {
+			return
+		}
+		failure = testLimits.set(fd)
+		if failure == nil {
+			after, failure = readLimits(fd)
+		}
+		if failure != nil || after != testLimits {
+			if before.set(fd) != nil {
+				failure = errors.New("socket restore failed")
+			} else if failure == nil {
+				failure = errors.New("socket limits ignored")
+			}
+		}
+	})
+	if err != nil {
+		return cameraLimits{}, nil, err
+	}
+	if failure != nil {
+		return cameraLimits{}, nil, failure
+	}
+	return after, func() {
+		if enabled {
+			_ = c.Control(func(raw uintptr) {
+				if before.set(int(raw)) != nil {
+					log.Print("camera restore failed")
+				}
+			})
+		}
+	}, nil
+}
+
+func (f *cameraFlow) testPace(tcp *net.TCPConn) {
+	readback, restore, err := probeLimits(tcp, os.Getenv("IFRUIT_TEST_PACKET_PACE") == "1")
+	if err != nil {
+		log.Print("camera limits unavailable")
+		return
+	}
+	f.restoreLimits = restore
+	log.Printf("camera rate=%d unsent=%d", readback.rate, readback.unsent)
+}

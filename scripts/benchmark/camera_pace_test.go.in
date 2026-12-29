@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package main
+
+import (
+	"net"
+	"testing"
+)
+
+func TestCameraLimits(t *testing.T) {
+	l, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	p, err := net.DialTCP("tcp4", nil, l.Addr().(*net.TCPAddr))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	c, err := l.AcceptTCP()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	read := func(conn *net.TCPConn) cameraLimits {
+		t.Helper()
+		value, reset, err := probeLimits(conn, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reset()
+		return value
+	}
+	peer := read(p)
+	for _, prior := range []cameraLimits{read(c), {500000, 12345}} {
+		raw, err := c.SyscallConn()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := raw.Control(func(fd uintptr) {
+			if e := prior.set(int(fd)); e != nil {
+				t.Error(e)
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if read(c) != prior {
+			t.Fatal("unexpected initial state")
+		}
+		got, restore, err := probeLimits(c, true)
+		if err != nil || got != testLimits || read(c) != got {
+			t.Fatalf("settings %v error %v", got, err)
+		}
+		if read(p) != peer {
+			t.Fatal("changed peer")
+		}
+		restore()
+		if got := read(c); got != prior {
+			t.Fatalf("restore %v expected %v", got, prior)
+		}
+	}
+	c.Close()
+	if _, _, err := probeLimits(c, true); err == nil {
+		t.Fatal("closed connection")
+	}
+}

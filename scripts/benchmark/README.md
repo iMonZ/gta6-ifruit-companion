@@ -389,6 +389,47 @@ python3 scripts/benchmark/camera_ack.py docs/camera-class.json.gz
 
 The first command checks the two recording orders in each adjacent pair and reports per-device totals. The second prints each recording separately, including holds above shorter thresholds. Each trace uses a relative desktop clock with recording start at zero and a separate relative phone clock. For each device subtract the same handset uptime origin from all its clock probes and decoder handoffs. Keep one socket alias per peer and subtract the first value of each cumulative byte counter. Keep queue occupancy in bytes. Omit addresses, file names, pairing data, images and original timestamps.
 
+## Kernel packet pacing and Android Wi-Fi mode
+
+Follow the [traffic class procedure](#linux-camera-traffic-class-comparison) for the private JPEG sequence, HTTPS test pairing, order, socket observations, uptime probes, two simultaneous recordings per trial and decoder handoffs. These two experiments each have their own baseline windows. Never combine one experiment's candidate and the other's baseline.
+
+### TCP packet pacing
+
+Build the diagnostic relay on Linux x86-64. The temporary Go overlay leaves both Android builds and the normal relay unchanged.
+
+```bash
+python3 scripts/benchmark/build_camera_pace.py "$lab/test-packet-rate"
+python3 scripts/benchmark/camera_class.py --pacing docs/camera-kernel.json.gz
+```
+
+Run the same test binary for A and B with `IFRUIT_CAMERA_TRACE=1` and `IFRUIT_CAMERA_PACING=1`. For A leave `IFRUIT_TEST_PACKET_PACE` unset. For B set it to `1`. Check the two socket readbacks in each window. The recorded host default was `rate=-1 unsent=0` (unlimited and use system default). B uses `rate=768000 unsent=4096`. Reject a failed setting, failed restore or reconnect. Include `notsent` bytes and the current `pacing_rate` in bits per second from each Linux TCP sample. The latter is the first number before any slash. Verify the limit following the slash independently. A sender may queue more than the low watermark in one write. The threshold determines when writers should resume.
+
+### Android Wi-Fi mode
+
+Use the unmodified packaged Linux relay for A and B. Build the isolated diagnostic APK with a fresh debug key. The preview builder adds timestamp logging, the low-latency request and its required manifest permission only to a private copy.
+
+```bash
+python3 scripts/benchmark/build_camera_lock.py "$lab/phone"
+env -u KEYSTORE bash "$lab/phone/build.sh"
+python3 scripts/benchmark/camera_class.py --radio docs/camera-radio.json.gz
+```
+
+Install this preview only if `com.gta6.ifruit.preview` is absent. Before each fresh launch, with the process stopped, use `run-as com.gta6.ifruit.preview` to remove the private file `files/radio-trial` for A or create it for B. Keep the screen on and the test app foregrounded. Check the preview process's `RadioTrial` events before and after the recording. Require exactly one activation with `request=false held=false` or `request=true held=true` respectively. Verify the same process remained active. Leave the camera or background the preview and confirm `inactive held=false` before closing the test process. A held request does not prove a change in radio firmware behavior. Restore both devices after verifying the transfers.
+
+For both studies the relative traces also work with `camera_ack.py`. The files contain socket counters, timings and reported settings. The raw video, original desktop frames and phone IDs stay private.
+
+### Compare simultaneous delays
+
+Run [camera_overlap.py](camera_overlap.py) once per experiment to reproduce the paired old-picture counts.
+
+```bash
+python3 scripts/benchmark/camera_overlap.py docs/camera-class.json.gz class
+python3 scripts/benchmark/camera_overlap.py docs/camera-kernel.json.gz pacing
+python3 scripts/benchmark/camera_overlap.py docs/camera-radio.json.gz radio
+```
+
+The output reports percentages of the recording window. The difference column is in percentage points. The offset check moves one old-picture series by up to four 10 ms samples relative to the other and restricts each comparison to the common interval. It does not wrap the last picture to the start. See [the interpretation and limitations](../../docs/camera-radio.md).
+
 ## Camera JPEG size and encoding time
 
 The [JPEG measurement tool](camera_entropy.py) supports two comparisons. Both require Pillow. Use trusted test footage. Neither command writes the pictures to the report.

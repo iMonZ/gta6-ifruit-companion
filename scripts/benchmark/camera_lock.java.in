@@ -1,0 +1,29 @@
+    // Diagnostic APK only. The marker is writable by run-as in the private preview.
+    private android.net.wifi.WifiManager.WifiLock radio;
+    private boolean inRadioTrial;
+
+    private void updateRadioTrial() {
+        boolean active = resumed && cameraMode;
+        if (active == inRadioTrial) return;
+        inRadioTrial = active;
+        if (!active) {
+            if (radio != null && radio.isHeld()) radio.release();
+            android.util.Log.i("RadioTrial", "inactive held=" + (radio != null && radio.isHeld()));
+            return;
+        }
+        if (!"com.gta6.ifruit.preview".equals(getPackageName()))
+            throw new IllegalStateException("Use the separate preview package");
+        boolean enabled = new java.io.File(getFilesDir(), "radio-trial").exists();
+        if (enabled) {
+            android.net.wifi.WifiManager wifi = getApplicationContext()
+                    .getSystemService(android.net.wifi.WifiManager.class);
+            if (wifi != null) {
+                radio = wifi.createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY,
+                        "iFruit:CameraPreview");
+                radio.setReferenceCounted(false);
+                radio.acquire();
+            }
+        }
+        android.util.Log.i("RadioTrial", "active request=" + enabled
+                + " held=" + (radio != null && radio.isHeld()));
+    }

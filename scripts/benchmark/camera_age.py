@@ -9,7 +9,8 @@ import math
 import statistics
 
 
-def measure(frames, clocks, start, stop):
+def timeline(frames, clocks, start, stop):
+    """Return clock diagnostics and chronological picture ages every 10 ms."""
     if len(clocks) != 8 or any(b < a for a, b, _ in clocks):
         raise ValueError("Missing or invalid clock observations")
     if clocks[3][1] > start or clocks[4][0] < stop or stop <= start:
@@ -30,11 +31,15 @@ def measure(frames, clocks, start, stop):
         raise ValueError("Scheduled source in the future")
     # A held picture keeps aging while a read is blocked. Sampling only
     # successful decodes would make a frozen screen disappear from the data.
-    ages = sorted(t - source[bisect_right(arrival, t) - 1]
-                  for t in range(start, stop, 10_000))
+    ages = [t - source[bisect_right(arrival, t) - 1] for t in range(start, stop, 10_000)]
     return dict(handoffs=bisect_right(arrival, stop) - bisect_right(arrival, start),
-                min_rtt_ms=round(rtt / 1000, 2), offset_change_ms=round(drift / 1000, 2),
-                age_p50_ms=round(statistics.median(ages) / 1000, 2),
+                min_rtt_ms=round(rtt / 1000, 2), offset_change_ms=round(drift / 1000, 2)), ages
+
+
+def measure(frames, clocks, start, stop):
+    stats, ages = timeline(frames, clocks, start, stop)
+    ages.sort()
+    return dict(stats, age_p50_ms=round(statistics.median(ages) / 1000, 2),
                 age_p95_ms=round(ages[math.ceil(.95 * len(ages)) - 1] / 1000, 2),
                 age_max_ms=round(ages[-1] / 1000, 2),
                 age_over250_pct=round(100 * (len(ages) - bisect_right(ages, 250_000)) / len(ages), 2))

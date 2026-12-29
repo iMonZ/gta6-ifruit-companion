@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from camera_ack import observations
-from camera_class import compare, validated
+from camera_class import compare, queue_stats, validated
 
 
 class CameraClassTest(unittest.TestCase):
@@ -66,3 +66,54 @@ class CameraClassTest(unittest.TestCase):
         results = list(compare(traces))
         self.assertEqual([r["frames"] for r in results], [1401, 1391, 1438, 1341])
         self.assertEqual([r["age_over250_pct"] for r in results], [42.29, 46.58, 43.85, 50.68])
+
+    def test_pacing_readback_and_queue_window(self):
+        for r in self.traces:
+            if r.pop("dscp"):
+                r.update(policy="pace", rate_limit=768000, unsent_limit=4096)
+            else:
+                r.update(rate_limit=-1, unsent_limit=0)
+        self.assertEqual(validated(self.traces, experiment="pacing"), self.traces)
+        with self.assertRaises(ValueError):
+            validated(self.traces)
+        for field in ("rate_limit", "unsent_limit"):
+            bad = self.traces.copy()
+            bad[2] = dict(bad[2], **{field: 123})
+            with self.assertRaises(ValueError):
+                validated(bad, experiment="pacing")
+        trace = dict(stop=200, sockets=[
+            dict(arrival_us=t, notsent=n, pacing_bps=p)
+            for t, n, p in [(-1, 50000, 9000000), (0, 4999, 6144000),
+                            (150, 4000, 123456), (200, 6000, 8888888)]])
+        self.assertEqual(queue_stats(trace), dict(unsent_p95=4999, pacing_peak=6144000))
+        trace["sockets"][2]["pacing_bps"] = 0
+        with self.assertRaises(ValueError):
+            queue_stats(trace)
+
+    def test_lock_request_needs_acquisition_and_release(self):
+        for r in self.traces:
+            r.update(held=bool(r.pop("dscp")), released=True)
+            r["policy"] = "lock" if r["held"] else "base"
+        self.assertEqual(validated(self.traces, experiment="radio"), self.traces)
+        for i, field in [(1, "held"), (2, "held"), (3, "released")]:
+            bad = self.traces.copy()
+            bad[i] = dict(bad[i], **{field: not bad[i][field]})
+            with self.assertRaises(ValueError):
+                validated(bad, experiment="radio")
+
+    def test_published_pacing_trials(self):
+        docs = Path(__file__).resolve().parents[2] / "docs"
+        with gzip.open(docs / "camera-kernel.json.gz", "rt") as stream:
+            traces = json.load(stream)
+        rows = list(compare(traces, experiment="pacing"))
+        self.assertEqual([r["frames"] for r in rows], [1372, 929, 1420, 941])
+        self.assertEqual([r["peak_pacing_bps"] for r in rows if r["policy"] == "pace"],
+                         [6144000, 6144000])
+
+    def test_published_wifi_lock_trials(self):
+        docs = Path(__file__).resolve().parents[2] / "docs"
+        with gzip.open(docs / "camera-radio.json.gz", "rt") as stream:
+            traces = json.load(stream)
+        rows = list(compare(traces, experiment="radio"))
+        self.assertEqual([r["frames"] for r in rows], [1394, 1286, 1414, 1370])
+        self.assertEqual([r["gaps"] for r in rows], [40, 56, 38, 39])
