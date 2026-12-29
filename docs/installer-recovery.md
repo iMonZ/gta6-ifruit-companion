@@ -59,3 +59,30 @@ We used four new folders with copies of the two [documented runner builds](compa
 For each copy we first checked that status, install and rollback rejected the conflicting script without replacing the plugin or receipt. After moving the test conflict outside the folder, we changed the case of the runner, manifest, SDL library, directories, plugin and receipt. Guided setup upgraded the existing plugin in place. We then forced exit after each file change but before committing the final receipt for rollback, upgrade and removal. Guided setup finished all three. Repeating a completed rollback left the old version intact. A final restore matched the packaged plugin, with just one matching ASI in the folder.
 
 Run `python3 vodka/asi/tests/installer.py` on Linux or `py -3 vodka/asi/tests/installer.py` on Windows. These tests create their own temporary folders. Linux passed all 22. Windows Python under Wine passed 20 and skipped two cases that require a filesystem capable of holding duplicate names that differ only by case. Native Windows, third-party mod manager upgrades and power loss remain unverified.
+
+## Manual upgrade from 0.8.0
+
+The [upgrade instructions](../vodka/asi/INSTALL.md#which-upgrade-should-i-use) cover the original VISE plugin copied by hand. Normal **install** still refuses an unmanaged plugin. **upgrade-manual** requires the exact 0.8.0 file. The installer refuses a VIper store marker in the runner folder and asks about ownership during guided setup. A missing marker does not establish who manages the plugin. Stay with your mod manager if it installed the file.
+
+### Checks on December 29, 2026
+
+We checked the original 0.8.0 VISE ZIP against the saved release index before using the plugin. The earlier distribution had no installer receipt. The new VISE ZIP contains the same game binary as the [build 52 recording tests](camera-double-record.md). Only the ZIP with the revised installer and its instructions changed across the nine distribution files. Two packaging runs from the updated sources produced matching checksums.
+
+| File | SHA-256 |
+| --- | --- |
+| Released 0.8.0 ZIP | `3b5d1f3f2361c4d83a54ad8a390011514618888068ecaf825d7b61ec8e214053` |
+| Original manual ASI | `aa9a56dc1a61594c78073f68f2513dd6a138e391048082d541dc40d454ad2214` |
+| Tested local 1.0.0 ZIP | `36a0a6573b8b2e796c9290922cff13b4121238ccdbb15e08025c34d1bbe78492` |
+| Upgraded ASI | `7b62a42fd1883772b535f63e53e304ded8b31b5415860aca53f37e4e69e574c6` |
+
+We used separate copies of stock Vodka and Bogdy VIctory AMD with VISE 0.9.8 on Linux and in Windows Python 3.12.15 under Wine. For each combination we placed the original plugin under a mixed-case name. We checked refusal with a conflicting phone helper and a VIper store marker, plus cancellation at confirmation. We interrupted the installer immediately before replacing the plugin, retried and interrupted it again after replacement but before finalizing the receipt. The same command completed the receipt. Rollback restored the 0.8.0 bytes, a second rollback was refused, and a normal install upgraded the managed copy.
+
+All four profiles retained all 158 checked files per profile in copied game data and local profile directories. Guided upgrade and rollback also succeeded in four separate runner fixtures. Forced process exit can leave temporary files without an ASI extension. The installer leaves unknown files alone. We did not test power cuts, a running game, native Windows or third-party manager updates.
+
+The installer suite passed 38 tests on Linux and 35 under Wine. Three alias and link tests were skipped in Windows Python. We also ran this archive check on both systems. It verifies the old ZIP checksum and compares the packaged script to the local source with the plugin checksum filled in. It uses a temporary runner fixture.
+
+```sh
+python3 vodka/asi/tests/manual_upgrade.py \
+  /path/to/v0.8.0/ifruit-companion-vodka-vise.zip \
+  dist/v1.0.0/ifruit-companion-vodka-vise.zip
+```

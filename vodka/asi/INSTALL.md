@@ -31,7 +31,7 @@ Use Python 3.9 or later. Close the game and extract this ZIP **outside** the run
 
 If redirected Windows output shows sequences like `\u0418`, the terminal encoding could not display that character. The path on disk stays unchanged. For readable UTF-8 logs run `py -3 -X utf8 install.py status "C:\Games\Your runner"` and open the output as UTF-8.
 
-**Command line** users can run these commands directly. Replace the quoted path with the same folder. Install, rollback and remove take effect without another prompt.
+**Command line** users can run these commands directly. Replace the quoted path with the same folder. Install, upgrade-manual, rollback and remove take effect without another prompt.
 
 ```sh
 python3 install.py status "/path/to/runner"
@@ -40,7 +40,17 @@ python3 install.py install "/path/to/runner"
 
 **Status** checks the x64 files, VISE manifest and retail profiles, package checksum, plugin ownership, the available rollback backup and common phone mod conflicts. It makes no changes. Check that the runner and version match the profile you will launch. The manifest cannot confirm what the game actually loads. After launch check `vise.log` for the host name and startup messages listed below. Under Proton the launcher must load the native XInput proxy.
 
-- **Upgrade** by running the new package's install command. If the script reports an unmanaged plugin, disable it in the original manager or move a manual copy to a safe location outside the plugins directory first. Leave unrelated mods and saves in place.
+### Which upgrade should I use?
+
+- **Mod manager** — Update through the same manager. If a VIper store is present, the manual upgrade option is disabled. Leave the store in place.
+- **Previous checked install** — Run the new package's **install** command. It keeps the last managed plugin for rollback.
+- **I copied the 0.8.0 plugin myself** — Keep your original ZIP. Run **status** with the new package. If it reports **Unmanaged 0.8.0 plugin matches the original release**, use guided setup, type `upgrade-manual`, check the folder and confirm with `yes`. The command-line equivalent is `python3 install.py upgrade-manual "/path/to/runner"`. Use this only for an installation you manage by hand. A checksum cannot tell who installed a file.
+- **Another unmanaged file** — Stop and check its origin. FruitBowl uses the same filename. For a manual installation, back it up and move the original outside the active plugins folder before a fresh install. Do not move files owned by a manager.
+
+The manual upgrade checks the entire plugin against the exact 0.8.0 release. It saves and verifies the original before replacing it. **Rollback** restores the 0.8.0 file byte for byte. The installer continues to manage that copy, so use **install** for later upgrades. If interrupted, check **status**. A recorded upgrade appears as an interrupted **install**. Repeating `upgrade-manual` with the same package can also finish a pending upgrade.
+
+### Undo or recover a change
+
 - **Undo the last upgrade or removal** with `python3 install.py rollback "/path/to/runner"`. The installer verifies the previous managed plugin before restoring it. Rollback uses that undo step once and leaves backups on disk. To switch back to the newer build, install it again from its ZIP. For the very first install, use **remove**.
 - **Remove** with `python3 install.py remove "/path/to/runner"`. The installer keeps its receipt and checksum-named backups under `.ifruit-companion` next to the EXE. Keep this directory for recovery. Pairing and game data stay in place.
 - **Recover** from an interrupted install by running **status** and repeating the interrupted action with the same extracted package. If the plugin file already changed, setup finishes the receipt without swapping the plugin again. Older interrupted receipts do not name the action. If the destination matches the backup, setup treats it as a restore to avoid reversing it. If a plugin or backup was changed externally, preserve both files and reconcile the installation manually. Never combine a manager update with an installer update.

@@ -222,6 +222,108 @@ class Installer(unittest.TestCase):
         self.invoke("install", False)
         self.assertEqual(self.target.read_bytes(), b"changed")
 
+    def manual_copy(self):
+        # Substitute a small fixture for the exact historical plugin.
+        self.script.write_text(self.script.read_text().replace(
+            runpy.run_path(str(self.script))["MANUAL_080"], digest(b"manual 080")))
+        self.target.write_bytes(b"manual 080")
+
+    def test_explicit_manual_upgrade_and_restore(self):
+        self.manual_copy()
+        self.assertIn("Unmanaged 0.8.0", self.invoke("status"))
+        for action in ("install", "rollback", "remove"):
+            self.assertIn("upgrade-manual", self.invoke(action, False))
+        self.assertFalse(self.vault.exists())
+        self.invoke("upgrade-manual")
+        self.assertEqual(self.target.read_bytes(), b"one")
+        self.assertEqual((self.vault / (digest(b"manual 080") + ".bak")).read_bytes(), b"manual 080")
+        self.invoke("upgrade-manual", False)
+        self.invoke("rollback")
+        self.assertEqual(self.target.read_bytes(), b"manual 080")
+        self.invoke("upgrade-manual", False)
+        self.invoke("install")
+        self.assertEqual(self.target.read_bytes(), b"one")
+
+    def test_manual_upgrade_requires_exact_bytes_and_clean_profile(self):
+        self.invoke("upgrade-manual", False)
+        self.manual_copy()
+        self.target.write_bytes(b"manual 080!")
+        self.invoke("upgrade-manual", False)
+        self.assertEqual(self.target.read_bytes(), b"manual 080!")
+        self.target.write_bytes(b"manual 080")
+        for marker in (self.root / ".VIPER-VISE-store.TOML", self.plugins / "Phone2D.asi"):
+            marker.write_bytes(b"fixture")
+            self.invoke("upgrade-manual", False)
+            marker.unlink()
+        self.payload.write_bytes(b"wrong package")
+        self.invoke("upgrade-manual", False)
+        self.assertEqual(self.target.read_bytes(), b"manual 080")
+        self.assertFalse(self.vault.exists())
+
+    def test_guided_manual_upgrade_requires_opt_in(self):
+        self.manual_copy()
+        path = f"{self.root}\n"
+        self.guide(path + "install\nyes\n", False)
+        for choice in ("\n", "upgrade-manual\n", "upgrade-manual\nno\n"):
+            self.assertIn("mod manager", self.guide(path + choice))
+            self.assertFalse(self.vault.exists())
+        self.assertEqual(self.target.read_bytes(), b"manual 080")
+        self.guide(path + "upgrade-manual\nyes\n")
+        self.assertEqual(self.target.read_bytes(), b"one")
+
+    def test_manual_upgrade_rechecks_target_and_ownership(self):
+        self.manual_copy()
+        manage = runpy.run_path(str(self.script))["manage"]
+        def confirm(prompt):
+            if "yes" in prompt:
+                self.target.write_bytes(b"replacement")
+                return "yes"
+            return "upgrade-manual"
+        with patch("builtins.input", side_effect=confirm), contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(ValueError):
+                manage("setup", self.root)
+        self.assertEqual(self.target.read_bytes(), b"replacement")
+        self.assertFalse(self.vault.exists())
+
+    def test_manual_ownership_change_during_prompt(self):
+        self.manual_copy()
+        manage = runpy.run_path(str(self.script))["manage"]
+        marker = self.root / ".viper-vise-store.toml"
+        for path in (marker, self.receipt):
+            def confirm(prompt):
+                if "yes" in prompt:
+                    path.parent.mkdir(exist_ok=True)
+                    path.write_text(json.dumps(dict(installed=digest(b"manual 080"), previous=None)))
+                    return "yes"
+                return "upgrade-manual"
+            with patch("builtins.input", side_effect=confirm), contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(ValueError):
+                    manage("setup", self.root)
+            self.assertEqual(self.target.read_bytes(), b"manual 080")
+            self.assertTrue(path.is_file())
+            self.assertFalse((self.vault / "setup.lock").exists())
+            path.unlink()
+
+    def test_resume_needs_intact_original(self):
+        self.manual_copy()
+        self.interrupt("upgrade-manual")
+        before = self.receipt.read_bytes()
+        (self.vault / (digest(b"manual 080") + ".bak")).write_bytes(b"changed")
+        for action in ("status", "install", "upgrade-manual", "rollback"):
+            self.assertIn("Backup checksum mismatch", self.invoke(action, False))
+            self.assertEqual(self.receipt.read_bytes(), before)
+            self.assertEqual(self.target.read_bytes(), b"one")
+
+    def test_interrupted_manual_upgrade_preserves_first_backup(self):
+        self.manual_copy()
+        for after in (False, True):
+            self.interrupt("upgrade-manual", after=after)
+            self.assertIn("Interrupted install", self.invoke("status"))
+        self.invoke("upgrade-manual")
+        self.assertEqual(self.target.read_bytes(), b"one")
+        self.invoke("rollback")
+        self.assertEqual(self.target.read_bytes(), b"manual 080")
+
     def test_corruption(self):
         self.payload.write_bytes(b"bad")
         self.invoke("install", False)

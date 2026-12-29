@@ -54,6 +54,10 @@ We installed corrected previews over the affected builds on both handsets. Both 
 
 The [Android 16 test](../android/tests/share_emulator.py) separately upgraded signed build 39 to signed build 40 without a preparatory force-stop. Saved access worked. Because the emulator does not always restore the QR launch, the test also explicitly replays the observed launch sequence and checks a fresh proposal across app switches.
 
+## Manual VISE upgrades
+
+For a plugin you copied yourself from the original 0.8.0 ZIP, use [upgrade-manual](../vodka/asi/INSTALL.md#which-upgrade-should-i-use). The [December 29 checks](installer-recovery.md#manual-upgrade-from-080) used that release on copies of stock Vodka and Bogdy. For profiles managed by another tool, use the original manager.
+
 ## Installation evidence · December 28, 2026
 
 The installer ZIP includes an optional Python installer. It checks the x64 file headers, the VISE 0.9.8 bundle layout, both retail profiles, common conflicting mods and the packaged plugin digest. Check the ZIP against the distribution checksums before running it. The embedded digest detects mismatched files after extraction. It cannot authenticate the archive itself.

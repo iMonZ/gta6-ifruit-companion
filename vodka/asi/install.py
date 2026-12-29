@@ -14,6 +14,9 @@ import tempfile
 from typing import NamedTuple, Optional
 
 EXPECTED = "@ASI_SHA256@"
+# SHA-256 of plugins/ifruit-companion.asi inside the v0.8.0 VISE release.
+# This identifies the build only. The user must opt into taking over a manual copy.
+MANUAL_080 = "aa9a56dc1a61594c78073f68f2513dd6a138e391048082d541dc40d454ad2214"
 PLUGIN = "ifruit-companion.asi"
 RUNNERS = ("vodka.exe", "victory-amd.exe")
 
@@ -265,13 +268,20 @@ def verified_backup(vault, previous):
     return payload
 
 
-def guide(target, current, previous, resume):
+def manual_upgrade_allowed(root):
+    check(not plain(member(root, ".viper-vise-store.toml")),
+          "VIper store found. Use the mod manager to upgrade this plugin.")
+
+
+def guide(target, current, previous, resume, manual=False):
     choices = {}
-    if current != EXPECTED:
+    if manual:
+        choices["upgrade-manual"] = "Back up my manual 0.8.0 copy and install this package."
+    elif current != EXPECTED:
         choices["install"] = "Use the plugin in this package."
     if previous:
         choices["rollback"] = "Restore the previous managed plugin."
-    if current is not None:
+    if current is not None and not manual:
         choices["remove"] = "Remove the managed plugin and keep a backup."
     if resume:
         choices[resume] = "Finish the interrupted operation. Only the receipt will change."
@@ -284,7 +294,9 @@ def guide(target, current, previous, resume):
         return None
     check(action in choices, "That action is unavailable. No files changed.")
     print(f"Selected {action} for {target}")
-    if input("Is the game closed and do you want to continue? Type yes: ").strip().lower() == "yes":
+    prompt = ("Did you copy this plugin yourself and close the game? Type yes: " if manual else
+              "Is the game closed and do you want to continue? Type yes: ")
+    if input(prompt).strip().lower() == "yes":
         return action
     return None
 
@@ -293,16 +305,31 @@ def manage(action, root):
     if action == "diagnose":
         diagnose(root)
         return
-    check(action in ("status", "setup", "install", "remove", "rollback"), "Unknown action.")
+    check(action in ("status", "setup", "install", "upgrade-manual", "remove", "rollback"), "Unknown action.")
     target, vault, receipt = locations(root)
     old = read(target) if plain(target) else None
     current = digest(old) if old is not None else None
-    record = state(receipt, current)
+    manual = current == MANUAL_080 and not plain(receipt)
+    if manual:
+        check(action in ("setup", "status", "upgrade-manual"),
+              "Unmanaged 0.8.0 plugin. Use upgrade-manual only for your own manual copy.")
+        manual_upgrade_allowed(root)
+        record = Receipt(current, None)
+    else:
+        record = state(receipt, current)
+    if action == "upgrade-manual":
+        check(manual or (record.operation == "install" and record.installed == MANUAL_080
+                         and record.pending == EXPECTED),
+              "Expected an unmanaged copy of the released 0.8.0 plugin.")
+        action = "install"
 
     def recheck():
         check(locations(root) == (target, vault, receipt)
               and (read(target) if plain(target) else None) == old
-              and state(receipt, current) == record, "Installation changed. Try again.")
+              and (not plain(receipt) if manual else state(receipt, current) == record),
+              "Installation changed. Try again.")
+        if manual:
+            manual_upgrade_allowed(root)
 
     applied = record.operation is not None and current == record.pending
     previous = record.previous
@@ -322,15 +349,22 @@ def manage(action, root):
             print(f"Interrupted {record.operation} ({phase}). Repeat that command with the same package.")
         if previous:
             verified_backup(vault, previous)
-        print("Plugin:", "absent" if current is None else
-              "matches this package" if current == EXPECTED else "different managed build")
+        if manual:
+            print("Unmanaged 0.8.0 plugin matches the original release.")
+            print("Use upgrade-manual only if you copied it yourself. If a mod manager installed it, "
+                  "cancel and update through that manager.")
+        else:
+            print("Plugin:", "absent" if current is None else
+                  "matches this package" if current == EXPECTED else "different managed build")
         diagnose(root, target)
         if action == "status":
-            print("Managed SHA-256:", current or "absent")
+            print("Unmanaged SHA-256:" if manual else "Managed SHA-256:", current or "absent")
             print("Package SHA-256:", EXPECTED)
             print("Verified backup SHA-256:", previous or "none")
             return
-        action = guide(target, current, previous, resume)
+        action = guide(target, current, previous, resume, manual)
+        if action == "upgrade-manual":
+            action = "install"
         if not action:
             print("No files changed.")
             return
@@ -367,6 +401,8 @@ def manage(action, root):
             fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
         recheck()
         if finish:
+            if previous:
+                verified_backup(vault, previous)
             write(receipt, json.dumps(dict(installed=current, previous=previous)).encode())
             print(f"Completed interrupted {action}. Plugin already matched the requested state.")
             return
@@ -402,7 +438,7 @@ if __name__ == "__main__":
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="backslashreplace")
     parser = argparse.ArgumentParser(description=__doc__, epilog="Run with no arguments for guided setup.")
-    parser.add_argument("action", choices=("status", "diagnose", "install", "rollback", "remove"),
+    parser.add_argument("action", choices=("status", "diagnose", "install", "upgrade-manual", "rollback", "remove"),
                         help="diagnose reads only the last VISE log, including for manual installs")
     parser.add_argument("folder", type=Path, help="Folder containing the runner EXE and VISE")
     try:
