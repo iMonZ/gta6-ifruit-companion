@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Time-limited camera input merged into Vodka's normal gamepad reports.
+#[path = "camera_motion.rs"]
+mod camera_motion;
+
+use camera_motion::Motion;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -8,46 +12,27 @@ use crate::server::{Bridge, Control, MAX_QUEUE_LEN, PendingControls};
 pub const SHUTTER: u8 = 0xf0;
 
 pub struct Controller {
-    aim: Mutex<Option<([f32; 2], Instant)>>,
-    last_look: Mutex<Option<Instant>>,
+    motion: Mutex<Motion>,
 }
 
 impl Controller {
     pub fn new() -> Self {
-        Self {
-            aim: Mutex::new(None),
-            last_look: Mutex::new(None),
-        }
+        Self { motion: Mutex::new(Motion::default()) }
     }
 
     pub fn look(&self, bridge: &Bridge, dx: f32, dy: f32) -> Result<(), &'static str> {
         bridge.camera_mouse_allowed()?;
-        let now = Instant::now();
-        let scale = {
-            let mut last = self.last_look.lock().unwrap_or_else(|e| e.into_inner());
-            let dt_ms = last
-                .replace(now)
-                .map_or(33.0, |prev| now.duration_since(prev).as_millis().clamp(12, 60) as f32);
-            33.0 / dt_ms
-        };
-        let axes = [
-            (dx * scale / 12.0).clamp(-1.0, 1.0),
-            (-dy * scale / 12.0).clamp(-1.0, 1.0),
-        ];
-        *self.aim.lock().unwrap_or_else(|e| e.into_inner()) =
-            Some((axes, now + Duration::from_millis(45)));
+        let mut motion = self.motion.lock().unwrap_or_else(|e| e.into_inner());
+        motion.add(dx, -dy, Instant::now());
         Ok(())
     }
 
     pub(crate) fn sample(&self, now: Instant) -> [f32; 2] {
-        self.aim.lock().unwrap_or_else(|e| e.into_inner())
-            .filter(|(_, until)| now < *until)
-            .map_or([0.0; 2], |(axes, _)| axes)
+        self.motion.lock().unwrap_or_else(|e| e.into_inner()).sample(now)
     }
 
     pub(crate) fn clear(&self) {
-        *self.aim.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        *self.last_look.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *self.motion.lock().unwrap_or_else(|e| e.into_inner()) = Motion::default();
     }
 
     pub fn click(&self, controls: &mut PendingControls) -> Result<(), &'static str> {

@@ -12,6 +12,8 @@ Use the in-game phone on Android or in a browser. The game stays in third person
 
 Each pairing code works once. Web pairing codes expire after five minutes. The desktop setup listener uses loopback port 18767, the game API uses loopback 8769 and web setup uses TCP 8768 with unencrypted HTTP by default. Secure Android pairing uses TCP 9768 by default with optional UDP on the same port for video. Only use trusted networks. Do not forward those ports or share the QR or credentials. The optional settings `IFRUIT_ADDRESS`, `IFRUIT_ANDROID_PORT`, `IFRUIT_NO_BROWSER=1`, `IFRUIT_AUTO_RELAY=0`, `LARP_PHONE_PORT` and `LARP_PHONE_FPS` are supported.
 
+**Camera sensitivity after upgrading.** Slow turns now move the viewfinder more readily. If you increased sensitivity to make small turns register, try the default in the camera gear menu. Tap **Gyro** to pause motion input for a fixed shot. The desktop change also applies when you turn off **Stabilize gyro camera** on Android.
+
 ## Runner compatibility
 
 **Stock Vodka** is the recommended VISE host. The following additional runners were tested in separate Proton profiles with copies of the game saves. Do not change a working runner's graphics libraries or overwrite a launcher's mod profile.

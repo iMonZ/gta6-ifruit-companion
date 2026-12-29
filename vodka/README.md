@@ -34,6 +34,8 @@ The renderer tries to capture up to 60 FPS. Set `LARP_PHONE_FPS` to 1–60 to tu
 
 Opening the Camera app switches the stream to the live viewfinder from the presented frame and the Android app shows its camera bar (Photo, Selfie, Light, gyro aim, Exit). The title keeps painting the phone canvas behind the viewfinder, so the runtime detects the viewfinder from the title's HUD component (`0x85f484de`) while the phone is visible instead of waiting for the portrait target to vanish.
 
+The [camera controller](standalone/camera_motion.rs) converts relative look commands into right-stick input. It uses elapsed time and recent direction to get slow pans past the game’s dead zone. The stick returns to neutral on a zero command or after 45 ms without input. See the [picture measurements](../docs/camera-response.md) for measured response and limitations.
+
 ## Shared source and maintenance
 
 `build.sh` copies the HTTP server, zero-dep RFC 6455 WebSocket handler (`ws.rs`), serialized input queue and UI-thread phone widget implementation from [PengVIn's source directory](../pengvin/ifruit-companion/src), and stages `vodka/standalone/phone_companion.rs` into `crates/larp-gpu/src/` alongside the [Vodka adapters](standalone) so `vodka-phone-companion.patch` stays limited to minimal upstream wiring. The renderer submits CPU copies through a zero-allocation double-buffered mailbox to a `4:2:0` JPEG worker with dynamic IJG quantization tables (tunable live via `/api/config` or WS `config` for `10–60 FPS` and `35–90` quality), static-frame skip and center-square `D3D12_BOX` viewfinder readback (`512×1024`).

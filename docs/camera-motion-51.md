@@ -30,7 +30,7 @@ We sent a constant horizontal movement at 50 commands per second for one second 
 | 200 | 24.99 | 72.43 |
 | 300 | 40.27 | 387.27 |
 
-[PengVIn](../pengvin/ifruit-companion/src/camera.rs) accumulates input between ticks and compensates for the game's stick dead zone. [Vodka](../vodka/standalone/camera.rs) scales the latest command by its interval and holds it for up to 45 ms. One sensitivity multiplier cannot match these two response curves. The launches also differ in scene framing and frame rate. The next comparison should test a time-based stick response in Vodka against slow and fast pans, reversals and stops. Build 51 leaves the desktop response unchanged.
+[PengVIn](../pengvin/ifruit-companion/src/camera.rs) accumulates input between ticks and compensates for the game's stick dead zone. The tested Vodka plugin scaled the latest command by its interval and held it for up to 45 ms. One sensitivity multiplier cannot match these two response curves. The launches also differ in scene framing and frame rate. The [follow-up desktop comparison](camera-response.md) tests a time-based stick response in Vodka against slow and fast pans, reversals and stops. The Android app stays on build 51.
 
 ## Why the cap matters
 

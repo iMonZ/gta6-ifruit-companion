@@ -286,6 +286,11 @@ def verify():
         )
     with zipfile.ZipFile(OUT / KIT) as z:
         require(z.read(str(NATIVE / "assets" / APK)) == signed, "Stale legacy APK")
+        for path in sorted(Path("vodka/standalone").glob("*.rs")):
+            require(
+                str(path) in z.namelist() and z.read(str(path)) == path.read_bytes(),
+                f"Missing or stale Vodka source: {path.name}",
+            )
         for name in ("server.rs", "handset.rs", "handset_observer.rs", "gps.rs"):
             path = MOD / "src" / name
             require(

@@ -83,12 +83,14 @@ echo "==> Checking the VISE installer"
 echo "==> Checking the Vodka launch environment"
 bash vodka/launch/test-presentation.sh
 
-echo "==> Testing Vodka wake readiness"
+echo "==> Testing Vodka wake readiness and camera response"
 (
     temp=$(mktemp -d)
-    trap 'rm -f -- "$temp/wake"; rmdir -- "$temp"' EXIT
+    trap 'rm -f -- "$temp/wake" "$temp/camera_motion"; rmdir -- "$temp"' EXIT
     rustc --edition 2024 -D warnings --test vodka/standalone/wake.rs -o "$temp/wake"
     "$temp/wake"
+    rustc --edition 2024 -D warnings --test vodka/standalone/camera_motion.rs -o "$temp/camera_motion"
+    "$temp/camera_motion"
 )
 
 echo "==> Running relay unit tests"
