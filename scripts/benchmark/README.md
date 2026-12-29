@@ -698,3 +698,28 @@ python3 scripts/benchmark/gyro_picture.py "$trial" "$trial/series.csv" --delay-m
 ```
 
 A route change, non-increasing publication times, missing images, an arrival gap over 150 ms, or too few consistent tracks invalidates the measurement. Confirm that opposite calibration pans move the picture in opposite directions. Inspect the scene if the subject can move independently of the camera. A tiny reported path with similarly small no-input motion cannot establish an improvement. This analysis does not measure handset display timing.
+
+### Match Camera Pro recordings to desktop pictures
+
+[gyro_clip.py](gyro_clip.py) checks a private instrumented phone recording against the local observer described above. It needs FFmpeg and FFprobe on PATH, Python, NumPy and OpenCV. The release app does not export this trace.
+
+1. Use a separate test package. Keep the observer's `frames.csv` and original JPEGs. Log one row at the end of each accepted `ClipQueue.offer`, just after assigning the timestamp. Use the header `route,published_us,received_us,pts_us`. Record the active route, JPEG publication time, handset monotonic time at admission in microseconds and the queue presentation time. Exclude the preview picture. Reject an overflow, partial file or changed route.
+2. Verify the phone and transferred MP4 hashes. Keep the private folder out of version control. Run the following with the observer folder, queue CSV and recording paths set.
+
+```bash
+python3 scripts/benchmark/gyro_clip.py "$trial" "$queue" "$clip" --gaps > gaps.csv
+python3 scripts/benchmark/gyro_clip.py "$trial" "$queue" "$clip" --top 336 --mark-untracked > steps.csv
+python3 -m unittest discover -s scripts/benchmark -p 'test_gyro*.py'
+```
+
+The first command checks every MP4 packet and decode, then reports gaps longer than 250 ms. Frame zero has no source timestamp. Blank fields in that row mean that the earlier source boundary is unknown. The second command compares matched source and decoded displacements between consecutive queued pictures. The default top edge is 24. Choose one fixed edge to exclude unrelated moving objects in a scene. By default any failed displacement stops analysis. With `--mark-untracked`, exclude windows containing a missing step from movement statistics. Keep those gaps for timing statistics.
+
+#### Replay schedule used for the [Wi-Fi study](../../docs/camera-wifi.md)
+
+Use the full filtered output from each handset. The preview stopped the real rotation listener. The first recording-ready callback set a replay origin 750 ms ahead. Schedule each filtered pair on the main thread, rounded to the nearest millisecond, feeding the same gain, accumulation and flush logic as a sensor event. Log callback times with the same monotonic clock as picture admission. Use no inputs between blocks.
+
+- Use the two holds at [3.50, 5.85) and [27.25, 28.85) seconds in the original trace. Begin at 700 ms after the replay origin. Play both from rest (`cold`), then both including 800 ms of preceding samples (`warm`) for A. Use warm then cold for B. Include 700 ms of silence after each segment. Score only the original holds.
+- At 13,200 ms start a 150 counts/s horizontal pan, reversing at 15,200 and stopping at 17,200. At 18,000 ms start at 300 counts/s, reverse at 19,000 and stop at 20,000. Use 20 ms increments with horizontal angular change equal to signed speed divided by −90,000. A starts positive in counts and B starts negative. Request stop at 21,300 ms.
+- For response, subtract the actual first callback time of each pan or reversal from the arrival time of the first admitted picture with at least 0.2 px of decoded horizontal motion in the commanded direction. Positive input moves the picture left. Use no scoring offset. Reject an untracked step before detection.
+- To score movement, also log the queue's elapsed microseconds from recording start. Map the replay origin to the MP4 by subtracting the median of admission time minus elapsed time from the origin. Score half-open windows at offsets of 100 ms (primary), 0 and 200 ms. Sum lengths of steps with **both** endpoints inside the window. Compute horizontal speed from signed displacement divided by first-to-last frame time. Sum both holds before averaging the two orders.
+- For the full desktop comparison, add the median of publication time minus queue PTS to the MP4 origin, then select all same-route publications in each 100 ms offset window. Check local delivery continuity with [gyro_picture.py](gyro_picture.py). This alignment is approximate when playback timing has been corrected.

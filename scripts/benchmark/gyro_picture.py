@@ -20,9 +20,11 @@ def read_frame(path):
     return image[:512]
 
 
-def translation(before, after):
+def translation(before, after, *, top=24):
+    if not 24 <= top < 488:
+        raise ValueError("Invalid top edge")
     mask = np.zeros_like(before)
-    mask[24:-24, 24:-24] = 255
+    mask[top:-24, 24:-24] = 255
     mask[162:350, 162:350] = 0  # Exclude the fixed focus brackets.
     points = cv2.goodFeaturesToTrack(before, 240, .003, 10, mask=mask)
     if points is None or len(points) < 30:

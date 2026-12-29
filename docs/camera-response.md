@@ -4,6 +4,8 @@ The updated desktop plugin makes slow turns register and reins in fast turns. In
 
 Start with the default sensitivity if you had raised it to make small turns register. For a locked shot, tap **Gyro** to pause motion input. The Android app stays on build 51. The change is in the desktop plugin, so it applies to relative camera commands even when the Android filter is off.
 
+The [subsequent phone replay](camera-wifi.md) found different pan speeds over Wi-Fi. The local results below describe only the desktop input path.
+
 ## Horizontal pans
 
 Picture speeds are in pixels per second in the 512 × 512 game viewfinder. Each cell is the median of four one-second pans, two in either direction at 50 commands/s. The two reference columns come from the [previous experiment](camera-motion-51.md). Both new passes used the same game session. During part of the first pass the desktop also downloaded build tools. The second ran after that work stopped.
