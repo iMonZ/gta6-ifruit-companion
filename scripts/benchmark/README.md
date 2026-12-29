@@ -870,7 +870,7 @@ curl --fail --silent --show-error --request POST \
   http://127.0.0.1:18767/camera-trace
 ```
 
-The desktop setup listener returns up to eight recently completed, timed HTTPS streams in disconnect order. Each report contains at most the last 2,048 decisions on tagged pictures in memory. The reports contain game publication times in microseconds and fixed decision names, without JPEG data, peer addresses, device labels or credentials. The relay also logs summary counters to standard error when tracing is on. Unset the trace variable and restart after diagnosis. This clears the in-memory list. Treat locally saved reports and logs as diagnostic data.
+The desktop setup listener returns up to eight recently completed, timed HTTPS streams in disconnect order. Each report retains the latest 4,800 decisions on tagged pictures in memory. Earlier packages retained 2,048. Always check `evicted`. The reports contain game publication times in microseconds and fixed decision names, without JPEG data, peer addresses, device labels or credentials. The relay also logs summary counters to standard error when tracing is on. Unset the trace variable and restart after diagnosis. This clears the in-memory list. Treat locally saved reports and logs as diagnostic data.
 
 - Check for exactly two new consecutive sequence numbers from the same relay. Reject evictions, restarts and extra reconnects. A selected picture may still be in flight at teardown. Stop recording on both phones before disconnecting.
 - Require `adaptive`, `sharing_enabled` and positive `shared_inputs` on both reports for this test. This counter covers input evaluations across the subscription, including warmup. It does not imply every picture used a shared target. The socket counters also cover the entire connection.
@@ -1031,6 +1031,33 @@ At the end of the pan, issue two consecutive taps on the center of the same visi
 python3 scripts/benchmark/recording_exit.py docs/camera-double-record.json
 python3 scripts/benchmark/recording_exit.py docs/camera-double-record.json --clips "$PRIVATE_CLIPS"
 ```
+
+### Long recordings and frame delivery
+
+[Measured runs and limitations](../../docs/camera-timeline.md) · [Relative evidence](../../docs/camera-timeline.json.gz)
+
+Use the [two Exit taps procedure](#two-exit-taps-while-recording) with the additional recording probe. Keep a separate preview package and a private directory. From the repository root, with `$LAB` pointing to a new private folder, run
+
+```sh
+python3 scripts/benchmark/build_record_probe.py "$LAB/preview"
+bash "$LAB/preview/build.sh"
+```
+
+1. Enable `IFRUIT_CAMERA_TRACE=1` for the test relay. Connect one phone over secure Wi-Fi. Use the [camera observer](camera_trace.py) locally and keep publication times for each camera route. Capture the preview PID's `IFControl`, `iFruit` and `IFRecord` tags during the test. Retain only numerical events, recording counters and sample batches. Continuous collection avoids losing the opening touch when Android recycles its log.
+2. After confirming the pacing reply, replay the six-second filtered pan once per cycle, reversing the sign of both axes on alternate cycles. Run ten cycles, then repeat with six on a fresh camera route. Use the preview's phone recording only. Pull the MP4 and verify the digest against the handset before decoding.
+3. The probe collects at most 4,096 triples of source publication time, completion of the phone read relative to Record, and admitted sample time (−1 for skipped). Units are microseconds. It emits `samples ROUTE OFFSET` and up to 32 triples per line after encoder drain. Pass those raw message lines, the route number and integer fields from the corresponding `Camera clip received=` line to `record_timeline.read_samples`. Reject missing batches and overflow. A full buffer fails the count check if more pictures arrived.
+4. Match the completed secure subscription by unique overlap of nonzero publication times with the observer. For each recording extend the [Exit fields](recording_exit.py) with the probe `rows`, `counters`, MP4 packet `times` from `clips.decoded`, `replay_seconds` and the observer's nonzero `desktop` stamps in order. Count excluded zero stamps in `zero_stamps`. Subtract the same origin from all publication stamps in rows, observer and relay decisions, keeping the first observed stamp positive. Leave arrival and media times alone. Store the relay report without decisions as `subscription`, add per-action counts and store `decisions` as pairs of stamp and action. Set `matched` to the size of the intersection with the desktop. Record the confirmed mode as `early` or `standard`. Set `missing_start` only if the initial Record touch pair was lost and the queue independently measured the duration. Require both Exit taps even then.
+5. Compress the array of trials as gzipped JSON. Check against the private `Runner-Handset-Take.mp4` files before removing the preview exports. The evidence alone supports a timing audit. Rechecking file hashes, frame content and packet times requires the videos.
+
+```sh
+python3 scripts/benchmark/record_timeline.py docs/camera-timeline.json.gz
+python3 scripts/benchmark/record_timeline.py docs/camera-timeline.json.gz --clips "$PRIVATE_CLIPS"
+python3 scripts/benchmark/record_timeline.py docs/camera-timeline-followup.json.gz
+```
+
+For optional Linux memory measurements, record the monotonic time and the cumulative `full total` microseconds from `/proc/pressure/memory` and the game process group's `memory.pressure` at about 100 ms intervals. Store each series as `[time, cumulative]` pairs under `pressure.system` and `pressure.game`. Subtract the first cumulative value of each series. For sample times and the aligned `observer_us` list use the first nonzero-stamped picture's local arrival as the common origin. Include only windows fully bracketed by samples. Windows can overlap.
+
+A phone read interval includes time spent waiting for data and buffering. A relay selection can still wait for a write. Neither measures one-way Wi-Fi latency. The opening picture has no measured source time. For later gaps the analyzer reports the intervening pictures, including those observed only on the desktop. It leaves missing relay decisions unattributed.
 
 ### Early camera pacing
 

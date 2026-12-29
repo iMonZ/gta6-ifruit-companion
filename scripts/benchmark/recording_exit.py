@@ -19,52 +19,70 @@ def long_gaps(packets):
 
 
 def summarize(run):
+    result = audit(run)
+    if not result["changes"]:
+        raise ValueError("Short, mismatched or static recording")
+    return result
+
+
+def audit(run, *, missing_start=False):
+    """By default require Record and Exit. A separate queue probe can time the
+    recording independently when the phone log lost the initial touch pair.
+    Preserve timing for rejected motion trials. summarize still rejects them."""
+
     if run["backs"] != 1 or len(run["red"]) != 2 or not all(.33 < x <= 1 for x in run["red"]):
         raise ValueError("Expected one Back and active recording before and after the pan")
     timed, plain = run["camera"]
     events = run["events"]
     hidden = run["mode"] == "hidden"
     taps = run.get("exit_taps", 1)
-    if type(taps) is not int or taps not in (1, 2) or len(events) != 6 + 2 * taps + int(hidden):
+    initial = 0 if missing_start else 2
+    if (type(taps) is not int or taps not in (1, 2)
+            or len(events) != initial + 4 + 2 * taps + int(hidden)):
         raise ValueError("Incomplete recording or Exit tap trace")
     if timed <= 0 or plain != 0:
         raise ValueError("Incomplete camera observation or event trace")
-    down, up, exit_down = events[:3]
     camera = run["route"]
-    if (down[0] != "down" or up[0] != "up" or down[2] != camera or up[2] != camera
-            or exit_down[0] != "down" or not 0 <= down[3] <= down[1] <= up[1] < exit_down[3]
-            or not down[3] <= up[3] <= up[1]):
-        raise ValueError("Expected a Record tap followed by Exit on the same camera")
+    exit_down = events[initial]
+    tap_ms = None
+    if not missing_start:
+        down, up = events[:2]
+        if (down[0] != "down" or up[0] != "up" or down[2] != camera or up[2] != camera
+                or exit_down[0] != "down" or not 0 <= down[3] <= down[1] <= up[1] < exit_down[3]
+                or not down[3] <= up[3] <= up[1]):
+            raise ValueError("Expected a Record tap followed by Exit on the same camera")
+        tap_ms = exit_down[3] - down[3]
+    events = events[initial:]
     if run["after"] != events[-1][2]:
         raise ValueError("Last route disagrees with the host")
     repeat = {}
     if taps == 2:
         # Require both releases on the original camera before any return event.
         # Measure the transition from the first tap to avoid crediting the retry.
-        release, second, last = events[3:6]
+        release, second, last = events[1:4]
         interval = second[3] - exit_down[3]
         if ([e[0] for e in (release, second, last)] != ["up", "down", "up"]
                 or any(e[2] != camera for e in (release, second, last))
                 or not 0 < interval < 350
                 or not exit_down[3] <= release[3] < second[3] <= last[3] <= last[1]
-                or not exit_down[1] <= release[1] <= second[1] <= last[1] <= events[6][1]
+                or not exit_down[1] <= release[1] <= second[1] <= last[1] <= events[4][1]
                 or second[3] > second[1]):
             raise ValueError("Expected two quick Exit taps on the original camera")
         repeat["repeat_ms"] = interval
-        events = events[:4] + events[6:]
+        events = events[:2] + events[4:]
     # The portrait can be gone already at the host's final status check.
     trial = dict(before=camera, after=run["portrait_route"], action="exit",
-                 returned_mode=run["mode"], observer=run["portrait"], events=events[2:8])
+                 returned_mode=run["mode"], observer=run["portrait"], events=events[:6])
     if hidden:
         trial["stowed"] = events[-1]
     timing = response(trial)
     media = run["media"]
-    tap_ms = exit_down[3] - down[3]
+    duration_ms = run["counters"]["wallUs"] / 1000 if missing_start else tap_ms
     # A six-second replay should survive in the recording. Allow for start-up
     # and final frame duration without equating media timestamps to uptime.
-    if (tap_ms < 6000 or not math.isfinite(media["seconds"]) or
-            abs(media["seconds"] * 1000 - tap_ms) > 1000 or
-            not 0 < media["changes"] < media["frames"]):
+    if (not math.isfinite(duration_ms) or duration_ms < 6000 or not math.isfinite(media["seconds"]) or
+            abs(media["seconds"] * 1000 - duration_ms) > 1000 or
+            not 0 <= media["changes"] < media["frames"]):
         raise ValueError("Short, mismatched or static recording")
     gaps = run["gaps"]
     end = 0
@@ -90,6 +108,7 @@ def verify_clip(run, path):
     metrics["changes"] = movement(path, metrics["frames"])
     if run["media"] != metrics or run["gaps"] != long_gaps(packets):
         raise ValueError("Decoded clip differs from the recorded measurements")
+    return packets
 
 
 if __name__ == "__main__":

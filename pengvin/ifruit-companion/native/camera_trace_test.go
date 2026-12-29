@@ -130,3 +130,24 @@ func TestCameraTraceConcurrentEnd(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestCameraTraceKeepsMinuteWithSetupAndExit(t *testing.T) {
+	// Trace subscriptions start before Record. Keep 15 seconds of setup
+	// and exit in addition to the minute of motion at 60 publications/s.
+	const pictures = (60 + 15) * 60
+	f := &cameraFlow{decisions: new(decisionLog)}
+	for i := 1; i <= pictures; i++ {
+		f.decision(timedPart(i, "00000031"), "selected")
+	}
+	var h cameraReports
+	h.finish(f)
+	report := h.recent[0]
+	if report.Omitted != 0 || len(report.Events) != pictures {
+		t.Fatalf("lost decisions in a one-minute trial: kept %d, evicted %d", len(report.Events), report.Omitted)
+	}
+	for i, e := range report.Events {
+		if e.Published != int64(i+1) || e.Action != "selected" {
+			t.Fatalf("decision %d = %+v", i, e)
+		}
+	}
+}

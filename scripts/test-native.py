@@ -24,6 +24,17 @@ NATIVE = ROOT / 'pengvin/ifruit-companion/native'
 
 class Game(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path == '/stream' and self.headers.get('Authorization') == 'Bearer fixture-0123456789:0123':
+            self.send_response(200)
+            self.send_header('X-iFruit-Framing', 'jpeg-v1')
+            self.end_headers()
+            # Exact native multipart framing. No image decoder is involved.
+            for stamp in range(1, 4501):
+                image = (b'\xff\xd8\xff\xef\x00\x10IFRT1:00000031\xff\xef\x00\x14IFTS1:'
+                         + f'{stamp:012X}'.encode() + b'\xff\xd9')
+                self.wfile.write(b'--frame\r\nContent-Type: image/jpeg\r\nContent-Length: '
+                                 + str(len(image)).encode() + b'\r\n\r\n' + image + b'\r\n')
+            return
         if self.path != '/api/status' or self.headers.get('Authorization') != 'Bearer fixture-0123456789:0123':
             self.send_error(401)
             return
@@ -136,6 +147,27 @@ def check_packaged_pairing(opener, desktop, port, mobile, apk):
             finally:
                 conn.close()
         assert state(android)['paired']
+    # The fixture is a burst, so scheduling can choose different pictures on
+    # each run. Every input must still have exactly one decision in the report.
+    conn = HTTPSConnection('127.0.0.1', mobile, context=ctx, timeout=5)
+    try:
+        conn.connect()
+        if hashlib.sha256(conn.sock.getpeercert(binary_form=True)).hexdigest() != query['cert'][0]:
+            raise AssertionError('Unexpected stream certificate')
+        conn.request('GET', '/stream', headers={
+            'Authorization': 'Bearer ' + credentials['token'] + ':' + credentials['pin'],
+            'X-iFruit-Camera-Timing': '1'})
+        reply = conn.getresponse()
+        assert reply.status == 200 and b'IFTS1:' in reply.read()
+    finally:
+        conn.close()
+    request = urllib.request.Request(desktop + 'camera-trace', data=b'', headers={
+        'Origin': desktop.rstrip('/'), 'X-iFruit-Setup': '1'})
+    with opener.open(request, timeout=5) as response:
+        report, = json.load(response)
+    assert report['evicted'] == 0
+    assert sorted(e['published_us'] for e in report['decisions']) == list(range(1, 4501))
+    print('Packaged Linux relay retained all 4,500 synthetic camera decisions')
     check_delivery(mobile, query['cert'][0], credentials)
     print('Packaged APK, install, web and Android QR targets, lifetimes, certificate pin, replacement and single use passed')
 
@@ -173,6 +205,8 @@ def run(packaged):
         launcher.chmod(0o700)
         output = folder / 'url'
         env = dict(os.environ, PATH=tmp, IFRUIT_TLS='http', OUTPUT=str(output), IFRUIT_NO_BROWSER='0')
+        if packaged:
+            env['IFRUIT_CAMERA_TRACE'] = '1'
         http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         # Use the same phone port across launches to exercise the saved endpoint.
         port = '0'

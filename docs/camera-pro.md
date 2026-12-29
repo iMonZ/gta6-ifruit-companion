@@ -63,6 +63,8 @@ The app measures the saved video from its first frame to its last frame. It excl
 
 The app reopens the pending MP4 on a worker thread before it appears in Movies. It checks for a single 512 × 512 AVC track, a sync sample at time zero, positive sample sizes, increasing timestamps, the expected frame count and a final timestamp within 1 ms of the encoder span. If verification fails, the previous Last clip remains available. This checks the MP4 structure. Full decoding is a separate test.
 
+If a recording pauses, compare the time shown in **Details** with any slowdown you saw in the game. Both the PC feed and the connection can introduce gaps. The [long recording tests](camera-timeline.md) show examples of each.
+
 ## Physical keys
 
 Both settings start off. Open **Setup**, choose the combination you want and tap **Save and connect**.

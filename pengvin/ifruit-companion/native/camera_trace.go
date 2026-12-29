@@ -13,7 +13,9 @@ import (
 // Keep only numerical publication stamps and fixed decision names. The
 // reader and the HTTP writer may make decisions concurrently. Neither
 // holds a lock during network I/O, JSON encoding or JPEG processing.
-const tracePictures = 2048
+// Allow setup and Exit around a minute at 60 pictures per second.
+// Only opt-in traces on secure connections allocate this ring.
+const tracePictures = 80 * 60
 const traceStreams = 8
 
 type cameraDecision struct {
