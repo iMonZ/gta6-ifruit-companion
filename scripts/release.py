@@ -191,6 +191,7 @@ def verify_pengvin():
             "pengvin-0.3.1-phone.patch",
             "pengvin-post-paint.patch",
             "pengvin-phone-view.patch",
+            "pengvin-camera-readback.patch",
             "sdk/README.md",
             "sdk/ifruit_phone.rs",
             "sdk/REGISTERED.md",

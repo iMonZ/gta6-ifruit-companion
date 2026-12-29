@@ -18,7 +18,7 @@ The native phone requires PengVIn's Screens and programs APIs, mod ABI 1.4 or ne
 
 ### Optional renderer helper
 
-Use this for complete BuckMe, News and Snapmatic pages, apps that paint through PengVIn's phone API, and third-person pickup on compatible builds. Supported VISE menus such as ViceGarage and The Contractor work without it.
+Use this for complete BuckMe, News and Snapmatic pages, apps that paint through PengVIn's phone API, third-person pickup and [Camera Pro buffer reuse](camera-readback.md) on compatible builds. Supported VISE menus such as ViceGarage and The Contractor work without it.
 
 Enable the mod, then close the launcher. For the standard Linux layout, run the following as your normal user. You need Python 3.11+, Git, GNU coreutils, systemd user services and PengVIn's Rust build tools.
 
@@ -46,7 +46,7 @@ mkdir -p "$MODS/ifruit-companion"
 cp "$mod/target/release/libpengvin_ifruit_companion.so" "$mod/mod.toml" \
    "$mod/README.md" "$mod/icon.svg" "$mod/renderer.py" \
    "$mod/pengvin-0.3.1-phone.patch" "$mod/pengvin-post-paint.patch" \
-   "$mod/pengvin-phone-view.patch" "$MODS/ifruit-companion/"
+   "$mod/pengvin-phone-view.patch" "$mod/pengvin-camera-readback.patch" "$MODS/ifruit-companion/"
 ```
 
 Enable the mod and start the game once to create its pairing file.

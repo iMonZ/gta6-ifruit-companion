@@ -1059,6 +1059,33 @@ For optional Linux memory measurements, record the monotonic time and the cumula
 
 A phone read interval includes time spent waiting for data and buffering. A relay selection can still wait for a write. Neither measures one-way Wi-Fi latency. The opening picture has no measured source time. For later gaps the analyzer reports the intervening pictures, including those observed only on the desktop. It leaves missing relay decisions unattributed.
 
+### PengVIn camera readback
+
+The [eight-take comparison](../../docs/camera-readback.md) contains numerical timings only. Verify the two opposite trial orders, stage timings, pressure samples and phone-to-video matches with
+
+```sh
+python3 scripts/benchmark/camera_readback.py docs/camera-readback.json.gz
+```
+
+Add `--clips "$LAB"` to verify private `Fold7-1.mp4` through `Fold7-4.mp4` and `REDMAGIC-1.mp4` through `REDMAGIC-4.mp4` against the handset hashes, decoded pictures, movement counts and packet timestamps. This step needs FFmpeg and FFprobe.
+
+For a new run use an isolated Linux PengVIn checkout with the renderer helper patches applied. The additional [probe](readback-probe.patch) is **only for the disposable runner**. The example assumes the companion checkout as the working directory and a private lab path with simple ASCII characters. Each game launch needs an empty writable `grabs` file in its own RAM directory. Leave `IFRUIT_CAMERA_READBACK` unset.
+
+```sh
+LAB=$(mktemp -d /tmp/ifruit-readback.XXXXXXXX)
+ram=$(mktemp -d /dev/shm/ifruit-readback.XXXXXXXX)
+printf '%s\n' "$ram" >"$LAB/ram"
+touch "$ram/grabs"
+sed "s|@IFRUIT_LAB@|$LAB|g" scripts/benchmark/readback-probe.patch | git -C "$RUNNER" apply -
+(cd "$RUNNER" && cargo build --locked --release -p pengvin --no-default-features --features launcher)
+```
+
+Follow the long-recording preview procedure above. Keep one route active and stop each recording with Record. Switch modes by creating `$LAB/enabled` for reuse or removing that marker for fresh allocations. Before Record, allow three seconds and verify the last eight completions have the expected mode and at least one hit for reuse. Use eight alternating six-second pans. Keep the 48-second command interval separate from the longer clip.
+
+* The probe writes one row per successful, on-time completion. Save the monotonic start in microseconds relative to pan start, side, requested reuse flag, actual hit, then microseconds for acquisition, submission, worker startup and fence wait combined, and CPU callback. Keep only starts within the pan. The probe writes after the last timestamp and before returning the pair.
+* Sample about every 100 ms. The `pressure` rows contain relative monotonic microseconds, system and game cgroup memory PSI full totals in microseconds, system major faults, compaction stalls, normal-zone allocation stalls, game major and total faults, then game resident charges, game swap, device VRAM and GTT in MiB. Subtract each cumulative counter's initial value. Include samples bracketing both pan boundaries with no sampling gap over 250 ms.
+* Keep all camera publications seen locally between the first and last phone source stamps. Use the first phone source stamp minus one as the origin for both source lists. Store the corresponding local arrivals in `observer_us` relative to pan start. Preserve the preview's received rows, counters and MP4 times as in the long-recording test. A repeated source stamp may occur after silence. Only an unsampled repeat is allowed. Count each distinct publication once when looking for gaps.
+
 ### Early camera pacing
 
 Use [the recording clock procedure](#camera-pro-recording-clock-and-viewfinder-freshness) with the 300 native camera pictures, 44 Hz and `--host-clock`. Use one phone at a time and a second HTTP observer on the desktop. Leave the Android Wi-Fi lock off. Use the same binary for both settings, with `IFRUIT_CAMERA_TRACE=1`, normal pacing and no shared target. On Android build 52 or later choose **Follow PC** under **Setup → Camera pacing** and reconnect before testing the PC default. The early pacing option is `IFRUIT_CAMERA_GUARD=1`. Unset it for baseline. Restart the relay between trials.

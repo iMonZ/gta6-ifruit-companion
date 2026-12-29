@@ -76,6 +76,20 @@ class RendererUpdates(unittest.TestCase):
     def view_patch(self, before="original", after="adjusted"):
         self.view.write_text(f"--- a/camera.rs\n+++ b/camera.rs\n@@ -1 +1 @@\n-{before}\n+{after}\n")
 
+    def test_readback_is_optional_and_independent_of_phone_view(self):
+        src = self.stock / "source"
+        self.view_patch(before="incompatible")
+        readback = self.mod / "pengvin-camera-readback.patch"
+        readback.write_text("--- a/screens.rs\n+++ b/screens.rs\n@@ -1 +1 @@\n-before\n+pooled\n")
+        files = renderer.patch_files(self.mod)
+        patches = renderer.needed_patches(src, files)
+        self.assertEqual(patches, [self.patch.read_bytes(), readback.read_bytes()])
+        subprocess.run(["git", "apply"], input=b"\n".join(patches), cwd=src, check=True)
+        self.assertEqual(renderer.needed_patches(src, files), [])
+        (src / "screens.rs").write_text("incompatible\n")
+        self.view_patch()
+        self.assertEqual(renderer.needed_patches(src, renderer.patch_files(self.mod)), [self.view.read_bytes()])
+
     def test_post_paint_requires_a_complete_module_move(self):
         src = self.stock / "source"
         gpu = src / "crates/pengvin-gpu/src"

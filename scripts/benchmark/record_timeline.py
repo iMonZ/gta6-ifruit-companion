@@ -11,7 +11,7 @@ import recording_exit
 from camera_decisions import ACTIONS
 
 
-def read_samples(lines, route, counters):
+def read_samples(lines, route, counters, *, allow_heartbeat=False):
     rows = []
     for line in lines:
         if not line.startswith("samples "):
@@ -23,11 +23,11 @@ def read_samples(lines, route, counters):
             raise ValueError("Missing or repeated sample batch")
         values = iter(map(int, fields))
         rows.extend(zip(values, values, values))
-    validate_samples(rows, counters)
+    validate_samples(rows, counters, allow_heartbeat=allow_heartbeat)
     return rows
 
 
-def validate_samples(rows, counters):
+def validate_samples(rows, counters, *, allow_heartbeat=False):
     if not rows or len(rows) != counters["received"]:
         raise ValueError("Incomplete phone timeline")
     if counters["overflow"] or counters["timed"] + counters["beforeStart"] != len(rows):
@@ -36,7 +36,8 @@ def validate_samples(rows, counters):
         raise ValueError("Wrong sample count")
     previous, end, last = 0, 0, 0
     for source, arrival, pts in rows:
-        if source <= previous or arrival < end or pts < -1:
+        heartbeat = allow_heartbeat and source == previous and source > 0 and pts == -1
+        if (source <= previous and not heartbeat) or arrival < end or pts < -1:
             raise ValueError("Invalid source or arrival time")
         if pts >= 0:
             if pts <= last:

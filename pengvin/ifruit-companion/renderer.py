@@ -19,9 +19,11 @@ UNIT = "ifruit-pengvin-renderer"
 PATCH = "pengvin-0.3.1-phone.patch"
 POST_PAINT = "pengvin-post-paint.patch"
 PHONE_VIEW = "pengvin-phone-view.patch"
+CAMERA_READBACK = "pengvin-camera-readback.patch"
 OPTIONAL_PATCHES = {
     POST_PAINT: "Keeping the original phone capture path.",
     PHONE_VIEW: "Keeping PengVIn's normal first-person camera behavior.",
+    CAMERA_READBACK: "Keeping PengVIn's original camera readback allocation.",
 }
 MARKER = ".ifruit-stock"
 MOD = "ifruit-companion"

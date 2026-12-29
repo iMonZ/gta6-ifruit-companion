@@ -25,6 +25,8 @@ The motion check counts adjacent 32 × 32 grayscale thumbnails that differ by mo
 
 ## PengVIn and memory pressure
 
+The [readback experiment](camera-readback.md) repeats the pan while switching between a fresh GPU allocation and a completed buffer on the same runner.
+
 The local observer matched every picture received by Android. The relay trace covered every PengVIn recording. In 104 of the 109 gaps neither the observer nor the relay saw another publication between the two recorded pictures. In five, the phone received one intermediate picture that it skipped when sampling. Even in those five there was a publication interval above 250 ms. In the longest case, the 556 ms recording gap included a 536 ms desktop gap.
 
 During the wider views we sampled Linux memory pressure for the game process group about every 100 ms. For each consecutive desktop publication in the recording window we used the last sample at or before the first local arrival and the first sample at or after the next. The percentage is the increase in the group's memory PSI **full** counter divided by elapsed time in that window. The counter measures time that all runnable work in the group was stalled on memory.

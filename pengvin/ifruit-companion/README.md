@@ -231,6 +231,10 @@ The separate [post-paint patch](pengvin-post-paint.patch) adds an opt-in read of
 
 Some PengVIn builds switch to first person automatically when the character takes out the phone on foot. The separate [phone view patch](pengvin-phone-view.patch) lets the companion skip that switch when **Keep 3rd-person camera on phone** is enabled and a viewer is connected. Connect before opening the phone. The request ends if the last viewer disconnects, the game loses focus, or the camera app takes over. It leaves an existing first-person view alone. If the patch does not fit your version, the helper can still install the other compatible patches.
 
+The optional [camera readback patch](pengvin-camera-readback.patch) lets PengVIn reuse a GPU image and its matching CPU-readable buffer for square captures. This can reduce pauses when the driver allocates memory for the Camera Pro viewfinder. The helper enables it on compatible builds. It works without a phone setting or an APK update. To compare with the original allocation path, close PengVIn and launch the patched game with `IFRUIT_CAMERA_READBACK=0` in its environment. Remove the variable and relaunch to resume reuse.
+
+The renderer keeps at most one completed pair between requests. It accepts a single square copy from 128 through 2160 pixels per side, including matching grabs outside Camera Pro. It checks size and Vulkan context, waits for GPU completion and the existing CPU callback, and retires the spare after two idle seconds. A miss allocates normally. With `IFRUIT_CAMERA_TRACE=1`, an idle event reports allocation and reuse counts. The packaged patch does not collect individual frame timings.
+
 ### Automatic updates on Linux
 
 Install this mod under `PengVIn/mods/ifruit-companion`, enable it in the launcher, and close the launcher. Use your normal user account with Python 3.11+, Git, GNU coreutils, systemd user services and the same Rust build environment used to install PengVIn.
@@ -260,13 +264,16 @@ Stopping the service cancels its private compiler group and removes the temporar
 
 For a custom layout or a system without systemd, use a separate checkout matching your installed PengVIn. Run the helper from the root of that checkout with the path to the extracted mod package. The `apply` command edits this checkout in place. It skips patches already present and reports incompatible optional features. It leaves the launcher and systemd settings alone.
 
-The helper detects whether PengVIn keeps its screen and texture code in `pengvin-gpu` or `pengvin-vk`. Keep `renderer.py` and all three patches together. Applying the original post-paint patch directly will miss the newer layout.
+The helper detects whether PengVIn keeps its screen and texture code in `pengvin-gpu` or `pengvin-vk`. Keep `renderer.py` and all four patches together. Applying the original post-paint patch directly will miss the newer layout.
 
-| PengVIn revisions checked | Compatible patches |
+| PengVIn revision | Compatible patches |
 | --- | --- |
-| `2aba0df3a036`, `e83ca8f484ed`, `d3d6687c` | Page capture only |
-| `96397a9f6cb8`, `2a07e65b9b35`, `868b0c824a88` | Page capture, post-paint and phone view |
-| `d99fc845`, `7ccc42a5`, `921253f5386f` | All three with the Vulkan modules in `pengvin-vk` |
+| `2aba0df3a036`, `e83ca8f484ed` | Page capture and camera readback |
+| `96397a9f6cb8`, `2a07e65b9b35` | All four |
+| `d99fc845`, `7ccc42a5`, `921253f5386f`, `d5df33fffc8f` | All four with the Vulkan modules in `pengvin-vk` |
+| `8462b442ba75` | Page capture, phone view and camera readback |
+
+These checks apply the helper twice on copies of the relevant stock files. Camera readback was built and tested in game on `921253f5386f` with extra diagnostic timing. Earlier checks on `d3d6687c` found page capture only and on `868b0c824a88` found page capture, post-paint and phone view. Camera readback remains unverified on those two revisions.
 
 ```sh
 mod=/path/to/ifruit-companion

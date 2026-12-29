@@ -1,0 +1,63 @@
+--- a/crates/pengvin-gpu/src/d3d12x/capture.rs
++++ b/crates/pengvin-gpu/src/d3d12x/capture.rs
+@@ -189,6 +189,12 @@
+     }
+ }
+
++
++fn probe_us() -> u64 {
++    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
++    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
++    ts.tv_sec as u64 * 1000000 + ts.tv_nsec as u64 / 1000
++}
+ fn compose_and_copy(
+     ctx: &'static VkContext,
+     planes: &[Plane<'_>],
+@@ -199,8 +205,12 @@
+     done: Box<dyn FnOnce(&[u8]) + Send>,
+ ) -> Result<(), VkError> {
+     let composer = composer(ctx).ok_or_else(|| VkError::InvalidArgument("no composer".into()))?;
+-    let cache = camera_pool::eligible(extent, bytes, copies.len());
++    let probe = camera_pool::eligible(extent, bytes, copies.len());
++    let cache = probe && std::path::Path::new("@IFRUIT_LAB@/enabled").exists();
++    let mut hit = false;
++    let started = probe_us();
+     let (canvas, buffer) = if let Some(pair) = cache.then(|| camera_pool::take(ctx, extent.width)).flatten() {
++        hit = true;
+         pair
+     } else {
+         let canvas = crate::vk::compose::Grid::capture(ctx, extent)?;
+@@ -212,6 +222,7 @@
+         )?;
+         (canvas, buffer)
+     };
++    let acquired = probe_us();
+     let job = ctx.send_once(ctx.graphics_queue(), waits, &[], |cmd| {
+         let layout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+         let (image, view) = canvas.target();
+@@ -226,6 +237,7 @@
+         }
+         Ok((canvas, buffer))
+     })?;
++    let queued = probe_us();
+     let spawned = pengvin_linux::thread::spawn(pengvin_linux::thread::Class::Background, "pengvin capture", 0, move || {
+         let start = Instant::now();
+         let mut late = false;
+@@ -236,7 +248,17 @@
+         match waited {
+             Ok((canvas, buffer)) if !late => {
+                 // SAFETY: the fence passed, so the copies into the mapped buffer of `bytes` bytes are done.
++                let ready = probe_us();
+                 done(unsafe { std::slice::from_raw_parts(buffer.mapped, bytes as usize) });
++                if probe {
++                    use std::io::Write;
++                    let finished = probe_us();
++                    static OUT: OnceLock<std::sync::Mutex<std::fs::File>> = OnceLock::new();
++                    let f = OUT.get_or_init(|| std::sync::Mutex::new(std::fs::OpenOptions::new()
++                        .append(true).open(std::path::PathBuf::from(std::fs::read_to_string("@IFRUIT_LAB@/ram").unwrap().trim()).join("grabs")).unwrap()));
++                    let _ = writeln!(f.lock().unwrap(), "{} {} {} {} {} {} {} {}", started, extent.width, cache as u8, hit as u8,
++                        acquired-started, queued-acquired, ready-queued, finished-ready);
++                }
+                 if cache {
+                     camera_pool::put(extent.width, (canvas, buffer));
+                 }
