@@ -223,7 +223,7 @@ If the app cannot confirm unpairing, **other devices may still have access**. A 
 
 ## Controls
 
-Open the paired app or tap the standby wallpaper to wake iFruit. Keep the game focused. **Tap or swipe up on the bottom handle** to open the controls sheet. It shows the actions available on the current page, stream presets and **Setup**.
+Open the paired app or tap the standby wallpaper to wake iFruit. Keep the game focused. On Vodka and Bogdy with the VISE plugin, the picture can appear while the phone is still opening. Wait for controls to become available. If you touched the screen early, lift your finger and tap again. **Tap or swipe up on the bottom handle** to open the controls sheet. It shows the actions available on the current page, stream presets and **Setup**.
 
 With the [optional Garage Lens build](../pengvin/ifruit-companion/sdk/README.md#garage-lens), open **Scooter Bros → My Vehicles**. Tap **Preview** on the bottom handle to expand the vehicle card. Tap **Previous** or **Next** below the picture to move the highlight without choosing a vehicle. Dimmed buttons mark unavailable directions. If only the picture appears, use the original controls. Close the sheet to return to the full list.
 

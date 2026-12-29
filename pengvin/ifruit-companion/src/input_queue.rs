@@ -64,6 +64,9 @@ impl InputQueue {
         #[cfg(unix)]
         let ready = ready && !pending.call_only;
         pending.ready = ready;
+        // Only a live, focused game tick can end the opening wait. UI
+        // updates continue to observe focus while input is withheld.
+        pending.poll_home_wait(now, ready && visible && interactive_open);
         // Discard late requests even if the next tick has room. Never let
         // an Up meant for the list enter the normal wake/retry path.
         #[cfg(unix)]

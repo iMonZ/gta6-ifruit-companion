@@ -2,6 +2,8 @@
 
 **December 28, 2026 · 1.0.0 preview, Android build 27.** The [runner remains experimental](compatibility.md#bogdy). We used a separate game profile, copied save, VISE 0.9.8, Proton Experimental, RX 7900 XTX and a private 1920 × 1080 desktop. Frame generation was off. We paused the local model during play and recorded desktop measurements in RAM.
 
+For the later tests of Camera taps during the opening animation, see [Bogdy phone wake](bogdy-wake.md).
+
 ## Setup and pairing
 
 A fresh cache had compiled 4,376 of 83,497 pipelines when we stopped that run. We used a copy of the matching runner cache for gameplay. The game started the packaged relay with a selected private address, automatic startup enabled and the browser suppressed. The game API stayed on loopback. We verified the relay's process ownership and compared the APK download byte for byte with the signed package.

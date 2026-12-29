@@ -10,7 +10,7 @@ See [changing the browser and installer port during play](web-port.md) for the g
 
 Both packaged plugins now identify the returning portrait after Camera closes. See the [Fold7 and desktop control tests](control-routes.md) for the supported screen transitions and the limits of this check.
 
-The [Vodka Exit measurements](vodka-control.md) cover faster confirmation after closing Camera with the stock VISE plugin.
+The [Vodka Exit measurements](vodka-control.md) cover faster confirmation after closing Camera with the stock VISE plugin. See the [first-tap checks on stock Vodka and Bogdy](bogdy-wake.md) for the wait after waking the phone and the remaining wrong-page case.
 
 ## What has been tested
 
@@ -76,7 +76,7 @@ The first camera tap from the parked truck timed out. On foot, a short tap selec
 
 The completed run checked browser QR redemption and replay rejection, authenticated WebSocket changes, signed APK bytes, wake, live frames, Camera by touch, controls, a thumbnail, multi-level stow, reconnect and queued buttons. It counted 181 JPEGs before reconnect. Two on-foot camera runs created two new pairs of photo records in the copied save. The Gallery had too few photos to scroll, so we used `IFRUIT_TEST_SMALL_GALLERY=1`. The normal scroll assertion remains enabled by default.
 
-We opened the Android tile by touch, verified active status, decoded its in-game pairing QR and closed it with Back. Separately, the [QR test](../vodka/asi/tests/pair_tile.py) verified pinned TLS, one-time redemption, replay rejection and authenticated status against the packaged Linux relay with a simulated game endpoint. The [build 27 follow-up](bogdy-wifi.md) verified game-to-handset redemption, replay rejection, direct D3D12 presentation and both directions of video on the Fold7 and REDMAGIC. It used a warm shader cache, a custom Android port and a separate preview on each handset. Cold startup, early input reliability and recording cadence remain open.
+We opened the Android tile by touch, verified active status, decoded its in-game pairing QR and closed it with Back. Separately, the [QR test](../vodka/asi/tests/pair_tile.py) verified pinned TLS, one-time redemption, replay rejection and authenticated status against the packaged Linux relay with a simulated game endpoint. The [build 27 follow-up](bogdy-wifi.md) verified game-to-handset redemption, replay rejection, direct D3D12 presentation and both directions of video on the Fold7 and REDMAGIC. It used a warm shader cache, a custom Android port and a separate preview on each handset. A [later wake test](bogdy-wake.md) covers first taps on foot. Cold startup, vehicle input and recording cadence remain open.
 
 ### VIvidia
 

@@ -222,6 +222,9 @@ pub(crate) fn poll(input_focused: bool, gameplay: bool) -> Input {
         let mut pending = bridge.commands.lock().unwrap_or_else(|e| e.into_inner());
         if capture::FRAME_ROUTES {
             bridge.retire_capture(&mut pending);
+            if visible && !previously_visible && !camera {
+                pending.begin_home_wait(now);
+            }
         } else {
             pending.queue.retain(|control| !control.is_button());
             pending.advance_route();

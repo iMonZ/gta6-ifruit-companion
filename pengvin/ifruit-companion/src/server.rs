@@ -383,6 +383,9 @@ pub struct PendingControls {
     pub queue: VecDeque<Control>,
     pub ready: bool,
     pub opening_until: Option<Instant>,
+    // VISE can paint the home screen while its opening animation still
+    // dispatches Select to the previously focused widget.
+    home_wait: Option<(Instant, bool)>,
     pub quick_messages_until: Option<Instant>,
     pub quick_messages_select_at: Option<Instant>,
 }
@@ -401,7 +404,25 @@ impl PendingControls {
         self.advance_route();
     }
 
+    #[cfg(any(windows, test))]
+    pub(crate) fn begin_home_wait(&mut self, now: Instant) {
+        // The header and highlight can settle before the title accepts
+        // Select on the right tile. Keep the live preview during that time.
+        // On Bogdy even a 600 ms wait opened the wrong app on a fast wake.
+        self.home_wait = Some((now + Duration::from_millis(900), false));
+    }
+
+    pub(crate) fn poll_home_wait(&mut self, now: Instant, interactive: bool) {
+        // Require two consecutive focused samples after the deadline so
+        // a pause or delayed wake cannot enable controls on the first tick.
+        if let Some((deadline, seen)) = self.home_wait {
+            let live = interactive && now >= deadline;
+            self.home_wait = (!(live && seen)).then_some((deadline, live));
+        }
+    }
+
     pub(crate) fn advance_route(&mut self) {
+        self.home_wait = None;
         // Writers hold commands. The capture callbacks only need the ID.
         self.route_id
             .store(self.route().wrapping_add(1).max(1), Ordering::Release);
@@ -653,6 +674,7 @@ impl Bridge {
                 queue: VecDeque::with_capacity(MAX_QUEUE_LEN),
                 ready: false,
                 opening_until: None,
+                home_wait: None,
                 quick_messages_until: None,
                 quick_messages_select_at: None,
             }),
@@ -849,16 +871,19 @@ impl Bridge {
         // Before streaming, touch advertises the installed hooks. On a live
         // native screen Android needs the current input gate instead. A
         // missing touch flag alone would enable legacy button navigation.
-        let native_waiting = !pending.call_only
-            && visible
-            && viewer
-            && !app
-            && !camera
-            && !cell_cam
-            && !stowing
-            && !self.accepts_native_touch();
+        let native_waiting = pending.home_wait.is_some()
+            || !pending.call_only
+                && visible
+                && viewer
+                && !app
+                && !camera
+                && !cell_cam
+                && !stowing
+                && !self.accepts_native_touch();
         #[cfg(unix)]
         let text_input = self.editor_available(&pending);
+        #[cfg(windows)]
+        let native_waiting = pending.home_wait.is_some();
         #[cfg(windows)]
         let text_input = false;
         StatusSnapshot {
@@ -939,15 +964,12 @@ impl Bridge {
                     || menu_touch
                     || (!native_waiting && crate::phone_touch::available() && !app)),
             #[cfg(windows)]
-            touch: menu_touch || (crate::phone_touch::available() && !app),
-            #[cfg(unix)]
+            touch: !native_waiting && (menu_touch || (crate::phone_touch::available() && !app)),
             native_waiting,
-            #[cfg(windows)]
-            native_waiting: false,
             #[cfg(unix)]
             view_only: pending.call_only || native_waiting || (app && !menu_touch && !managed_app),
             #[cfg(windows)]
-            view_only: false,
+            view_only: native_waiting,
             stream_fps: self.stream_fps.load(Ordering::Relaxed),
             jpeg_quality: self.jpeg_quality.load(Ordering::Relaxed),
             has_frames: self.frames.load(Ordering::Relaxed) > 0,
@@ -1548,6 +1570,9 @@ impl Bridge {
                 && self.picture_current(pending.route()) != Some(true))
         {
             return Err(CommandError(StatusCode::CONFLICT, "stale_route"));
+        }
+        if pending.home_wait.is_some() && controls.iter().any(|control| control.is_button()) {
+            return Err(CommandError(StatusCode::CONFLICT, "phone_app_view_only"));
         }
         #[cfg(unix)]
         if managed && self.picture_current(pending.route()) != Some(true) {
@@ -2408,7 +2433,6 @@ pub(crate) struct TouchSession<'a> {
     id: u64,
     // The socket reader processes one frame at a time. A rejected contact
     // belongs to this connection, even when another client owns the pointer.
-    #[cfg(unix)]
     rejected_route: std::cell::Cell<Option<u32>>,
 }
 
@@ -2418,7 +2442,6 @@ impl<'a> TouchSession<'a> {
         Self {
             bridge,
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
-            #[cfg(unix)]
             rejected_route: Default::default(),
         }
     }
@@ -2664,7 +2687,6 @@ fn apply_touch(
         if down != Some(0) {
             return Err(CommandError(StatusCode::BAD_REQUEST, "invalid_cancel"));
         }
-        #[cfg(unix)]
         if let Some(socket) = socket {
             socket.rejected_route.set(None);
         }
@@ -2702,7 +2724,6 @@ fn apply_touch(
         }
         return Ok(Json(json!({"ok":true,"touch":false})));
     }
-    #[cfg(unix)]
     // WS drops successful replies, including touch:false. A native screen
     // or renewed menu lease can retain the rejected DOWN's route. Ignore
     // MOVE until lift so a swipe cannot turn into a tap at its endpoint.
@@ -2714,6 +2735,18 @@ fn apply_touch(
         if rejected {
             return Ok(Json(json!({"ok":true,"touch":false})));
         }
+    }
+    if pending.home_wait.is_some() {
+        // Never turn a movement after the wait into a new tap. A later
+        // release or cancellation clears this contact without activation.
+        if matches!(point, Some((_, _, true))) {
+            if let (Some(socket), Some(route)) = (socket, route_id) {
+                socket.rejected_route.set(Some(route));
+            } else {
+                pointer.interrupted = Some((id, route_id));
+            }
+        }
+        return Ok(Json(json!({"ok":true,"touch":false})));
     }
     let owner = &mut pointer.owner;
     #[cfg(unix)]
@@ -3769,6 +3802,90 @@ mod tests {
         bridge.switch_route(Route::Protected);
         bridge.set_visible(true);
         assert!(!bridge.status_snapshot().landscape);
+    }
+
+    #[test]
+    fn vise_home_wait_needs_a_live_tick_and_discards_early_contacts() {
+        let bridge = native_phone();
+        let _viewer = bridge.latest.subscribe();
+        let route_id = Some(bridge.status_snapshot().route_id);
+        let start = Instant::now();
+        let mut queue = crate::input_queue::InputQueue::new(start);
+        bridge.commands.lock().unwrap().begin_home_wait(start);
+        let socket = TouchSession::new(&bridge);
+        let touch = |session: Option<&TouchSession<'_>>, down| {
+            apply_touch(
+                &bridge,
+                session,
+                TouchEvent {
+                    route_id,
+                    x: Some(0.19),
+                    y: Some(0.477),
+                    down: Some(down),
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+            .0["touch"]
+                .clone()
+        };
+        let mut tick = |ms, focused, interactive| {
+            queue.tick(
+                start + Duration::from_millis(ms),
+                |_, _| panic!("unexpected input"),
+                &bridge,
+                true,
+                interactive,
+                focused,
+            )
+        };
+        tick(899, true, true);
+        let waiting = bridge.status_snapshot();
+        assert!(waiting.native_waiting && waiting.view_only && !waiting.touch);
+        let select = [Control::Button(13, Duration::from_millis(55))];
+        assert_eq!(
+            bridge.try_routed(&select, false, route_id).unwrap_err().1,
+            "phone_app_view_only"
+        );
+        assert!(bridge.try_sequence(&select, true, route_id).is_err());
+        assert_eq!(touch(None, 1), false);
+        assert_eq!(touch(Some(&socket), 1), false);
+        tick(900, true, true);
+        assert!(bridge.status_snapshot().native_waiting);
+        tick(940, false, true);
+        tick(955, true, true);
+        assert!(bridge.status_snapshot().native_waiting);
+        tick(970, true, false);
+        tick(1000, true, true);
+        assert!(bridge.status_snapshot().native_waiting);
+        tick(1020, true, true);
+        assert!(!bridge.status_snapshot().view_only);
+        for session in [None, Some(&socket)] {
+            assert_eq!(touch(session, 1), false);
+            assert_eq!(touch(session, 0), false);
+            assert!(bridge.pointer.lock().unwrap().owner.is_none());
+            touch(session, 1);
+            assert!(bridge.pointer.lock().unwrap().owner.is_some());
+            touch(session, 0);
+        }
+        assert!(bridge.try_routed(&select, false, route_id).is_ok());
+    }
+
+    #[test]
+    fn vise_home_wait_preserves_stow_and_ends_on_new_route() {
+        let bridge = native_phone();
+        let _viewer = bridge.latest.subscribe();
+        let route_id = Some(bridge.status_snapshot().route_id);
+        {
+            let mut pending = bridge.commands.lock().unwrap();
+            pending.ready = true;
+            pending.begin_home_wait(Instant::now());
+        }
+        assert!(bridge.try_routed(&[Control::Stow], false, route_id).is_ok());
+        let mut pending = bridge.commands.lock().unwrap();
+        bridge.retire_capture(&mut pending);
+        assert!(pending.home_wait.is_none());
+        assert_eq!(pending.queue.front(), Some(&Control::Stow));
     }
 
     #[cfg(unix)]

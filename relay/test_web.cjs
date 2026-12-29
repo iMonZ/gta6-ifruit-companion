@@ -283,6 +283,20 @@ test('browser menu navigates VISE without direct touch', () => {
   assert.deepEqual(p.sent, sequence.map(btn => ({t:'input', btn})));
 });
 
+test('opening a native phone shows temporary feedback and discards early taps', () => {
+  const p = page(); p.open();
+  const wait = p.ids['view-only'];
+  p.message({t:'status', phone_visible:true, native_waiting:true, view_only:true});
+  assert.ok(!wait.hidden && wait.textContent.includes('Waiting for phone controls'));
+  p.ids.screen.pointerdown(first);
+  p.message({t:'status', phone_visible:true, touch:true});
+  assert.ok(wait.hidden);
+  p.ids.screen.pointerup(first);
+  assert.deepEqual(p.sent, []);
+  p.message({t:'status', phone_visible:true, view_only:true});
+  assert.ok(!wait.hidden && wait.textContent.includes('Use in-game controls'));
+});
+
 test('view-only apps keep video and settings but never forward controls', async () => {
   const p = page(); p.open();
   const s = p.ids.screen;

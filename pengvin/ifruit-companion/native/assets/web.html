@@ -676,6 +676,8 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
   }
   function renderStatus() {
     const vis = !!st.phone_visible && streamLive, cam = !!st.camera;
+    const notice = st.native_waiting ? 'Waiting for phone controls…' : 'View only · Use in-game controls';
+    if ($('view-only').textContent !== notice) $('view-only').textContent = notice;
     $('view-only').classList.toggle('hidden', !(vis && st.view_only));
     $('btn-stow').disabled = !allowed('lock');
     const directional = st.managed_app || (st.menu_touch && st.tap_select && !st.back_only);

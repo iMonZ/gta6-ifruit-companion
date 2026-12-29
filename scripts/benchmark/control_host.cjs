@@ -4,7 +4,11 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const {setTimeout: sleep} = require('node:timers/promises');
-const [flag, address, count] = process.argv.slice(2);
+const [flag, address, count, option, value] = process.argv.slice(2);
+const sweep = option === '--after-ready-ms';
+const delay = sweep ? Number(value) : 1300;
+if (option !== undefined && (!sweep || !Number.isInteger(delay) || delay < 0 || delay > 2000 ||
+    process.argv.length !== 7)) throw Error('Expected --after-ready-ms 0..2000');
 const n = Number(count);
 if (flag !== '--disposable' || !Number.isInteger(n) || n < 1 || n > 30 ||
     !/^\d+\.\d+\.\d+\.\d+:\d+$/.test(address) ||
@@ -12,7 +16,7 @@ if (flag !== '--disposable' || !Number.isInteger(n) || n < 1 || n > 30 ||
     throw Error('Expected --disposable LOCAL_IPV4:PORT PAIRS');
 }
 const now = () => Number(process.hrtime.bigint() / 1000n);
-let socket, status, pending, picture;
+let socket, status, pending, picture, wake;
 let phase = "connect";
 const stopVideo = new AbortController();
 async function observe(token, pin) {
@@ -64,6 +68,13 @@ async function measure(action) {
     if (!ready(open ? 'phone' : 'camera') || status.view_only) throw Error('Unexpected start screen');
     const route = status.route_id;
     pending = {action, before: route, start: now()};
+    if (open && sweep) {
+        if (picture?.route !== route || !status.touch || wake.route !== route ||
+            !wake.ready || picture.at < wake.start) throw Error('Phone changed before input');
+        // Keep a record even if the game never opens Camera. No automatic retry.
+        console.error(JSON.stringify({opened:wake.start, first:picture.at, route, at:pending.start,
+                                      waitAt:wake.waiting, readyAt:wake.ready}));
+    }
     if (open) {
         for (const down of [1, 0]) send({t:'touch', x:0.19, y:0.477, down, route_id:route});
     } else send({t:'camera', action:'exit', route_id:route});
@@ -87,6 +98,13 @@ async function main() {
         const at = now();
         const s = JSON.parse(event.data);
         if (typeof s.phone_visible !== 'boolean') return;
+        if (wake && s.mode === 'phone') {
+            if (s.native_waiting && s.view_only && !s.touch && !wake.waiting) wake.waiting = at;
+            if (s.touch && !s.native_waiting && !s.view_only && !wake.ready) {
+                wake.ready = at;
+                wake.route = s.route_id;
+            }
+        }
         status = s;
         if (pending && !pending.after && s.route_id !== pending.before &&
             s.camera === (pending.action === 'open')) {
@@ -99,10 +117,12 @@ async function main() {
         phase = "standby";
         await waitFor(() => ready('hidden'));
         phase = "wake";
+        if (sweep) wake = {start:now(), waiting:0, ready:0};
         send({t:'unlock'});
         await waitFor(() => ready('phone') && status.touch && picture?.route === status.route_id);
-        await sleep(1300);
+        if (delay) await sleep(delay);
         await measure('open');
+        wake = undefined;
         await sleep(1300);
         await measure('exit');
         await sleep(2600);
