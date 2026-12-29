@@ -18,7 +18,11 @@ cxx=x86_64-w64-mingw32-g++
 out=$PWD/target
 (cd ../../pengvin/ifruit-companion/native
  CGO_ENABLED=1 GOOS=windows GOARCH=amd64 CC="$cc" go build -mod=readonly -trimpath -buildvcs=false -tags ifruit_asi -buildmode=c-archive -o "$out/relay.a" .)
-cargo build --locked --release --target x86_64-pc-windows-gnu
+(
+    source ../../scripts/rust-paths.sh
+    ifruit_remap_build_paths "$(realpath ../..)" "$out"
+    cargo build --locked --release --target x86_64-pc-windows-gnu --target-dir "$out"
+)
 (cd target
  # MinHook 1.3.4 disassembles one instruction *past* the copied
  # prologue. An AVX instruction there is never relocated and HDE64

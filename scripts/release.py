@@ -165,6 +165,12 @@ def metadata():
     }
 
 
+def verify_build_paths(payload, name):
+    prefixes = [b"/.cargo/registry/", b"/home/", os.fsencode(Path.home()) + b"/",
+                os.fsencode(ROOT) + b"/"]
+    require(not any(path in payload for path in prefixes), f"Local build paths in {name}")
+
+
 def verify_pengvin():
     with tarfile.open(OUT / LINUX) as tar:
         payload = {}
@@ -220,10 +226,7 @@ def verify_pengvin():
         library = tar.extractfile(
             "ifruit-companion/libpengvin_ifruit_companion.so"
         ).read()
-    require(
-        b"/.cargo/registry/" not in library and os.fsencode(Path.home()) + b"/" not in library,
-        "Local build paths in PengVIn library",
-    )
+    verify_build_paths(library, "PengVIn library")
     require(
         (OUT / "ifruit-relay-linux-x86_64").read_bytes() in library,
         "Wrong PengVIn helper",
@@ -286,6 +289,7 @@ def verify():
     verify_pengvin()
     with zipfile.ZipFile(OUT / VISE) as z:
         plugin = z.read("plugins/ifruit-companion.asi")
+        verify_build_paths(plugin, "VISE plugin")
         require(
             signed in plugin and f"iFruit {VERSION} ready".encode() in plugin,
             "Stale ASI",

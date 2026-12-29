@@ -55,6 +55,13 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "Version drift"):
             release.versions()
 
+    def test_plugin_build_paths(self):
+        for path in (b"/home/test user/project", b"/tmp/.cargo/registry/src",
+                     os.fsencode(release.ROOT), os.fsencode(Path.home())):
+            with self.subTest(path=path), self.assertRaisesRegex(SystemExit, "Local build paths"):
+                release.verify_build_paths(b"event " + path + b"/source.rs", "VISE plugin")
+        release.verify_build_paths(b"/target/out/runtime.rs /cargo/registry/src", "VISE plugin")
+
     def test_missing_and_stale_packages(self):
         with self.assertRaisesRegex(SystemExit, "Missing"):
             release.verify()

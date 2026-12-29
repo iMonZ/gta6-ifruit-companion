@@ -35,17 +35,10 @@ cp "$mod"/sdk/{build_sunshine.py,real-garages-vi-0.17.2.patch,real-garages-vi-0.
 cp "$mod"/sdk/{build_vicenet.py,vicenet-2.2.3.patch,vicenet-2.2.40.patch,LICENSE-ViceNet-MIT.txt} "$dest/sdk/"
 target=$(realpath -m "${CARGO_TARGET_DIR:-$mod/target}")
 (
-    # Apply the same mappings to dependencies and to the cdylib. Cargo's
-    # encoded form keeps each mapping intact even in a path with spaces.
-    flags=${CARGO_ENCODED_RUSTFLAGS-${RUSTFLAGS:-}}
-    if [[ ! -v CARGO_ENCODED_RUSTFLAGS ]]; then
-        flags=${flags// /$'\x1f'}
-    fi
-    for mapping in "$HOME=/builder" "${CARGO_HOME:-$HOME/.cargo}=/cargo" "$PWD=/ifruit" "$target=/target"; do
-        flags+=${flags:+$'\x1f'}"--remap-path-prefix=$mapping"
-    done
+    source scripts/rust-paths.sh
+    ifruit_remap_build_paths "$PWD" "$target"
     cd "$mod"
-    CARGO_ENCODED_RUSTFLAGS="$flags" cargo build --locked --release --target-dir "$target"
+    cargo build --locked --release --target-dir "$target"
 )
 cp "$mod"/{LICENSE,LICENSE.OpenH264,README.md,VISE.md,icon.svg,mod.toml,renderer.py,install.py,native/LICENSE.go-qrcode} "$dest/"
 cp "$target/release/libpengvin_ifruit_companion.so" "$dest/"
