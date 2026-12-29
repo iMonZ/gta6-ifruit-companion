@@ -24,7 +24,7 @@ final class ClipPlayer implements SeekBar.OnSeekBarChangeListener {
     private final String details;
     private Button play;
     private MediaPlayer media;
-    private boolean dragging, resume, ended;
+    private boolean dragging, resume, ended, opened;
     private AlertDialog info;
 
     ClipPlayer(Activity activity, String title, String details, long gapMs) {
@@ -47,7 +47,7 @@ final class ClipPlayer implements SeekBar.OnSeekBarChangeListener {
 
     void dismiss() { dialog.dismiss(); }
 
-    void show(String uri, Runnable closed) {
+    void show(String uri, long matchMs, Runnable closed) {
         dialog.setOnDismissListener(d -> {
             if (info != null) info.dismiss();
             video.removeCallbacks(tick);
@@ -102,7 +102,10 @@ final class ClipPlayer implements SeekBar.OnSeekBarChangeListener {
                     gap.setOnClickListener(v -> jump(from, true));
                 }
             }
-            start();
+            int fromMatch = opened ? -1 : ClipPolicy.reviewStart(matchMs, duration);
+            opened = true;
+            if (fromMatch > 0) jump(fromMatch, true);
+            else start();
         });
         video.setOnCompletionListener(v -> {
             ended = true;

@@ -67,6 +67,10 @@ Starting with [Android build 54](camera-review-54.md), drag **Playback position*
 
 Open **Last clip**. If two videos appear, compare the length and longest frame interval of each. Play the one you want to inspect, then tap **Details** to pause it and see its timing again. The longest frame interval tells you where to look for a pause. For example, “600 ms at 3.20 s” means the frame shown 3.2 seconds into the clip stayed on screen for 0.6 seconds before the next frame. That adds 350 ms to the total waiting time beyond 250 ms. Intervals at or below the threshold contribute zero.
 
+**Compare the same moment in [Android build 61](camera-match.md).** If the phone recording paused, look below the PC copy’s timing in **Last clip**. **Review phone gap in PC copy** opens the PC video up to one second before the phone’s longest gap. The frame count tells you how many pictures the PC saved inside that interval. Check the movement yourself, since the scene may have been still. Close the player to return to both versions.
+
+The two files can start at different times. The app uses the game’s picture timestamps to line them up. It shows the shortcut only when the PC copy covers the whole gap and has at least one picture between its endpoints. Older recordings, an untimed opening frame, a recovered draft or a mismatch between submitted and saved frames can leave this shortcut unavailable. Both playback buttons still work independently.
+
 The app measures the saved video from its first frame to its last frame. It excludes any hold after the last frame. These numbers cannot diagnose the network or distinguish two identical pictures. They describe the clip at save time. Older clips without saved timing details still play.
 
 The app reopens the pending MP4 on a worker thread before it appears in Movies. It checks for a single 512 × 512 AVC track, a sync sample at time zero, positive sample sizes, increasing timestamps, the expected frame count and a final timestamp within 1 ms of the encoder span. If verification fails, the previous Last clip remains available. This checks the MP4 structure. Full decoding is a separate test.

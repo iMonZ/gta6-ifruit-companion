@@ -34,7 +34,7 @@ final class ClipPolicy {
 
     /** Summarize the saved track in constant memory, independently of encoder counters. */
     static final class Timeline {
-        private int count, pauses;
+        private int count, pauses, longestIndex;
         private long last, longest, longestAt, excess;
 
         boolean add(long timeUs, long bytes, boolean sync) {
@@ -47,6 +47,7 @@ final class ClipPolicy {
             if (gap > longest) {
                 longest = gap;
                 longestAt = last;
+                longestIndex = count - 1;
             }
             last = timeUs;
             count++;
@@ -60,6 +61,7 @@ final class ClipPolicy {
         }
 
         // Zero is a valid opening gap. Never parse rounded display text.
+        int gapIndex() { return pauses == 0 ? -1 : longestIndex; }
         long gapMs() { return pauses == 0 ? -1 : longestAt / 1000; }
 
         String details() {

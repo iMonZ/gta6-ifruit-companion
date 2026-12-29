@@ -10,18 +10,81 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
+
+from PIL import Image
 
 import emulator
 from camera_emulator import check_details, check_player, check_timing, choose, decode, dialog, picture, recording, require_avd, saved
 from emulator import adb, shell, tap, views, wait_for
 
 
-def compare_versions(original, copy, stamps, recovered):
+def marker_x(frame):
+    # Sample a row through the yellow ball in the fixture's blue top half.
+    xs = [x for x in range(128) if frame.getpixel((x, 52))[0] > 165]
+    assert xs
+    return (min(xs) + max(xs)) / 2
+
+
+def markers(remote, count):
+    with tempfile.TemporaryDirectory() as scratch:
+        path = Path(scratch) / 'marker.mp4'
+        adb('pull', remote, path)
+        data = subprocess.check_output([
+            'ffmpeg', '-v', 'error', '-xerror', '-i', path, '-vf', 'scale=128:128',
+            '-enc_time_base', 'demux', '-fps_mode', 'passthrough', '-pix_fmt', 'rgb24',
+            '-f', 'rawvideo', '-'])
+    size = 128 * 128 * 3
+    assert len(data) == count * size
+    return [marker_x(Image.frombytes('RGB', (128, 128), data[i:i+size]))
+            for i in range(0, len(data), size)]
+
+
+def review_match(original, copy, stamps, recovered, replay):
+    # Withhold only live pictures. The unbroken copy has one picture every
+    # 80 ms. Endpoints belong to the phone recording and must not count.
+    gap, at = max((round((b - a) * 1e6), a) for a, b in zip(stamps, stamps[1:]))
+    frames = round(gap / 80_000) - 1
+    assert frames > 0
+    ui = views()
+    assert f'has {frames} frames during' in ui['matchInfo'].get('text'), (frames, ui['matchInfo'].get('text'))
+    assert ui['playMatch'].get('text') == 'Review phone gap in PC copy'
+    tap(ui['playMatch'])
+    # The positive button occupies the same location as Replay in the PC
+    # player. Reading the hierarchy during playback can block until the end.
+    time.sleep(.55)
+    tap(replay)
+    text = dialog()
+    emulator.capture('match-paused')
+    labels = [n.get('text') for n in ET.fromstring(text).iter('node') if n.get('text')]
+    assert 'PC copy' in labels and 'play' in [v.lower() for v in labels] and 'clipGap' not in text, labels
+    minutes, seconds = re.search(r'text="(\d+):(\d+) / ', text).groups()
+    elapsed = int(minutes) * 60 + int(seconds)
+    video = next(n for n in ET.fromstring(text).iter('node') if n.get('class') == 'android.widget.VideoView')
+    bounds = tuple(map(int, re.findall(r'\d+', video.get('bounds'))))
+    paused = marker_x(emulator.screenshot().crop(bounds).resize((128, 128)).convert('RGB'))
+    phone = markers(original, len(stamps))
+    pc = markers(copy, len(recovered))
+    index = stamps.index(at)
+    # The marker repeats every 1.6 s. Resolve the cycle using the approximate
+    # time, then match the picture independently of the phone's saved index.
+    start, = [t for t, x in zip(recovered, pc) if abs(t - at) < .7 and abs(x - phone[index]) < 1]
+    shown, = [t for t, x in zip(recovered, pc) if elapsed - .12 <= t < elapsed + 1.12 and abs(x - paused) < 1]
+    assert start - 1.12 <= shown < start + .25, (start, shown, elapsed)
+    print('Matched PC gap at', start, 's and paused picture at', shown, 's')
+    choose('close')
+    wait_for(lambda: 'Compare recordings' in dialog())
+    print('Reviewed', frames, 'PC frames inside phone gap at', at, 's, paused at', elapsed, 's')
+
+
+def compare_versions(original, copy, stamps, recovered, *, match=False, interrupted=False):
     require_avd()
     wait_for(lambda: views()['camReview'].get('enabled') == 'true')
     tap(views()['camReview'])
     text = dialog()
     assert 'Compare recordings' in text and 'Play phone recording' in text and 'Play PC copy' in text
+    if interrupted:
+        assert 'playMatch' not in text and 'matchInfo' not in text
     emulator.capture('versions')
     for title, samples in [('Phone recording', stamps), ('PC copy', recovered)]:
         check_timing(text, samples)
@@ -29,6 +92,9 @@ def compare_versions(original, copy, stamps, recovered):
         wait_for(lambda: 'replay' in dialog().lower(), 20)
         assert title in dialog()
         check_player(samples)
+        if match and title == 'PC copy':
+            replay = next(n for n in ET.fromstring(dialog()).iter('node')
+                          if n.get('text', '').lower() == 'replay')
         emulator.capture('played-' + title.split()[0])
         choose('details')
         details = dialog()
@@ -36,6 +102,8 @@ def compare_versions(original, copy, stamps, recovered):
         choose('done')
         choose('close')
         wait_for(lambda: 'Compare recordings' in dialog())
+    if match:
+        review_match(original, copy, stamps, recovered, replay)
     choose('done')
     assert {original, copy} <= saved()
     print('Compared both saved tracks, played both versions and checked their own details')
@@ -50,7 +118,8 @@ def large_text_versions():
         wait_for(lambda: 'camReview' in views(), 15)
         tap(views()['camReview'])
         scale = int(re.findall(r'density: (\d+)', shell('wm density'))[-1]) / 160
-        for button, title in [('playPhone', 'Play phone recording'), ('playCopy', 'Play PC copy')]:
+        for button, title in [('playPhone', 'Play phone recording'), ('playCopy', 'Play PC copy'),
+                              ('playMatch', 'Review phone gap in PC copy')]:
             for _ in range(5):
                 node = views().get(button)
                 if node is not None:
@@ -63,7 +132,7 @@ def large_text_versions():
             assert node.get('text') == title and node.get('enabled') == 'true'
             emulator.capture('large-' + button)
         choose('done')
-        print('Both comparison buttons accessible with 200% text')
+        print('All three comparison buttons accessible with 200% text')
     finally:
         if previous == 'null':
             shell('settings delete system font_scale')
@@ -108,7 +177,7 @@ def recover_pair(before):
     assert recovered[-1] < stamps[-1]
     assert max(b - a for a, b in zip(stamps, stamps[1:])) > .60
     assert max(b - a for a, b in zip(recovered, recovered[1:])) <= .25
-    compare_versions(original, copy, stamps, recovered)
+    compare_versions(original, copy, stamps, recovered, interrupted=True)
 
     # Remove only the disposable emulator's just-recovered copy.
     assert re.fullmatch(r'/sdcard/Movies/iFruit/iFruit-[0-9]+[.]mp4', copy)
@@ -297,7 +366,7 @@ def exercise(f, port, code, local, apk, *, slow=False, extended=False, expired=F
             assert max(b - a for a, b in zip(recovered, recovered[1:])) <= .25
             assert .8 <= recovered[-1] - stamps[-1] <= 1.6, (stamps[-1], recovered[-1])
         if hold or packed:
-            compare_versions(original, copy, stamps, recovered)
+            compare_versions(original, copy, stamps, recovered, match=bool(hold))
         if hold:
             large_text_versions()
         if extended:

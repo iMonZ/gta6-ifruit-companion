@@ -148,7 +148,7 @@ final class CameraClip {
     }
 
     private void save() {
-        ClipStore store = new ClipStore(app);
+        ClipStore store = new ClipStore(app, copy != null);
         Outcome outcome;
         boolean created = false;
         try {
@@ -241,6 +241,7 @@ final class CameraClip {
                 try {
                     if (frames == null) {
                         surface.submit(pixels, 0);
+                        store.submitted(0, -1);
                         output.drain(false);
                         main.post(started);
                     }
@@ -258,6 +259,7 @@ final class CameraClip {
                         }
                         canvas.drawBitmap(decoded, CROP, CROP, null);
                         surface.submit(pixels, slot.ptsUs * 1000);
+                        store.submitted(slot.ptsUs, slot.sourceUs);
                         output.drain(false);
                     }
                 } finally {

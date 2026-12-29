@@ -4,7 +4,7 @@ Reviewed the Android display, gestures, session lifecycle, pairing, shared PengV
 
 ## Fixed in this build
 
-[PhoneScreen](../android/src/com/gta6/ifruit/PhoneScreen.java) previously expanded the first and last bitmap rows into the margins. It now draws one reusable [ribbon graphic](../android/res/drawable/stream_ribbons.xml) in the two unused areas, rotated at the bottom. The image and hit rectangle retain their original fit. [MainActivity](../android/src/com/gta6/ifruit/MainActivity.java) checks the starting point before routing camera, positional or controller gestures. Drags can still end outside the picture. The controls handle remains separate.
+[PhoneScreen](../android/src/com/gta6/ifruit/PhoneScreen.java) previously expanded the first and last bitmap rows into the margins. The reviewed build drew a [ribbon graphic](https://github.com/iggut/gta6-ifruit-companion/blob/6eae1164ca49311ff3e4f279536efc438be47f77/android/res/drawable/stream_ribbons.xml) in both margins and rotated it at the bottom. The current renderer uses [EdgeFill](../android/src/com/gta6/ifruit/EdgeFill.java) instead. The image and hit rectangle retain their original fit. [MainActivity](../android/src/com/gta6/ifruit/MainActivity.java) checks the starting point before routing camera, positional or controller gestures. Drags can still end outside the picture. The controls handle remains separate.
 
 ## Follow-up in Android 0.3.1 and matching desktop sources
 

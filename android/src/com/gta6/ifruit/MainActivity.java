@@ -2363,15 +2363,30 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
                 playClip("Phone recording", phone, original, phoneGap));
         versions.findViewById(R.id.playCopy).setOnClickListener(v ->
                 playClip("PC copy", last, details, gap));
+        long match = prefs.getLong(ClipStore.MATCH_MS, -1);
+        int frames = prefs.getInt(ClipStore.MATCH_FRAMES, 0);
+        if (phoneGap >= 0 && match >= 0 && frames > 0) {
+            TextView info = versions.findViewById(R.id.matchInfo);
+            info.setText("The PC copy has " + frames + (frames == 1 ? " frame" : " frames")
+                    + " during the longest gap in the phone recording.");
+            info.setVisibility(View.VISIBLE);
+            View button = versions.findViewById(R.id.playMatch);
+            button.setVisibility(View.VISIBLE);
+            button.setOnClickListener(v -> playClip("PC copy", last, details, gap, match));
+        }
         new AlertDialog.Builder(this).setTitle("Compare recordings")
                 .setView(versions).setNegativeButton("Done", null).show();
     }
 
     private void playClip(String title, String uri, String details, long gapMs) {
+        playClip(title, uri, details, gapMs, -1);
+    }
+
+    private void playClip(String title, String uri, String details, long gapMs, long matchMs) {
         if (playback != null) playback.dismiss();
         ClipPlayer next = new ClipPlayer(this, title, details, gapMs);
         playback = next;
-        next.show(uri, () -> {
+        next.show(uri, matchMs, () -> {
             if (playback == next) playback = null;
         });
     }

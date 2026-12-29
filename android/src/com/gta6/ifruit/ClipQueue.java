@@ -108,7 +108,7 @@ final class ClipQueue {
     static final class Sample {
         byte[] bytes = new byte[0];
         int length;
-        long ptsUs;
+        long ptsUs, sourceUs;
     }
 
     private final long route;
@@ -225,6 +225,7 @@ final class ClipQueue {
         System.arraycopy(frame.bytes, 0, next.bytes, 0, frame.length);
         next.length = frame.length;
         next.ptsUs = pts;
+        next.sourceUs = source;
         count++;
         sampled++;
         notifyAll();

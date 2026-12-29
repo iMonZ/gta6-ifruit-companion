@@ -28,17 +28,26 @@ final class ClipStore {
     private static final String PHONE = "draft_phone", PHONE_DETAILS = "draft_phone_details";
     private static final String PHONE_GAP = "draft_phone_gap_ms";
     static final String LAST_GAP = "last_clip_gap_ms", ORIGINAL_GAP = "last_clip_phone_gap_ms";
+    static final String MATCH_MS = "last_clip_match_ms", MATCH_FRAMES = "last_clip_match_frames";
     private static final Uri VIDEOS = MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
     private final Context app;
     private final SharedPreferences prefs;
     private final ContentResolver store;
+    private final ClipMatch match;
     final File draft;
 
-    ClipStore(Context context) {
+    ClipStore(Context context) { this(context, false); }
+
+    ClipStore(Context context, boolean compare) {
+        match = compare ? new ClipMatch() : null;
         app = context.getApplicationContext();
         prefs = app.getSharedPreferences("ifruit", Context.MODE_PRIVATE);
         store = app.getContentResolver();
         draft = new File(app.getNoBackupFilesDir(), "camera-v1.draft");
+    }
+
+    void submitted(long ptsUs, long sourceUs) {
+        if (match != null) match.submitted(ptsUs, sourceUs);
     }
 
     boolean space() {
@@ -181,7 +190,11 @@ final class ClipStore {
             }
             // Commit both shortcuts together. A single save clears any older
             // pair. Replaying this step after a kill reuses the same original.
+            boolean paired = prefs.contains(PHONE);
+            if (match != null && !paired) match.beginCopy(saved);
             if (!prefs.edit().putString("last_clip", row.toString())
+                    .putLong(MATCH_MS, paired && match != null ? match.positionMs() : -1)
+                    .putInt(MATCH_FRAMES, paired && match != null ? match.inside() : 0)
                     .putString("last_clip_details", saved.details())
                     .putLong(LAST_GAP, saved.gapMs())
                     .putLong(ORIGINAL_GAP, prefs.getLong(PHONE_GAP, -1))
@@ -228,9 +241,11 @@ final class ClipStore {
             reader.selectTrack(0);
             ClipPolicy.Timeline saved = new ClipPolicy.Timeline();
             do {
-                if (!saved.add(reader.getSampleTime(), reader.getSampleSize(),
+                long stamp = reader.getSampleTime();
+                if (!saved.add(stamp, reader.getSampleSize(),
                         (reader.getSampleFlags() & MediaExtractor.SAMPLE_FLAG_SYNC) != 0))
                     throw new IOException("Invalid video sample");
+                if (match != null) match.saved(stamp);
             } while (reader.advance());
             if (!saved.complete(encoded, spanUs)) throw new IOException("Incomplete recording");
             return saved;

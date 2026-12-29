@@ -13,5 +13,10 @@
             android:layout_weight="0" android:layout_marginTop="20dp" android:text="Play PC copy"/>
         <TextView android:id="@+id/copyTiming" style="@style/Label" android:layout_marginHorizontal="4dp"
             android:lineSpacingExtra="3dp" android:layout_marginTop="4dp"/>
+        <TextView android:id="@+id/matchInfo" style="@style/Hint" android:visibility="gone"
+            android:layout_marginHorizontal="4dp" android:layout_marginTop="12dp"/>
+        <Button android:id="@+id/playMatch" style="@style/Action" android:layout_width="match_parent"
+            android:visibility="gone" android:layout_weight="0" android:layout_marginTop="8dp"
+            android:text="Review phone gap in PC copy"/>
     </LinearLayout>
 </ScrollView>

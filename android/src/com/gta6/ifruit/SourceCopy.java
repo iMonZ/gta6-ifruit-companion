@@ -263,6 +263,7 @@ final class SourceCopy implements AutoCloseable {
             sample.bytes = jpeg.bytes;
             sample.length = length;
             sample.ptsUs = time - base;
+            sample.sourceUs = time;
             return sample;
         }
     }
