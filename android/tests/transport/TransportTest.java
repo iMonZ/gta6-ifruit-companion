@@ -517,7 +517,49 @@ public final class TransportTest {
                 new ByteArrayInputStream(bytes)), 49, 10_000, 1_010_000);
     }
 
+    private static java.io.DataInputStream streamOf(byte[] bytes) {
+        return new java.io.DataInputStream(new ByteArrayInputStream(bytes));
+    }
+
+    private static void resumeMovieChecks() throws Exception {
+        long[] times = {50_000, 300_000, 1_010_000};
+        byte[] movie = sourceMovie(times);
+        // Disconnect anywhere, including the count, length fields and JPEG bodies.
+        for (int end = 0; end < movie.length; end++) {
+            int[] calls = {0};
+            int complete = Math.max(0, end - 4) / ((movie.length - 4) / times.length);
+            SourceCopy.Frames frames = new SourceCopy.Frames(streamOf(Arrays.copyOf(movie, end)),
+                    49, 10_000, 1_010_000, 30, 1_010_000, skip -> {
+                assert skip == complete && ++calls[0] == 1;
+                return streamOf(sourceMovie(Arrays.copyOfRange(times, skip, times.length)));
+            });
+            for (long time : times) assert frames.next().ptsUs == time - times[0];
+            assert frames.next() == null && calls[0] == 1;
+        }
+        int split = sourceMovie(50_000).length + 10;
+        for (byte[] suffix : new byte[][]{sourceMovie(300_000), sourceMovie(50_000, 1_010_000),
+                sourceMovie(300_000, 700_000), Arrays.copyOf(sourceMovie(300_000, 1_010_000), 12)}) {
+            int[] calls = {0};
+            SourceCopy.Frames frames = new SourceCopy.Frames(streamOf(Arrays.copyOf(movie, split)),
+                    49, 10_000, 1_010_000, 30, 1_010_000, skip -> {
+                assert skip == 1 && ++calls[0] == 1;
+                return streamOf(suffix);
+            });
+            try {
+                while (frames.next() != null) { }
+                throw new AssertionError("Accepted invalid continuation");
+            } catch (IOException expected) { assert calls[0] == 1; }
+        }
+        movie[4] = 1;
+        try {
+            new SourceCopy.Frames(streamOf(movie), 49, 10_000, 1_010_000, 30, 1_010_000,
+                    skip -> { throw new AssertionError("Retried malformed length"); }).next();
+            throw new AssertionError("Accepted invalid length");
+        } catch (IOException expected) { }
+    }
+
     private static void sourceMovieChecks() throws Exception {
+        resumeMovieChecks();
         String start = "HTTP/1.1 204 No Content\r\n";
         String minute = "X-iFruit-Clip-Seconds: 60\r\n";
         assert HttpWire.readResponse(bytes(start + "\r\n")).copySeconds == 0;

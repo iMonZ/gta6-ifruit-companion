@@ -112,7 +112,7 @@ def recover_pair(before):
     print('Recovered the correct pair. Deleting the copy left the original playable.')
 
 
-def exercise(f, port, code, local, apk, *, slow=False, extended=False, hold=None, recover=False):
+def exercise(f, port, code, local, apk, *, slow=False, extended=False, hold=None, recover=False, resume=None):
     shell('settings put secure immersive_mode_confirmations confirmed')
     shell('wm dismiss-keyguard')
     adb('install', '--no-incremental', '-r', apk)
@@ -218,6 +218,13 @@ def exercise(f, port, code, local, apk, *, slow=False, extended=False, hold=None
         recovered = decode(copy, 'pc-copy')
         assert recovered[-1] >= stamps[-1] * .8
         assert all(abs(t - round(t / .08) * .08) < .001 for t in recovered)
+        if resume:
+            count = int(resume.read_text())
+            skip = int(resume.with_suffix('.skip').read_text())
+            assert skip == 7 and len(recovered) == count, (count, skip, len(recovered))
+            assert all(abs(b - a - .08) < .001 for a, b in zip(recovered, recovered[1:]))
+            print('Resumed after', skip, 'complete pictures and verified all', count, 'timestamps')
+            compare_versions(original, copy, stamps, recovered)
         if hold:
             assert max(b - a for a, b in zip(stamps, stamps[1:])) > .60
             assert max(b - a for a, b in zip(recovered, recovered[1:])) <= .25
@@ -301,9 +308,40 @@ if __name__ == '__main__':
     mode.add_argument('--long', action='store_true', help='verify a PC copy past the default 30 seconds')
     mode.add_argument('--recover', action='store_true', help='recover an interrupted PC copy and review both files')
     mode.add_argument('--slow', action='store_true', help='delay the test relay to exercise Skip copy')
+    mode.add_argument('--resume', action='store_true', help='cut the connection during picture eight')
     mode.add_argument('--tail', action='store_true', help='withhold the last 1.2 seconds of live delivery')
     args = parser.parse_args()
-    if args.tail:
+    if args.resume:
+        # The real HTTPS relay returns a short body with the original Content-Length.
+        # Interrupt a JPEG, not just the boundary between two pictures.
+        source = emulator.ROOT / 'pengvin/ifruit-companion/native/camera_copy.go'
+        text = source.read_text()
+        marker = 'if _, err := w.Write(jpg); err != nil {'
+        assert text.count(marker) == 1
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            evidence = root / 'resume'
+            left, right = text.rsplit('for _, jpg := range frames {', 1)
+            text = left + 'for index, jpg := range frames {' + right
+            inject = """
+            if send.transfer != nil {
+                if r.Header.Get(resumeHeader) == "ready" && index == 7 {
+                    os.WriteFile(PATH, []byte(strconv.Itoa(len(frames))), 0600)
+                    w.Write(jpg[:len(jpg)/2])
+                    return
+                }
+                if r.Header.Get(resumeHeader) != "ready" && index == 0 {
+                    os.WriteFile(PATH+".skip", []byte(r.Header.Get(resumeHeader)), 0600)
+                }
+            }
+            """.replace('PATH', json.dumps(str(evidence)))
+            helper = root / source.name
+            helper.write_text(text.replace('import (', 'import (\n    "os"').replace(marker, inject + marker))
+            overlay = root / 'overlay.json'
+            overlay.write_text(json.dumps({'Replace': {str(source): str(helper)}}))
+            os.environ['GOFLAGS'] = f'-overlay={overlay}'
+            emulator.main(lambda *values: exercise(*values, resume=evidence))
+    elif args.tail:
         with tempfile.TemporaryDirectory() as tmp:
             hold = Path(tmp) / 'hold'
             os.environ['GOFLAGS'] = f'-overlay={tail_overlay(Path(tmp), hold)}'

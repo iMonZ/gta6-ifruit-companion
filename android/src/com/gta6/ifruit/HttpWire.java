@@ -144,7 +144,7 @@ final class HttpWire {
     static final class Response {
         final int code;
         boolean closeAfter, avc, requestSync;
-        String datagram, cameraPacing;
+        String datagram, cameraPacing, copyResume;
         int copySeconds;
         private int length = -1;
         private boolean chunked;
@@ -208,6 +208,9 @@ final class HttpWire {
             } else if ("x-ifruit-datagram".equals(name)) {
                 if (response.datagram != null) throw new IOException("Duplicate video offer");
                 response.datagram = value;
+            } else if ("x-ifruit-clip-resume".equals(name)) {
+                if (response.copyResume != null) throw new IOException("Duplicate copy acknowledgement");
+                response.copyResume = value;
             } else if ("x-ifruit-clip-seconds".equals(name)) {
                 if (response.copySeconds != 0 || !("30".equals(value) || "60".equals(value)))
                     throw new IOException("Invalid recording window");

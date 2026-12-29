@@ -393,3 +393,10 @@ func TestCopyTailCannotExtendNegotiatedWindow(t *testing.T) {
 		}
 	}
 }
+
+// Exercise selection without an HTTP response writer.
+func (c *cameraCopies) command(r *http.Request) ([][]byte, int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.commandLocked(r)
+}

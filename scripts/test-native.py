@@ -12,7 +12,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from http.client import HTTPConnection, HTTPSConnection
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -28,6 +28,15 @@ class Game(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header('X-iFruit-Framing', 'jpeg-v1')
             self.end_headers()
+            if self.server.capture:
+                start, done, images = self.server.capture
+                for i, image in enumerate(images):
+                    if i == 1 and not start.wait(6):
+                        return
+                    self.wfile.write(b'--frame\r\nContent-Type: image/jpeg\r\nContent-Length: '
+                                     + str(len(image)).encode() + b'\r\n\r\n' + image + b'\r\n')
+                done.wait(6)
+                return
             # Exact native multipart framing. No image decoder is involved.
             for stamp in range(1, 4501):
                 image = (b'\xff\xd8\xff\xef\x00\x10IFRT1:00000031\xff\xef\x00\x14IFTS1:'
@@ -89,7 +98,78 @@ def check_delivery(mobile, digest, credentials):
                        input=f'{digest}\n{auth}\n', text=True, check=True, timeout=15)
 
 
-def check_packaged_pairing(opener, desktop, port, mobile, apk, slow_reader=False, chunked=False):
+def check_copy_resume(game, mobile, digest, ctx, credentials):
+    """Disconnect inside a picture, then compare the entire suffix byte for byte."""
+    headers = {'Authorization': 'Bearer ' + credentials['token'] + ':' + credentials['pin'],
+               'X-iFruit-Viewer': 'a' * 32, 'X-iFruit-Clip': 'b' * 32, 'X-iFruit-Route': '00000031'}
+    resume = 'X-iFruit-Clip-Resume'
+
+    @contextmanager
+    def request(action, extra, expected=200):
+        conn = HTTPSConnection('127.0.0.1', mobile, context=ctx, timeout=5)
+        try:
+            conn.connect()
+            assert hashlib.sha256(conn.sock.getpeercert(binary_form=True)).hexdigest() == digest
+            if action == 'stream':
+                conn.request('GET', '/stream', headers={**headers, **extra})
+            else:
+                conn.request('POST', '/api/clip/' + action, b'', {**headers, **extra})
+            with conn.getresponse() as reply:
+                assert reply.status == expected, (action, reply.status)
+                yield reply
+        finally:
+            conn.close()
+
+    def picture(i):
+        return (b'\xff\xd8\xff\xef\x00\x10IFRT1:00000031\xff\xef\x00\x14IFTS1:'
+                + f'{i * 40000:012X}'.encode() + b'\xff\xda' + bytes([i]) * 8192 + b'\xff\xd9')
+
+    def packet(i):
+        data = picture(i)
+        return len(data).to_bytes(4, 'big') + data
+
+    def read_picture(reply):
+        assert reply.readline() == b'--frame\r\n'
+        assert reply.readline() == b'Content-Type: image/jpeg\r\n'
+        length = int(reply.readline().split(b':')[1])
+        assert reply.readline() == b'\r\n'
+        data = reply.read(length)
+        assert reply.read(2) == b'\r\n'
+        return data
+
+    start, done = threading.Event(), threading.Event()
+    game.capture = start, done, [picture(i) for i in range(49)]
+    try:
+        with request('stream', {'X-iFruit-Camera-Timing': '1', 'Connection': 'close',
+                                'Accept': 'multipart/x-mixed-replace'}) as stream:
+            assert read_picture(stream) == picture(0)
+            with request('start', {}, 204):
+                start.set()
+            for _ in range(48):
+                if read_picture(stream) == picture(48):
+                    break
+            else:
+                raise AssertionError('Last timed picture did not arrive')
+            with request('finish', {resume: 'ready', 'X-iFruit-First': '40000',
+                                    'X-iFruit-Last': str(48 * 40000)}) as first:
+                assert first.getheader(resume) == 'ready'
+                assert int.from_bytes(first.read(4), 'big') == 48
+                prefix = b''.join(packet(i) for i in range(1, 8)) + packet(8)[:1000]
+                assert first.read(len(prefix)) == prefix
+            with request('finish', {resume: '7'}) as second:
+                assert second.getheader(resume) == '7'
+                assert int.from_bytes(second.read(4), 'big') == 41
+                assert second.read() == b''.join(packet(i) for i in range(8, 49))
+            with request('finish', {resume: '8'}, 409):
+                pass
+    finally:
+        start.set()
+        done.set()
+        game.capture = None
+    print('Packaged Linux relay resumed from picture eight and released the transfer')
+
+
+def check_packaged_pairing(opener, desktop, port, mobile, apk, slow_reader=False, chunked=False, game=None):
     """Exercise the actual QR pixels and bundled APK on disposable loopback listeners."""
     def issue(path):
         req = urllib.request.Request(desktop + path, data=b'', headers={
@@ -189,6 +269,8 @@ def check_packaged_pairing(opener, desktop, port, mobile, apk, slow_reader=False
     assert sorted(e['published_us'] for e in report['decisions']) == list(range(1, 4501))
     print('Packaged Linux relay retained all 4,500 synthetic camera decisions')
     check_delivery(mobile, query['cert'][0], credentials)
+    if game is not None:
+        check_copy_resume(game, mobile, query['cert'][0], ctx, credentials)
     print('Packaged APK, install, web and Android QR targets, lifetimes, certificate pin, replacement and single use passed')
 
 
@@ -212,6 +294,7 @@ def run(packaged, slow_reader=False):
         stack.callback(worker.join)
         stack.callback(game.shutdown)
         game.slow_reader = slow_reader
+        game.capture = None
         folder = Path(tmp)
         config = folder / 'companion.json'
         config.write_text('{"token":"fixture-0123456789","pin":"0123"}')
@@ -294,7 +377,7 @@ def run(packaged, slow_reader=False):
                         with socket.socket() as probe:
                             assert probe.connect_ex(('127.0.0.1', int(port) + 1000)) != 0
                         if packaged:
-                            check_packaged_pairing(http, url, port, mobile, release / 'iFruitCompanion.apk', slow_reader)
+                            check_packaged_pairing(http, url, port, mobile, release / 'iFruitCompanion.apk', slow_reader, game=game)
                         print('Live Android port change, conflict recovery and old listener shutdown passed')
                     if endpoint == 'saved':
                         assert f'id="android-address">127.0.0.1:{mobile}<'.encode() in page

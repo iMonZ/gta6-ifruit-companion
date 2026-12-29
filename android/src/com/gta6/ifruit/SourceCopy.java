@@ -20,7 +20,7 @@ final class SourceCopy implements AutoCloseable {
     private final String viewer, id = UUID.randomUUID().toString().replace("-", "");
     private final FutureTask<Boolean> start = new FutureTask<>(() -> {
         try (Socket raw = new Socket()) {
-            request(raw, "start", "");
+            request(raw, "start", "", null);
             return true;
         } catch (IOException failure) {
             seconds = -1;
@@ -29,7 +29,7 @@ final class SourceCopy implements AutoCloseable {
     });
     private volatile Socket active;
     private volatile boolean cancelled;
-    private boolean consumed;
+    private boolean consumed, resumable;
 
     int windowSeconds() { return seconds; }
 
@@ -43,12 +43,13 @@ final class SourceCopy implements AutoCloseable {
         new Thread(start, "iFruit source request").start();
     }
 
-    private DataInputStream request(Socket raw, String action, String range) throws IOException {
+    private DataInputStream request(Socket raw, String action, String range, String resume) throws IOException {
         HttpWire.Endpoint endpoint = new HttpWire.Endpoint(client.base + "/api/clip/" + action);
         if (!endpoint.pinned() || client.authHeader == null || viewer == null)
             throw new IOException("Secure pairing required");
         Socket socket = endpoint.connect(raw);
         if (extended && "start".equals(action)) range = "X-iFruit-Clip-Seconds: 60\r\n";
+        if (resume != null) range += "X-iFruit-Clip-Resume: " + resume + "\r\n";
         String request = "POST " + endpoint.path + " HTTP/1.1\r\nHost: " + endpoint.authority
                 + "\r\nAuthorization: " + client.authHeader
                 + "\r\nX-iFruit-Viewer: " + viewer + "\r\nX-iFruit-Clip: " + id
@@ -62,6 +63,12 @@ final class SourceCopy implements AutoCloseable {
             throw new IOException("PC copy unavailable");
         // A build 34 relay accepts the start but only knows the 30-second window.
         if ("start".equals(action)) seconds = extended && response.copySeconds == 60 ? 60 : 30;
+        if ("ready".equals(resume)) {
+            // Older relays ignore the offer and send their usual single-use body.
+            resumable = resume.equals(response.copyResume);
+        } else if (resume != null && !resume.equals(response.copyResume)) {
+            throw new IOException("Wrong PC copy offset");
+        }
         return new DataInputStream(response.content(in));
     }
 
@@ -91,24 +98,38 @@ final class SourceCopy implements AutoCloseable {
         active = raw;
         if (cancelled) throw new IOException("Cancelled");
         DataInputStream in = request(raw, "finish",
-                "X-iFruit-First: " + from + "\r\nX-iFruit-Last: " + last + "\r\n" + tail);
-        consumed = true;
-        return new Frames(in, route, from, last, seconds, limit);
+                "X-iFruit-First: " + from + "\r\nX-iFruit-Last: " + last + "\r\n" + tail, "ready");
+        consumed = !resumable;
+        return new Frames(in, route, from, last, seconds, limit, resumable ? this::resume : null);
+    }
+
+    private DataInputStream resume(int complete) throws IOException {
+        try { active.close(); } catch (IOException ignored) {}
+        Socket raw = new Socket();
+        active = raw;
+        if (cancelled) throw new IOException("Cancelled");
+        return request(raw, "finish", "", Integer.toString(complete));
     }
 
     @Override public void close() {
         cancel();
         if (!consumed) new Thread(() -> {
             try (Socket raw = new Socket()) {
-                if (start.get(8, TimeUnit.SECONDS)) request(raw, "cancel", "");
+                if (start.get(8, TimeUnit.SECONDS)) request(raw, "cancel", "", null);
             } catch (Exception ignored) {
                 // The PC also clears on stream close, camera change and expiry.
             }
         }, "iFruit release source").start();
     }
 
+    interface Resume {
+        DataInputStream open(int complete) throws IOException;
+    }
+
     static final class Frames {
-        private final DataInputStream input;
+        private DataInputStream input;
+        private Resume retry;
+        private int complete;
         private final long route, first, last, limit;
         private final long began = System.nanoTime();
         private int remaining, budget = 24 << 20;
@@ -126,26 +147,58 @@ final class SourceCopy implements AutoCloseable {
 
         Frames(DataInputStream input, long route, long first, long last, int seconds, long limit)
                 throws IOException {
+            this(input, route, first, last, seconds, limit, null);
+        }
+
+        Frames(DataInputStream input, long route, long first, long last, int seconds, long limit, Resume retry)
+                throws IOException {
+            this.retry = retry;
             this.limit = limit;
             this.input = input;
             this.route = route;
             this.first = first;
             this.last = last;
-            remaining = input.readInt();
+            try {
+                remaining = input.readInt();
+            } catch (IOException lost) {
+                reconnect(lost);
+                remaining = this.input.readInt();
+            }
             if (remaining < 2 || remaining > (seconds == 60 ? 1810 : 910)) throw new IOException("Invalid picture count");
+        }
+
+        private void reconnect(IOException lost) throws IOException {
+            if (retry == null || System.nanoTime() - began > 60_000_000_000L) throw lost;
+            Resume once = retry;
+            retry = null;
+            input = once.open(complete);
         }
 
         long recoveredUs() { return Math.max(0, prior - last); }
 
+        private int readPicture() throws IOException {
+            int length = input.readInt();
+            if (length < 46 || length > 96 * 1024 || length > budget) return -1;
+            if (jpeg.bytes.length < length) jpeg.bytes = new byte[length];
+            input.readFully(jpeg.bytes, 0, length);
+            return length;
+        }
+
         ClipQueue.Sample next() throws IOException {
             if (remaining == 0) return null;
             if (System.nanoTime() - began > 60_000_000_000L) throw new IOException("Copy timed out");
-            int length = input.readInt();
-            if (length < 46 || length > 96 * 1024 || length > budget)
-                throw new IOException("Invalid picture size");
+            int length;
+            try {
+                length = readPicture();
+            } catch (IOException lost) {
+                // Restart at the incomplete picture. Keep the original time base,
+                // byte budget, last validated timestamp and transfer deadline.
+                reconnect(lost);
+                if (input.readInt() != remaining) throw new IOException("Wrong PC copy length");
+                length = readPicture();
+            }
+            if (length < 0) throw new IOException("Invalid picture size");
             budget -= length;
-            if (jpeg.bytes.length < length) jpeg.bytes = new byte[length];
-            input.readFully(jpeg.bytes, 0, length);
             jpeg.length = length;
             long time = jpeg.publishedUs();
             int[] dims = MjpegStream.readJpegDimensions(jpeg.bytes, length);
@@ -159,6 +212,7 @@ final class SourceCopy implements AutoCloseable {
             long overlap = Math.min(time, last) - base;
             if (--remaining == 0 && (overlap < 250_000 || overlap < (last - first) * 9 / 10))
                 throw new IOException("Incomplete camera span");
+            complete++;
             sample.bytes = jpeg.bytes;
             sample.length = length;
             sample.ptsUs = time - base;

@@ -33,6 +33,7 @@ type captureStream struct {
 	owner     *cameraCopies
 	route     string
 	recording *sourceRecording
+	transfer  *copyTransfer
 }
 type sourceRecording struct {
 	id        string
@@ -114,6 +115,7 @@ func (c *cameraCopies) subscribe(r *http.Request) (*http.Request, func()) {
 }
 
 func (s *captureStream) clear() {
+	s.releaseTransfer()
 	if rec := s.recording; rec != nil {
 		rec.timer.Stop()
 		s.recording = nil
@@ -180,19 +182,17 @@ func (rec *sourceRecording) tail(r *http.Request, start, stop int64) (int64, tim
 	return stop, none
 }
 
-func (c *cameraCopies) command(r *http.Request) ([][]byte, int) {
+func (c *cameraCopies) commandLocked(r *http.Request) ([][]byte, int) {
 	id := r.Header.Get(clipHeader)
 	if !copyID(id) || r.ContentLength != 0 || r.URL.RawQuery != "" {
 		return nil, 400
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	s := c.streams[r.Header.Get(streamHeader)]
 	if s == nil {
 		return nil, 409
 	}
 	if r.URL.Path == "/api/clip/start" {
-		if s.route == "" || s.route == "00000000" || s.route != r.Header.Get("X-iFruit-Route") || s.recording != nil || c.slots >= 2 {
+		if s.route == "" || s.route == "00000000" || s.route != r.Header.Get("X-iFruit-Route") || s.recording != nil || s.transfer != nil || c.slots >= 2 {
 			return nil, 409
 		}
 		seconds := 30
@@ -247,7 +247,7 @@ func (c *cameraCopies) command(r *http.Request) ([][]byte, int) {
 }
 
 func (c *cameraCopies) serve(w http.ResponseWriter, r *http.Request) {
-	frames, code := c.command(r)
+	send, code := c.beginCopy(r)
 	if code != 200 {
 		if code == 204 && r.URL.Path == "/api/clip/start" {
 			seconds := r.Header.Get(windowHeader)
@@ -259,8 +259,12 @@ func (c *cameraCopies) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(code)
 		return
 	}
-	defer func() { c.mu.Lock(); c.slots--; c.mu.Unlock() }()
-	deadline := time.Now().Add(60 * time.Second)
+	defer c.sentCopy(send)
+	frames := send.frames
+	if send.transfer != nil {
+		w.Header().Set(resumeHeader, r.Header.Get(resumeHeader))
+	}
+	deadline := send.deadline
 	ctl := http.NewResponseController(w)
 	_ = ctl.SetWriteDeadline(deadline)
 	defer ctl.SetWriteDeadline(time.Time{})
@@ -276,8 +280,12 @@ func (c *cameraCopies) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, jpg := range frames {
-		if r.Context().Err() != nil {
+		select {
+		case <-r.Context().Done():
 			return
+		case <-send.stop:
+			return
+		default:
 		}
 		binary.BigEndian.PutUint32(b[:], uint32(len(jpg)))
 		if _, err := w.Write(b[:]); err != nil {
