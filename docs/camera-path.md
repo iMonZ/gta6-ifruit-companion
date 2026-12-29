@@ -2,6 +2,8 @@
 
 **Keep default pacing and use one viewer for an important recording.** Closing the second viewer reduced the time spent on pictures older than 250 ms on both handsets in every block of this Wi-Fi replay. Pauses still occurred with a single phone. Enable [a second copy from the PC](camera-pro.md#save-a-second-video-from-the-pc) before a take you want to keep.
 
+A [follow-up with a shared budget](camera-share.md) reduced long holds in recorded video but had mixed results for the live viewfinder.
+
 ## Where the delay appeared
 
 The desktop kept receiving complete pictures with **no gap longer than 23.57 ms** across 21 windows. The router replied within 6.4 ms for all 330 samples with only the desktop viewer active. With default pacing and at least one phone streaming, 284 of 1,004 replies took over 100 ms. The longest took 917 ms. With pacing off, 432 of 1,007 replies took over 100 ms.

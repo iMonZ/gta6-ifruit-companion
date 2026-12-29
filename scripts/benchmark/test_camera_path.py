@@ -99,3 +99,36 @@ class CameraPath(unittest.TestCase):
         root = ElementTree.fromstring(chart)
         self.assertEqual(len(root.findall(".//{*}polyline")), 3)
         self.assertEqual(len(root.findall(".//{*}circle")), control(window)[0]["replies"])
+
+
+class SharedViewerBudget(unittest.TestCase):
+    def setUp(self):
+        with gzip.open(DOCS / "camera-share.json.gz", "rt") as stream:
+            self.windows = json.load(stream)
+
+    def test_reject_unconfirmed_or_mismatched_windows(self):
+        windows = self.windows
+        for changes in (dict(sharing=[]), dict(sharing=[1]), dict(sharing=[1, 0]),
+                        dict(paced=[0, 10]), dict(mode="default"), dict(phones=[])):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                list(compare([windows[0], dict(windows[1], **changes)] + windows[2:], sharing=True))
+        with self.assertRaises(ValueError):
+            list(compare(windows, sharing=False))
+        windows[0]["phones"][0]["mode"] = "shared"
+        with self.assertRaises(ValueError):
+            list(compare(windows, sharing=True))
+
+    def test_paired_budget_results(self):
+        rows = list(compare(self.windows, sharing=True))
+        self.assertEqual(len(rows), 16)
+        with (DOCS / "camera-share.csv").open(newline="") as stream:
+            self.assertEqual(list(csv.DictReader(stream)), [{k: str(v) for k, v in row.items()} for row in rows])
+        groups = list(summary(rows))
+        self.assertEqual(len(groups), 4)
+        for group in groups:
+            matching = [r for r in rows if r["mode"] == group["mode"] and r["device"] == group["device"]]
+            self.assertEqual(group["trials"], 4)
+            self.assertEqual(group["motion"], sum(r["motion"] for r in matching))
+            self.assertEqual(group["replies"], sum(r["replies"] for r in matching))
+            self.assertEqual(group["excess_pct"], round(sum(r["excess250_ms"] for r in matching)
+                                                        / sum(r["seconds"] for r in matching) / 10, 2))

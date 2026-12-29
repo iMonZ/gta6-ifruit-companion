@@ -816,3 +816,19 @@ For every window, keep a separate authenticated viewer on the desktop using its 
 The gzipped JSON contains one entry per window, with all desktop timestamps relative to zero at recording request. Each `local` pair is [scheduled, received]. Each `gateway` triple is [sequence, received, round trip]. `offset_change` is the change in host clock offset. `paced` contains one frame count from each handset stream's full relay log, including warmup. `phones` contains the relative traces accepted by [camera_ack.py](camera_ack.py). The analyzer checks receipt times and permits reordered replies. It reports missing sequence numbers across the entire probe train separately and never assigns a round trip to a missing reply. A control window with no handsets leaves phone statistics blank. In paired windows the two CSV rows share the router observations. Count those once per trial.
 
 Use `--shift -40` through `--shift 40` in steps of 10 ms to check the effect of clock error. A positive value samples the phone later. Only reply-aligned age counts change. The analyzer drops positions outside the phone window and retains the original router statistics. The two sample counts give the denominators for `old_prompt` and `old_slow`.
+
+### Compare congested viewers sharing a budget
+
+Use two separate relays built from the same checkout and with the same Go build settings. [The builder](build_camera_share.py) uses the Go overlay mechanism and runs the native relay suite with the race detector. The desktop copy observes upstream pictures before network admission. The test relay shares a target only between recently congested, active, secure streams on the same timed route. This is a benchmark-only build.
+
+```bash
+lab=$(mktemp -d)
+(cd pengvin/ifruit-companion/native && go build -o "$lab/control" .)
+python3 scripts/benchmark/build_camera_share.py "$lab/shared"
+python3 scripts/benchmark/camera_path.py --sharing docs/camera-share.json.gz
+python3 scripts/benchmark/camera_path.py --sharing --summary docs/camera-share.json.gz
+```
+
+Repeat the [desktop and router controls](#separate-desktop-delivery-from-wi-fi-delays) during all eight windows. Use both phones in every window. Alternate control (A) and shared (B) builds in the order A B B A B A A B. Keep normal pacing enabled and restart the relay, source and preview apps per trial. Use the same movie, 44 Hz source, camera settings and nominal 22-second duration. Collect the entire camera connection log through disconnect. Confirm the executable path before each recording.
+
+In the trace, set `mode` on both the window and phone rows to `default` or `shared`. Store both `paced` counts for the phone streams. The `sharing` array is empty for A. For B, use the two positive counts from `camera shared=` messages, in log order. These count input pictures evaluated while sharing, including pictures later skipped. They cover the full connection including warmup. They do not identify a handset. The local HTTP viewer should produce neither count. The paired CSV repeats the window total on both rows. See [results and limitations](../../docs/camera-share.md).
