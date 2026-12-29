@@ -98,5 +98,45 @@ class RecordingDetails(unittest.TestCase):
         live_camera.check_picture(Path('match.mp4'), layout)
 
 
+class SeekChecks(unittest.TestCase):
+    def test_midpoint_uses_timestamps_and_distinguishes_the_opening(self):
+        first = bytes([0, 180, 0, 180]) * 1024
+        target = bytes([0, 0, 180, 180]) * 1024
+        # Frame-count midpoint is still near the start of this uneven recording.
+        frames = [first, first, first, first, target, first]
+        stamps = [0, .12, .20, .39, 1.98, 3.8]
+        self.assertEqual(live_camera.match_seek(stamps, frames, 2, target), (4, 1, 0))
+        for image in (first, bytes(4096), target[::-1]):
+            with self.assertRaises(AssertionError):
+                live_camera.match_seek(stamps, frames, 2, image)
+        with self.assertRaises(AssertionError):
+            live_camera.match_seek(stamps, frames[:-1], 2, target)
+        with self.assertRaises(AssertionError):
+            live_camera.match_seek(stamps, [target] * 6, 2, target)
+        with self.assertRaises(AssertionError):
+            live_camera.match_seek(stamps, frames, .2, target)
+
+    def test_inside_long_hold_only_the_nearest_picture_is_eligible(self):
+        opening = bytes([0, 180, 0, 180]) * 1024
+        before = bytes([0, 0, 180, 180]) * 1024
+        after = bytes([180, 180, 0, 0]) * 1024
+        stamps = [0, 1.5, 2.7, 3.8]
+        frames = [opening, before, after, opening]
+        self.assertEqual(live_camera.match_seek(stamps, frames, 2, before), (1, 1, 0))
+        with self.assertRaises(AssertionError):
+            live_camera.match_seek(stamps, frames, 2, after)
+
+    def test_gap_affordance_belongs_to_this_file(self):
+        layout = '<node resource-id="com.gta6.ifruit:id/clipGap" text="Review gap at 0:00.2"/>'
+        live_camera.check_gap([0, .25, .75, 1.25], layout)
+        live_camera.check_gap([0, .25, .5], '<node/>')
+        with self.assertRaises(AssertionError):
+            live_camera.check_gap([0, .25, .5], layout)
+        with self.assertRaises(AssertionError):
+            live_camera.check_gap([0, .25, .51], '<node/>')
+        with self.assertRaises(AssertionError):
+            live_camera.check_gap([0, .25, .75, 1.3], layout)
+
+
 if __name__ == '__main__':
     unittest.main()

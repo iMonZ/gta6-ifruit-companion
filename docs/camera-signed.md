@@ -42,6 +42,8 @@ Both game profiles were restored. All 108 live save checksums matched. The origi
 
 ## Repeat the checks locally
 
+The current [build 54 test](camera-seek-54.md) also checks a paused seek. Pick a scene where panning reveals a different view near the middle of the recording. A blank wall or a view that repeats the opening cannot establish whether the player moved.
+
 Use an isolated test profile and disposable saves. Start the packaged game with a private IPv4 address reachable by the emulator, enable the Android listener and leave the in-game camera open on a scene with visible detail. The test moves the game camera and redeems a pairing code. It never edits the game installation. Supply the Android HTTPS origin shown in desktop setup. The example assumes the default Android port.
 
 Install the [emulator prerequisites](camera-pro.md#reproduction), Android 36 default x86-64 image, Android command-line tools, Python 3.10 or later with Pillow, FFmpeg, ffprobe and zbarimg. Run from the project root.

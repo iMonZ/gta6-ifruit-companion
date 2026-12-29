@@ -30,7 +30,7 @@ On December 29, 2026, each phone ran a separate preview compiled from the same A
 
 Both movies showed one interval over 250 ms. We checked each export against its handset SHA-256, decoded every frame with FFmpeg and checked motion. On both phones we selected **Review gap**, paused with the counter showing 0:02, moved to 0:06 while paused, resumed and reached **Replay** at 0:00. We verified test ownership and hashes before removing both preview recordings and temporary apps. The initial and final app and movie inventories matched.
 
-These tests used recorded game imagery. They did not exercise a live game, physical camera movement, the open Fold7 screen, or an upgrade of either daily-use app.
+These tests used recorded game imagery. They did not exercise a live game, physical camera movement, the open Fold7 screen, or an upgrade of either daily-use app. See the [live gameplay follow-up](camera-seek-54.md) for direct comparisons between the displayed picture and the saved video.
 
 ## Signed app and recovery
 

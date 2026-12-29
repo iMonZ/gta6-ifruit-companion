@@ -157,7 +157,8 @@ def record(interrupt=False):
     tap(button)
     time.sleep(1.5)
     assert recording(button), 'Missing recording indicator'
-    for start, end in ((200, 760), (760, 200), (240, 670), (670, 240)):
+    # Put the midpoint near the far end of the pan, away from the opening.
+    for start, end in ((200, 760), (240, 670), (670, 240), (760, 200)):
         shell('input', 'swipe', start, 600, end, 600, 750)
     assert recording(button), 'Recording stopped during pan'
     shell('am force-stop ' + APP if interrupt else 'input keyevent KEYCODE_VOLUME_DOWN')
@@ -200,11 +201,71 @@ def check_picture(path, layout):
     raise AssertionError(('Replay image mismatch', path.stem, best))
 
 
+def check_gap(stamps, layout):
+    # The phone and PC copy may have different starting points and gaps.
+    gaps = [round((b - a) * 1e6) for a, b in zip(stamps, stamps[1:])]
+    buttons = [n for n in ET.fromstring(layout).iter('node')
+               if n.get('resource-id', '').endswith(':id/clipGap')]
+    if max(gaps) <= 250_000:
+        assert not buttons, 'Unexpected jump on a smooth recording'
+        return
+    assert len(buttons) == 1, 'Missing gap button'
+    label = buttons[0].get('text')
+    match = re.fullmatch(r'Review gap at (\d+):(\d+\.\d)', label)
+    at = stamps[gaps.index(max(gaps))]
+    assert match and -.001 <= at - (int(match[1]) * 60 + float(match[2])) <= .101, (label, at)
+
+
+def match_seek(stamps, frames, target, actual):
+    """Require a new picture near the requested time, independent of slider text."""
+    assert len(stamps) == len(frames) and stamps[0] == 0 < target < stamps[-1]
+    assert statistics.pstdev(actual) > 3 and statistics.pstdev(frames[0]) > 3
+    opening = statistics.correlation(frames[0], actual)
+    closest = min(range(len(stamps)), key=lambda i: abs(stamps[i] - target))
+    # Millisecond seeking and the decoder can pick either neighboring picture.
+    # Include the nearest sample if the midpoint falls inside a long hold.
+    candidates = [(statistics.correlation(frame, actual), i)
+                  for i, frame in enumerate(frames) if i > 0
+                  and (i == closest or abs(stamps[i] - target) <= .10)
+                  and statistics.pstdev(frame) > 3]
+    assert candidates, 'Missing detailed pictures near the seek time'
+    score, index = max(candidates, key=lambda pair: (pair[0], -abs(stamps[pair[1]] - target)))
+    assert score >= .90 and score - opening >= .02, ('Indistinct seek', target, score, opening)
+    return index, score, opening
+
+
+def check_seek(path, stamps, layout):
+    ui = {n.get('resource-id', '').split('/')[-1]: n for n in ET.fromstring(layout).iter('node')}
+    seek = ui['clipSeek']
+    assert seek.get('enabled') == 'true' and seek.get('content-desc') == 'Playback position'
+    bounds = tuple(map(int, re.findall(r'\d+', ui['clipVideo'].get('bounds'))))
+    # SeekBar's midpoint is independent of its symmetric thumb padding.
+    # Use the actual track duration including the final sample, not frame count.
+    duration = float(subprocess.check_output([
+        'ffprobe', '-v', 'error', '-show_entries', 'stream=duration', '-of', 'csv=p=0', path]))
+    raw = subprocess.check_output([
+        'ffmpeg', '-v', 'error', '-xerror', '-i', path, '-vf', 'scale=64:64', '-enc_time_base', 'demux', '-fps_mode', 'passthrough',
+        '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'])
+    size = 64 * 64 * 3
+    assert len(raw) == size * len(stamps)
+    frames = [Image.frombytes('RGB', (64, 64), raw[i:i + size]).convert('L').tobytes()
+              for i in range(0, len(raw), size)]
+    tap(seek)
+    paused = dialog()
+    assert any(n.get('text', '').lower() == 'play' for n in ET.fromstring(paused).iter('node'))
+    actual = emulator.screenshot().crop(bounds).resize((64, 64)).convert('L').tobytes()
+    i, score, first = match_seek(stamps, frames, duration / 2, actual)
+    print('Paused seek', path.stem, json.dumps(dict(target=duration / 2, matched=stamps[i],
+                                                   correlation=round(score, 4), opening=round(first, 4))))
+
+
 def play(title, stamps, path):
     wait_for(lambda: 'replay' in dialog().lower(), 30)
     layout = dialog()
     assert title in layout
     check_picture(path, layout)
+    check_gap(stamps, layout)
+    check_seek(path, stamps, layout)
     choose('details')
     text = dialog()
     check_details(text, stamps)
