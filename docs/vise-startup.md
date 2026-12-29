@@ -19,6 +19,10 @@ Only the last startup header within the final 4 MiB of a regular log file is use
 
 ## What happened in the game
 
+**A later stock Vodka launch stalled at map sprite setup and succeeded on retry.** During the [REDMAGIC control study](control-redmagic.md), the private Proton game process still had VISE mapped after a minute. The iFruit ASI was absent from its mappings. The packaged diagnosis of the saved RAM log reported map sprite setup with no confirmed iFruit load. The next launch with the same settings loaded the plugin and reached gameplay. This locates the interruption before iFruit loaded in that process. It does not identify the cause.
+
+### Earlier startup comparison
+
 Two earlier [launches during the input tests](selection-wake.md#setup-and-controls) ended their logs at `game ui map sprites: ready`, one per runner. **Neither stall recurred in 16 follow-up launches.** The last message identifies where logging stopped. It cannot identify the cause or rule out another stall.
 
 | Runner | Plugin present, scans completed | Plugin absent, scans completed | First observed scan completion with plugin | Without plugin |

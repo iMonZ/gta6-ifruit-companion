@@ -49,14 +49,18 @@ def response(trial):
     commit, drawn_route = events["commit"]
     if mode != int(action == "open") or drawn_route != picture:
         raise ValueError("Wrong camera or drawn route")
-    # Some games automatically stow after returning to portrait. Keep the
-    # separate hidden status so it cannot stand in for a picture or a tap.
-    if "stowed" in trial:
-        event, when, route, detail = trial["stowed"]
-        if (camera_only or action != "exit" or trial.get("returned_mode") != "hidden" or
-                event != "status" or when <= previous or route < 1 or
-                route in (before, after) or detail != 0):
-            raise ValueError("Invalid stow after return")
+    # The desktop may confirm either a hidden phone or a portrait before
+    # Android reports the next change. Only the first confirms a stow.
+    if "stowed" in trial and "following_status" in trial:
+        raise ValueError("Multiple statuses after return")
+    if "stowed" in trial or "following_status" in trial:
+        field, expected_mode = (("stowed", "hidden") if "stowed" in trial
+                                else ("following_status", "phone"))
+        event, when, route, detail = trial[field]
+        if (camera_only or action != "exit" or trial.get("returned_mode") != expected_mode
+                or event != "status" or when <= previous or route < 1
+                or route in (before, after) or detail != 0):
+            raise ValueError("Invalid status after return")
     elif not camera_only and trial.get("returned_mode") == "hidden":
         raise ValueError("Missing stow after return")
     # A newer decoded frame can replace the first staged picture before traversal.
@@ -73,7 +77,7 @@ def analyze(data):
     for window, trials in data.items():
         if not trials or len(trials) % 2:
             raise ValueError("Expected complete open/exit pairs")
-        previous = None
+        previous = last_event = None
         seen = set()
         for i, trial in enumerate(trials):
             if trial.get("camera_only", False) != trials[0].get("camera_only", False):
@@ -86,13 +90,14 @@ def analyze(data):
             if trial["after"] in seen:
                 raise ValueError("Reused response route")
             seen.add(trial["after"])
-            if "stowed" in trial:
-                hidden = trial["stowed"][2]
-                if hidden in seen:
-                    raise ValueError("Reused stow route")
-                seen.add(hidden)
-            if previous and previous.get("stowed", previous["events"][-1])[1] >= trial["events"][0][3]:
+            following = trial.get("stowed", trial.get("following_status"))
+            if following:
+                if following[2] in seen:
+                    raise ValueError("Reused follow-up route")
+                seen.add(following[2])
+            if last_event is not None and last_event >= trial["events"][0][3]:
                 raise ValueError("Duplicate or overlapping taps")
+            last_event = (following or trial["events"][-1])[1]
             action = trial["action"]
             if trial.get("camera_only", False) and action == "exit":
                 action = "exit_untagged"

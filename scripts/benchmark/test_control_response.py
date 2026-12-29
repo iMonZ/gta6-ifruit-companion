@@ -77,6 +77,20 @@ class ControlResponseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             analyze(dict(game=[sample(), valid, sample(480, 5), sample(650, 6, 0)]))
 
+    def test_confirmed_portrait_then_unconfirmed_status(self):
+        leave = dict(sample(300, 2, 0), returned_mode="phone",
+                     following_status=["status", 500, 4, 0])
+        self.assertEqual(response(leave)["draw"], 94)
+        for bad in [dict(leave, returned_mode="hidden"), dict(leave, action="open"),
+                    dict(leave, following_status=["status", 500, 3, 0]),
+                    dict(leave, following_status=["status", 398, 4, 0]),
+                    dict(leave, following_status=["status", 500, 4, 1]),
+                    dict(leave, following_status=["down", 500, 4, 0])]:
+            with self.assertRaises(ValueError):
+                response(bad)
+        with self.assertRaises(ValueError):
+            analyze(dict(game=[sample(), leave, sample(480, 5), sample(650, 6, 0)]))
+
     def test_pairs(self):
         rows = analyze(dict(game=[sample(), sample(300, 2, 0)]))
         self.assertEqual([s["draw_p95"] for s in summary(rows)], [94, 94])

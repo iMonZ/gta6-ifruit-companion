@@ -1253,3 +1253,43 @@ python3 scripts/benchmark/camera_socket.py "$TAKE/run.json.gz"
 ```
 
 The archive holds a JSON list of sessions. Times use microseconds relative to the desktop recording start or the first phone uptime probe. Queue rows contain start, end and available bytes. Read rows contain start, end, thread CPU time and returned plaintext length. Frame rows contain start, completion and scheduled publication. TCP rows contain sample start, end, send queue, unsent bytes, cumulative acknowledged bytes and cumulative retransmitted bytes. Extended rows add congestion window, segment size, advertised receive window, unacknowledged segments, delivered segments and duplicate selective acknowledgements. The export omits peer identifiers, ports, URLs, media and pairing data.
+
+## Paired desktop and Android control timing
+
+The [REDMAGIC study](../../docs/control-redmagic.md) adds a simultaneous local viewer to the [native Android control test](#native-android-controls-and-returning-game-pictures). Rebuild the two tables from the relative clock and event data.
+
+```sh
+python3 scripts/benchmark/control_clock.py docs/control-redmagic.json /tmp/ctrl-events.csv /tmp/ctrl-summary.csv
+cmp /tmp/ctrl-events.csv docs/control-redmagic-events.csv
+cmp /tmp/ctrl-summary.csv docs/control-redmagic-summary.csv
+python3 -m unittest discover -s scripts/benchmark -p 'test_control*.py'
+```
+
+Use the separately signed preview on a USB test device. Keep the paired connection on Wi-Fi. Check the peer address, the selected route on both hosts, and empty ADB forward and reverse lists. The USB helper reads only its own monotonic clock. Android uptime excludes suspend, so substituting the device's boot time from `/proc/uptime` can put a desktop event far outside its actual tap.
+
+```sh
+# Linux x86-64 host, arm64 Android 10+, Android NDK and a new private directory
+umask 077
+"$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang" \
+  -Wall -Wextra -Werror scripts/benchmark/control_clock.c -o "$LAB/loop"
+clockdir=$(adb -t "$USB_ID" shell mktemp -d /data/local/tmp/ifruit-clock.XXXXXXXX)
+[[ $clockdir =~ ^/data/local/tmp/ifruit-clock\.[A-Za-z0-9]{8}$ ]] || exit 1
+adb -t "$USB_ID" push "$LAB/loop" "$clockdir/loop"
+# Use a separate filename per block, for example pg/pg1.clock.
+timeout 5 python3 scripts/benchmark/probe_control_clock.py "$USB_ID" "$clockdir/loop" before "$BLOCK.clock"
+# Collect one complete block here, keeping both displays awake.
+timeout 5 python3 scripts/benchmark/probe_control_clock.py "$USB_ID" "$clockdir/loop" after "$BLOCK.clock"
+# After the last block, verify and remove just this helper.
+adb -t "$USB_ID" exec-out cat "$clockdir/loop" | cmp "$LAB/loop" - || exit 1
+adb -t "$USB_ID" shell unlink "$clockdir/loop"
+adb -t "$USB_ID" shell rmdir "$clockdir"
+```
+
+1. Start a local observer before warmup. Keep one `frames.csv` per game with columns `arrival_us,route,published_us`. Timestamp complete JPEG receipt in desktop monotonic microseconds. Read the route ID and optional publication time from the JPEG markers. Use zero publication for portraits. Require one contiguous observation group for each measured return.
+2. Capture two sets of ten open/exit pairs per game. Check the actual home icon and Exit positions before use. An in-game message can replace the home grid on the same route. Stop if the target changes. Only tap the foreground preview. Use the last four logged events before the tap as an anchor. Require one exact occurrence in the new log snapshot, then keep every subsequent event. This tolerates rotation of older lines and rejects an ambiguous or missing anchor.
+3. Save each completed tap on one JSON line with `action`, `before`, `after` and `events` as in the native test, using original uptime milliseconds. Preserve `returned_mode` and `stowed` for automatic stow. If the host confirmed portrait and the log has one additional status after commit, keep the seventh event in the raw capture. The join records it separately as `following_status` and verifies its time, flag and distinct route without labeling the screen hidden. Never replace a missing portrait with a hidden status. Keep interrupted blocks separate.
+4. Organize private captures into `pg/` with `frames.csv`, `pg1.clock`, `pg1.jsonl`, `pg2.clock` and `pg2.jsonl`, and `vod/` with the corresponding `vod` prefix. Run the following command to validate the joins and remove absolute timestamps. The command refuses to overwrite an archive.
+
+```sh
+python3 scripts/benchmark/control_archive.py "$LAB/pg" "$LAB/vod" "$LAB/relative.json"
+```

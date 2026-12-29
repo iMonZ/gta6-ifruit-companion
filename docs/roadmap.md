@@ -15,7 +15,7 @@ For every milestone, check the signed or packaged artifacts separately from inst
 
 **Still to verify**
 
-Measure energy with a calibrated instrument, time physical contact to a visible panel change and repeat the control timing study on REDMAGIC.
+Measure energy with a calibrated instrument and time physical contact to a visible panel change. Investigate the long PengVIn Camera exits seen during the REDMAGIC study.
 
 | Area | Evidence so far |
 | --- | --- |
@@ -26,7 +26,7 @@ Measure energy with a calibrated instrument, time physical contact to a visible 
 | Startup and feedback | The [build 40 receiver comparison](feedback.md) isolates startup and long feedback waits. The [in-game follow-up](startup.md) matches accepted video pictures to the game screen on both runners. |
 | Vodka presentation | The [Vodka queue comparison](swapchain.md) measures the two presentation settings independently. The [build 44 repeat](queue-44.md) covers four more Vodka launches, both phones on PengVIn and a measured REDMAGIC fallback to TCP. Keep the default presentation settings. The repeat did not reproduce a consistent advantage from a shorter queue. |
 | Transport recovery | The [build 45 recovery study](fallback-45.md) compares keeping the live encoder and recreating it when UDP fails. On REDMAGIC, reusing the encoder reduced the controlled interruption from 243 to 115 ms on PengVIn and 294 to 142 ms on Vodka. |
-| Touch response | The [touch-response study](touch-response.md) follows Android touch-down to the first changed desktop picture on both runners. The [native control study](control-response.md) follows Fold7 taps through both games to the returning Camera picture. |
+| Touch response | The [touch-response study](touch-response.md) follows Android touch-down to the first changed desktop picture on both runners. The [native control study](control-response.md) follows Fold7 taps through both games to the returning Camera picture. The [REDMAGIC repeat](control-redmagic.md) compares Android drawing with simultaneous desktop receipts on both games. |
 | Game controls | The [screen matching checks](control-routes.md) cover stale commands, portrait returns and desktop timings. The [Vodka exit study](vodka-control.md) separates input, HUD, GPU and encoding times. |
 | Battery use | The [build 39 battery report](stream-report.md#battery-report-in-build-39) excluded externally powered sessions on both phones. The [playback comparison](playback-charge.md) checks whole-phone current and charge while sharing and playing locally on both games. |
 
