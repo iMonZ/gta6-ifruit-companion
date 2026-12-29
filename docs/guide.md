@@ -84,6 +84,8 @@ See the [standalone guide](../vodka/README.md) for build and frame-rate options.
 
 ## Pairing
 
+If you cannot scan a QR code, [use a private link](#pair-android-without-a-camera).
+
 ### Scan the QR
 
 1. **On your PC**, open [desktop setup](http://127.0.0.1:18767/) while the game is running. It usually opens automatically the first time. Under **Network and web security**, pick a private LAN or Tailscale IPv4 address your phone can reach.
@@ -98,6 +100,15 @@ See the [standalone guide](../vodka/README.md) for build and frame-rate options.
 | Pair a browser | 5 minutes | Pairs a browser. Under **Android compatibility mode**, **Open in Android via web** uses the web connection and cannot start screen sharing. |
 
 Each pairing code pairs one client. Scanning and downloading the APK leave the code unused. Issuing a new code of the same type replaces the previous one. Android keeps its last working pairing until a new connection succeeds.
+
+### Pair Android without a camera
+
+1. On the PC, open [desktop setup](http://127.0.0.1:18767/) while the game runs. If you need the app, choose **Save the APK on this PC**, transfer it to your phone and install it first.
+2. Open **Setup** in the app. On the PC choose **Pair Android securely**, then **Show private link**. The field selects the link for you. Choose **Copy link** or copy the selection with your keyboard.
+3. Transfer the link privately to your own phone. Paste it into **PC address or pairing link** and tap **Review pairing link**. Match the address and port to **Android app** on the PC before tapping **Pair this phone**.
+4. Clear the link from your clipboard and any clipboard history on both devices. Avoid public chats, screenshots and shared documents. Anyone with the unused link who can reach the PC can pair.
+
+The link and QR share a single 60-second timer. Copying the link leaves the timer running. Hiding the link clears the field and leaves the QR valid. If time runs out or another tab or the game replaces your code, choose **Pair Android securely** again. For a second phone, finish pairing the first one before requesting the next code.
 
 ### If Android pairing times out
 
@@ -293,7 +304,7 @@ Leave Android open on **Waiting for the game…**. It waits for the game and vid
 | What you see | What to try |
 | --- | --- |
 | No QR on the PC | After pairing, the browser usually stays closed. Open [desktop setup](http://127.0.0.1:18767/) while the game runs. Check port 18767, PengVIn's network permission and any old Python relay. |
-| Expired or used code | Choose **Pair Android securely** for the installed app or **Pair a browser** for a browser. Scan the fresh QR. |
+| Expired, replaced or used code | Choose **Pair Android securely** for the installed app or **Pair a browser** for a browser. Scan the fresh QR. |
 | Phone cannot connect | Check the selected PC address, firewall and port shown on the PC. See [Android connection help](#if-android-pairing-times-out). The defaults are TCP 8768 for web and TCP 9768 for secure Android, with optional UDP 9768 for video. On the handset, `127.0.0.1` points to the phone itself unless you set up forwarding. |
 | Browser opens but the game is offline | Run only one game. Check that its integration is enabled and its socket or local game port is available. |
 | HTTP 401 | Verify the token and all four PIN digits against the running game's pairing file. |

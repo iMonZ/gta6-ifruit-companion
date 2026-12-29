@@ -217,7 +217,7 @@ def run(packaged):
                         replacement = config.with_suffix('.new')
                         replacement.write_text('{"token":"fixture-0123456789","pin":"4567"}')
                         replacement.replace(config)
-                        for route in ('qr', 'secure-qr'):
+                        for route in ('qr', 'secure-qr', 'android-link'):
                             req = urllib.request.Request(url + route, data=b'', headers={
                                 'X-iFruit-Setup': '1', 'Origin': url.rstrip('/')})
                             try:

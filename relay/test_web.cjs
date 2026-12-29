@@ -1029,7 +1029,7 @@ test('install never requests access and switching QR types discards stale pairin
       if (url === '/state?android=1') return {ok:true,json:async () => ({seconds})};
       assert.equal(opts.method,'POST');
       assert.equal(opts.headers['X-iFruit-Setup'],'1');
-      return {ok:true,blob:async () => url};
+      return {ok:true,headers:{get:()=>url},blob:async () => url};
     }
   });
   const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -1137,7 +1137,7 @@ test('desktop port edit respects launcher settings and issues a fresh encrypted 
             ok:true,json:async () => state(url.endsWith('default') ? 9768 : 50123)
           };
         }
-        if (url === '/install-qr' || url === '/qr' || url === '/secure-qr') return {ok:true,blob:async () => ({})};
+        if (url === '/install-qr' || url === '/qr' || url === '/secure-qr') return {ok:true,headers:{get:()=>url},blob:async () => ({})};
         return {ok:true,json:async () => ({seconds:60})};
       }
     });
@@ -1173,4 +1173,64 @@ test('desktop port edit respects launcher settings and issues a fresh encrypted 
     assert.equal(fields['#android-address'].textContent,state(9768).address);
     assert.equal(calls.filter(url => url === '/secure-qr').length,2);
   }
+});
+
+test('desktop private links require explicit reveal and reject late responses and stale clipboard feedback', async () => {
+  const html=readFileSync(__dirname+'/../pengvin/ifruit-companion/native/assets/desktop.html','utf8');
+  const fields={}, document={querySelector:key=>fields[key]??={}};
+  const link='ifruit://pair?fixture';
+  let tick, finish, writes=0, pendingCopy, replaced=false;
+  vm.runInNewContext(html.split('<script>')[1].split('</script>')[0],{
+    document,setInterval:fn=>{tick=fn;},
+    navigator:{clipboard:{writeText:value=>{
+      assert.equal(value,link);
+      if(++writes===1)throw Error('denied');
+      return new Promise(resolve=>{pendingCopy=resolve;});
+    }}},
+    URL:{revokeObjectURL(){},createObjectURL:()=> 'blob:test'},
+    fetch:async(url,opts)=>{
+      if(url==='/interfaces'||url==='/network')return {ok:true,json:async()=>null};
+      if(url==='/state?android=1'){
+        assert.equal(opts.headers['X-iFruit-Ticket'],'desktop-id');
+        return {ok:true,json:async()=>({seconds:55,replaced})};
+      }
+      if(url==='/android-link'){
+        assert.equal(opts.method,'POST');
+        assert.equal(opts.headers['X-iFruit-Setup'],'1');
+        assert.equal(opts.headers['X-iFruit-Ticket'],'desktop-id');
+        return new Promise(resolve=>{finish=()=>resolve({ok:true,text:async()=>link});});
+      }
+      return {ok:true,headers:{get:()=> 'desktop-id'},blob:async()=>url};
+    }
+  });
+  const input=fields['#pair-url'], result=fields['#link-result'];
+  input.focus=()=>{}; input.select=()=>{};
+  await fields['#secure'].onclick();
+  assert.equal(finish,undefined);
+  const late=fields['#reveal'].onclick();
+  await fields['#install'].onclick();
+  finish();await late;
+  assert.equal(input.value,'');
+  assert.equal(fields['#pair-link'].hidden,true);
+  await fields['#secure'].onclick();
+  const show=async()=>{
+    const p=fields['#reveal'].onclick();
+    finish();await p;
+    assert.equal(input.value,link);
+  };
+  await show();
+  assert.equal(writes,0);
+  await fields['#copy-link'].onclick();
+  assert.match(result.textContent,/Copy blocked/);
+  document.hidden=true;document.onvisibilitychange();
+  assert.equal(input.value,'');
+  document.hidden=false;
+  await show();
+  const copy=fields['#copy-link'].onclick();
+  replaced=true;await tick();
+  pendingCopy();await copy;
+  assert.equal(result.textContent,'');
+  assert.equal(input.value,'');
+  assert.equal(fields['#qr'].hidden,true);
+  assert.match(fields['#status'].textContent,/replaced/);
 });

@@ -161,7 +161,7 @@ func TestPWARoutesGalleryAndUnpair(t *testing.T) {
 		},
 	}
 	s.connect("tcp4", game.Listener.Addr().String())
-	if _, err := s.qr.issue(time.Now()); err != nil {
+	if _, _, err := s.qr.issue(time.Now(), lifetime); err != nil {
 		t.Fatal(err)
 	}
 
@@ -235,7 +235,7 @@ func TestUnconfirmedUnpairKeepsTicketAndRelay(t *testing.T) {
 		var restarted atomic.Bool
 		s := &relay{public: "127.0.0.1:8768", local: "127.0.0.1:18767", onUnpair: func() { restarted.Store(true) }}
 		s.connect("tcp4", game.Listener.Addr().String())
-		if _, err := s.qr.issue(time.Now()); err != nil {
+		if _, _, err := s.qr.issue(time.Now(), lifetime); err != nil {
 			t.Fatal(err)
 		}
 		r := httptest.NewRequest("POST", "/api/unpair", nil)
@@ -269,10 +269,10 @@ func TestOutstandingCodesCannotReturnRetiredCredentials(t *testing.T) {
 		}
 		s := &relay{configPath: path, creds: creds, public: "127.0.0.1:8768"}
 		a := &androidRelay{parent: s, public: "127.0.0.1:9768"}
-		if _, err = a.issue("0"); err != nil {
+		if _, _, err = a.issue("0"); err != nil {
 			t.Fatal(err)
 		}
-		web, err := s.qr.issue(time.Now())
+		web, _, err := s.qr.issue(time.Now(), lifetime)
 		if err != nil {
 			t.Fatal(err)
 		}

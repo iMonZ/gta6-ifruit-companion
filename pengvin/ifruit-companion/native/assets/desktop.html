@@ -12,6 +12,13 @@ a{color:#85e8de;text-underline-offset:.2em}
 #actions button[aria-pressed=true]{color:#101925;background:#77e9db}
 :focus-visible{outline:3px solid #ffac98;outline-offset:3px}
 #timer{font-variant-numeric:tabular-nums}
+#pair-link{margin-top:12px;font-size:14px}
+#pair-link p{margin:6px 0}
+#pair-link button{font-size:15px;min-height:44px;padding:8px 14px}
+#reveal{color:#85e8de;background:#23354a}
+#private-link{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+#private-link[hidden]{display:none}
+#pair-url{flex:1 1 180px;min-width:0;border-radius:8px;background:#090d17;color:inherit;border:1px solid #697d94;padding:8px;font:inherit}
 #unpair{font-size:14px;padding:8px 14px}
 #actions{display:flex;gap:6px;flex-wrap:wrap;margin:22px 0 16px}
 select{background:#182638;color:inherit;border:1px solid #61758e;max-width:100%}
@@ -36,6 +43,15 @@ details p{font-size:14px;line-height:1.45;margin:10px 0}
 </div>
 <p id="instructions"></p>
 <div id="summary"><span id="status" role="status">Preparing download…</span> <span id="timer" role="timer"></span></div>
+<div id="pair-link" hidden>
+<button type="button" id="reveal" aria-expanded="false" aria-controls="private-link" aria-describedby="link-warning">Show private link</button>
+<p id="link-warning">Anyone with this link can pair. Transfer it privately to your phone and clear your clipboard after use.</p>
+<div id="private-link" hidden>
+<input id="pair-url" aria-label="One-time Android pairing link" readonly autocomplete="off" spellcheck="false">
+<button type="button" id="copy-link">Copy link</button>
+</div>
+<div id="link-result" role="status"></div>
+</div>
 </section>
 <img id="qr" alt="Android download page" hidden>
 <section>
@@ -79,7 +95,7 @@ const modes={
  install:{button:document.querySelector('#install'),url:'/install-qr',alt:'Android download page',
   help:'On the same trusted network, scan to install the app. Then choose Pair Android securely here for a second code.'},
  android:{button:document.querySelector('#secure'),url:'/secure-qr',alt:'One-time encrypted Android pairing',
-  help:'Scan with your camera or paste the link into the app. Check the Android address below and tap Pair this phone. Use this connection for Share to game on supported runners.'},
+  help:'Scan with your camera or paste the private link into Setup in the app. Check the Android address below and tap Pair this phone.'},
  web:{button:document.querySelector('#new'),url:'/qr',alt:'One-time browser pairing',
   help:'Scan on a trusted network and choose Use the web companion. For screen sharing, install the Android app and choose Pair Android securely.'}
 };
@@ -181,7 +197,51 @@ unpair.onclick=async()=>{
  for(const button of buttons)button.disabled=false;
  }
 };
+const linkBox=document.querySelector('#pair-link'),reveal=document.querySelector('#reveal');
+const linkRow=document.querySelector('#private-link'),linkInput=document.querySelector('#pair-url');
+const result=document.querySelector('#link-result'),copy=document.querySelector('#copy-link');
+let ticket='',linkRequest=0;
+function hideLink(){
+ linkRequest++;linkInput.value='';linkRow.hidden=true;result.textContent='';
+ reveal.disabled=false;reveal.ariaExpanded='false';reveal.textContent='Show private link';
+}
+document.onvisibilitychange=()=>{if(document.hidden)hideLink();else check();};
+reveal.onclick=async()=>{
+ if(!active||!secure||!ticket||reveal.disabled)return;
+ if(!linkRow.hidden){hideLink();return;}
+ const request=++linkRequest;
+ reveal.disabled=true;result.textContent='Checking link…';
+ try{
+  const response=await fetch('/android-link',{method:'POST',redirect:'error',
+   headers:{'X-iFruit-Setup':'1','X-iFruit-Ticket':ticket}});
+  if(!response.ok)throw Error();
+  const link=await response.text();
+  if(request!==linkRequest)return;
+  if(!link.startsWith('ifruit://pair?'))throw Error();
+  linkInput.value=link;linkRow.hidden=false;
+  reveal.ariaExpanded='true';reveal.textContent='Hide link';
+  result.textContent='Paste into PC address or pairing link, then tap Review pairing link.';
+  linkInput.focus();linkInput.select();
+ }catch{
+  if(request!==linkRequest)return;
+  result.textContent='Link unavailable. Choose Pair Android securely for a fresh code.';
+  await check();
+ }finally{if(request===linkRequest)reveal.disabled=false;}
+};
+copy.onclick=async()=>{
+ if(!linkInput.value||linkRow.hidden)return;
+ const request=linkRequest;
+ try{
+  await navigator.clipboard.writeText(linkInput.value);
+  if(request===linkRequest)result.textContent='Copied. Paste into Setup on your phone and review the address.';
+ }catch{
+  if(request!==linkRequest)return;
+  linkInput.focus();linkInput.select();
+  result.textContent='Copy blocked. Use your keyboard or context menu to copy the selected link.';
+ }
+};
 function invalidate(){
+ ticket='';hideLink();linkBox.hidden=true;
  generation++;active=false;qr.hidden=true;timer.textContent='';
 }
 async function issue(name){
@@ -205,6 +265,8 @@ async function issue(name){
   info.textContent='Download only · No pairing code';
   qr.hidden=false;return;
  }
+ ticket=res.headers.get('X-iFruit-Ticket');
+ if(!ticket)throw Error();
  active=true;await check();
  }catch{if(request===generation)info.textContent='Could not create the code. Start the game and reopen setup.'}
 }
@@ -212,15 +274,18 @@ async function check(){
  if(!active)return;
  const request=generation;
  try{
- const res=await fetch(secure?'/state?android=1':'/state');
+ const res=await fetch(secure?'/state?android=1':'/state',{headers:{'X-iFruit-Ticket':ticket},redirect:'error'});
  if(!res.ok)throw Error();
  const state=await res.json();
  if(request!==generation||!active)return;
- if(!state.seconds||state.paired){
+ if(state.replaced){
+ invalidate();
+ info.textContent='Code replaced. Use the newest code or choose the same option again.';
+ }else if(!state.seconds||state.paired){
  invalidate();
  info.textContent=state.paired?'Code accepted. Finish connecting on your phone.':'Code expired. Choose the same option again for a new code.';
  }else{
- qr.hidden=false;
+ qr.hidden=false;linkBox.hidden=!secure;
  const label=(secure?'Encrypted Android':'Browser')+' · Single use';
  if(info.textContent!==label)info.textContent=label;
  timer.textContent='· Expires in '+Math.floor(state.seconds/60)+':'+String(state.seconds%60).padStart(2,'0');

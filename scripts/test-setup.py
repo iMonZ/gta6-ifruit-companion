@@ -110,27 +110,60 @@ def check(request, local, public, android, blocked, expiry):
         with HTTP.open(local + '/state', timeout=3) as response:
             return json.load(response)
 
+    def activate_after_two_tabs():
+        keys = [{'type': action, 'value': key} for key in ('\ue004', '\ue004', '\ue007')
+                for action in ('keyDown', 'keyUp')]
+        request('/actions', {'actions': [{'type': 'key', 'id': 'keyboard', 'actions': keys}]})
+
+    def link_cleared():
+        return evaluate('qr.hidden && !document.querySelector("#pair-url").value && '
+                        'document.querySelector("#pair-link").hidden')
+
     visit(local + '/')
     assert evaluate('document.querySelector("#secure").disabled') == blocked
     install = qr('Android download page')
     assert install == public + '/setup' and state()['seconds'] == 0
     if not blocked:
         # Reach encrypted pairing with Tab, Tab, Enter.
-        keys = [{'type': action, 'value': key} for key in ('\ue004', '\ue004', '\ue007')
-                for action in ('keyDown', 'keyUp')]
-        request('/actions', {'actions': [{'type': 'key', 'id': 'keyboard', 'actions': keys}]})
+        activate_after_two_tabs()
         assert evaluate('document.activeElement.id') == 'secure'
         secure = urlsplit(qr('One-time encrypted Android pairing'))
         params = parse_qs(secure.query)
         assert (secure.scheme, secure.netloc) == ('ifruit', 'pair')
         assert params['host'] == ['https://127.0.0.1:' + android] and len(params['cert'][0]) == 64
+        assert evaluate('!document.querySelector("#pair-url").value')
+        activate_after_two_tabs()
+        wait_for(lambda: evaluate('document.activeElement.id === "pair-url"'))
+        assert evaluate('document.activeElement.value') == secure.geturl()
+        assert evaluate('document.activeElement.selectionEnd === document.activeElement.value.length')
+        request(element('copy-link') + '/click', {})
+        wait_for(lambda: evaluate('document.querySelector("#link-result").textContent.startsWith("Copied.")'))
+        assert evaluate('document.documentElement.scrollWidth <= innerWidth')
+        request('/goog/cdp/execute', {'cmd': 'Emulation.setDeviceMetricsOverride',
+                                      'params': dict(width=320, height=704, deviceScaleFactor=1, mobile=True)})
+        assert evaluate('innerWidth === 320 && document.documentElement.scrollWidth <= innerWidth')
+        for key in ('reveal', 'copy-link'):
+            assert request(element(key) + '/rect')['height'] >= 44
+        request('/goog/cdp/execute', {'cmd': 'Emulation.clearDeviceMetricsOverride', 'params': {}})
+        # Another desktop tab reissues while the private link is expanded.
+        other = urllib.request.Request(local + '/secure-qr', data=b'', headers={
+            'Origin': local, 'X-iFruit-Setup': '1'})
+        with HTTP.open(other, timeout=3) as response:
+            assert response.status == 200
+        wait_for(link_cleared)
+        assert evaluate('document.querySelector("#status").textContent.includes("replaced")')
+        check_expired_code(android, params)
+        print('Keyboard reveal matched QR, copy succeeded and replacement cleared both')
     request(element('new') + '/click', {})
     link = qr('One-time browser pairing')
     assert link.startswith(install + '#') and len(urlsplit(link).fragment) == 32
     if expiry and not blocked:
         request(element('secure') + '/click', {})
         previous = parse_qs(urlsplit(qr('One-time encrypted Android pairing')).query)
+        request(element('reveal') + '/click', {})
+        wait_for(lambda: evaluate('!!document.querySelector("#pair-url").value'))
         time.sleep(61)
+        wait_for(link_cleared)
         wait_for(lambda: evaluate('qr.hidden && document.querySelector("#status").textContent.includes("expired")'))
         check_expired_code(android, previous)
         request(element('secure') + '/click', {})

@@ -133,8 +133,13 @@ def exercise(f, port, code, local, apk):
     print('Normal launch retired the restored proposal and reconnected')
     # A new explicit request must still open confirmation on a paired device.
     with urllib.request.urlopen(request, timeout=5) as res:
-        fresh = subprocess.check_output(['zbarimg', '-q', '--raw', '-'], input=res.read()).decode().strip()
-    assert fresh != link
+        pixels = subprocess.check_output(['zbarimg', '-q', '--raw', '-'], input=res.read()).decode().strip()
+        identifier = res.getheader('X-iFruit-Ticket')
+    reveal = urllib.request.Request(local + '/android-link', method='POST', headers={
+        'Origin': local, 'X-iFruit-Setup': '1', 'X-iFruit-Ticket': identifier})
+    with urllib.request.urlopen(reveal, timeout=5) as res:
+        fresh = res.read().decode()
+    assert fresh == pixels and fresh != link
     shell('am', 'start', '-W', '-a', 'android.intent.action.VIEW',
           '-c', 'android.intent.category.BROWSABLE', '-d', "'" + fresh + "'")
     assert views()['connectBtn'].get('text') == 'Pair this phone'
@@ -143,7 +148,7 @@ def exercise(f, port, code, local, apk):
     assert views()['connectBtn'].get('text') == 'Pair this phone'
     print('Fresh pairing link still asks for confirmation across normal launches')
 
-    # A QR reader may give the user a link to paste instead of launching iFruit.
+    # Use the private link from desktop setup instead of scanning.
     # Use the prefilled form so stale credentials would break the test.
     def accepted():
         with urllib.request.urlopen(local + '/state?android=1', timeout=5) as state:

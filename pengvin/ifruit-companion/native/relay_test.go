@@ -24,7 +24,7 @@ func TestSingleUseExpiryAndReplacement(t *testing.T) {
 	var ticket ticket
 	now := time.Now()
 	issue := func() string {
-		code, err := ticket.issue(now)
+		code, _, err := ticket.issue(now, lifetime)
 		if err != nil || len(code) != 32 {
 			t.Fatal("issue", err)
 		}
@@ -108,7 +108,7 @@ func TestSetupBoundaries(t *testing.T) {
 	if request(true, "GET", s.local, "/state?android=1", "", "").Code != 503 {
 		t.Fatal("missing Android listener returned web pairing state")
 	}
-	for _, path := range []string{"/qr", "/install-qr", "/state", "/api/admin", "/pair", "/setup", "/", "/iFruitCompanion.apk"} {
+	for _, path := range []string{"/qr", "/secure-qr", "/android-link", "/install-qr", "/state", "/api/admin", "/pair", "/setup", "/", "/iFruitCompanion.apk"} {
 		w := request(false, "GET", s.public, path, "", "")
 		if w.Header().Get("Cache-Control") != "no-store" || bytes.Contains(w.Body.Bytes(), []byte(s.creds.Token)) || bytes.Contains(w.Body.Bytes(), []byte(s.qr.code)) {
 			t.Fatal("exposed sensitive data", path)
@@ -364,4 +364,100 @@ func TestLoadingStreamDisconnectReleasesViewer(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("disconnected phone still has a viewer")
 	}
+}
+
+func TestDesktopTicketOwnership(t *testing.T) {
+	s := &relay{local: "127.0.0.1:18767", public: "192.168.1.1:8768"}
+	a := &androidRelay{parent: s, public: "192.168.1.1:9768", cert: strings.Repeat("a", 64)}
+	s.mobile.active = a
+	request := func(method, path, id string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, nil)
+		r.Host = s.local
+		r.Header.Set("Origin", "http://"+s.local)
+		r.Header.Set("X-iFruit-Setup", "1")
+		r.Header.Set("X-iFruit-Ticket", id)
+		w := httptest.NewRecorder()
+		s.admin(w, r)
+		if w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal("cacheable ticket response")
+		}
+		return w
+	}
+	issue := func(path string) string {
+		w := request("POST", path, "")
+		id := w.Header().Get("X-iFruit-Ticket")
+		if w.Code != 200 || len(id) != 32 || id == a.ticket.code || id == s.qr.code {
+			t.Fatal("missing or unsafe ticket identifier")
+		}
+		return id
+	}
+	status := func(path, id string, replaced, paired bool) {
+		t.Helper()
+		w := request("GET", path, id)
+		var state struct{ Replaced, Paired bool }
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &state) != nil || state.Replaced != replaced || state.Paired != paired || strings.Contains(w.Body.String(), id) {
+			t.Fatal("unexpected desktop status")
+		}
+	}
+	web := issue("/qr")
+	old := issue("/secure-qr")
+	id := issue("/secure-qr")
+	const state = "/state?android=1"
+	status(state, old, true, false)
+	status(state, id, false, false)
+	status("/state", web, false, false)
+	for _, boundary := range []string{"origin", "header", "public"} {
+		r := httptest.NewRequest("POST", "/android-link", nil)
+		r.Host = s.local
+		r.Header.Set("Origin", "http://"+s.local)
+		r.Header.Set("X-iFruit-Setup", "1")
+		r.Header.Set("X-iFruit-Ticket", id)
+		w := httptest.NewRecorder()
+		switch boundary {
+		case "origin":
+			r.Header.Set("Origin", "http://example.org")
+			s.admin(w, r)
+		case "header":
+			r.Header.Del("X-iFruit-Setup")
+			s.admin(w, r)
+		case "public":
+			r.Host = s.public
+			r.Header.Set("Origin", "http://"+s.public)
+			s.ServeHTTP(w, r)
+		}
+		if w.Code < 400 || strings.Contains(w.Body.String(), a.ticket.code) {
+			t.Fatal("link crossed desktop boundary", boundary)
+		}
+	}
+	for _, other := range []string{old, web, ""} {
+		if request("POST", "/android-link", other).Code != 409 {
+			t.Fatal("link returned for wrong ticket")
+		}
+	}
+	if request("GET", "/android-link", id).Code == 200 {
+		t.Fatal("GET revealed link")
+	}
+	w := request("POST", "/android-link", id)
+	if w.Code != 200 || !strings.HasPrefix(w.Body.String(), "ifruit://pair?") || !strings.Contains(w.Body.String(), "code="+a.ticket.code) {
+		t.Fatal("link does not match active Android ticket")
+	}
+	if !a.ticket.consume("Pair "+a.ticket.code, time.Now()) || request("POST", "/android-link", id).Code != 409 {
+		t.Fatal("redeemed link was available")
+	}
+	status(state, id, false, true)
+	status(state, old, true, false)
+	id = issue("/secure-qr")
+	a.ticket.expires = time.Now().Add(-time.Second)
+	if request("POST", "/android-link", id).Code != 409 {
+		t.Fatal("expired link returned")
+	}
+	if _, _, err := a.issue("2"); err != nil {
+		t.Fatal(err)
+	}
+	status(state, id, true, false)
+	if request("POST", "/android-link", id).Code != 409 {
+		t.Fatal("game link returned to desktop")
+	}
+	issue("/qr")
+	status("/state", web, true, false)
 }

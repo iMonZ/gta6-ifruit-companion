@@ -61,19 +61,34 @@ func newAndroid(s *relay, addr string, cfg *tls.Config) (*androidRelay, error) {
 
 func (a *androidRelay) bearer() string { return "Bearer " + a.creds.Token + ":" + a.creds.PIN }
 
-func (a *androidRelay) issue(generation string) (string, error) {
+func (a *androidRelay) issue(generation string) (link, id string, err error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	code, err := a.ticket.issue(time.Now())
+	code, id, err := a.ticket.issue(time.Now(), time.Minute)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	a.generation = generation
-	a.ticket.mu.Lock()
-	a.ticket.expires = time.Now().Add(time.Minute)
-	a.ticket.mu.Unlock()
+	return a.pairLink(code), id, nil
+}
+
+// Reveal only the pending desktop QR. A second tab or the in-game tile
+// can replace it between the last status poll and an explicit reveal.
+func (a *androidRelay) desktopLink(id string) (string, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	t := &a.ticket
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if a.generation != "0" || id == "" || id != t.id || t.code == "" || !time.Now().Before(t.expires) {
+		return "", false
+	}
+	return a.pairLink(t.code), true
+}
+
+func (a *androidRelay) pairLink(code string) string {
 	q := url.Values{"host": {"https://" + a.public}, "cert": {a.cert}, "code": {code}}
-	return "ifruit://pair?" + q.Encode(), nil
+	return "ifruit://pair?" + q.Encode()
 }
 
 func (a *androidRelay) redeem(ctx context.Context, auth string) bool {
@@ -136,7 +151,7 @@ func (a *androidRelay) poll(ctx context.Context) {
 			if id == "" || id == "0" || id == last || !a.parent.pairingCurrent() {
 				continue
 			}
-			link, err := a.issue(id)
+			link, _, err := a.issue(id)
 			if err != nil {
 				continue
 			}

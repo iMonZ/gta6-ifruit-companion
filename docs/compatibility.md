@@ -2,6 +2,8 @@
 
 **Use stock Vodka or PengVIn for normal play.** The 1.0.0 label identifies a local test build. See [VISE setup and removal](../vodka/asi/INSTALL.md) or the [PengVIn setup guide](guide.md#pengvin). Keep a backup outside the active plugins directory and use a separate profile for testing. An existing manual installation stays under your control.
 
+See [camera-free Android setup](guide.md#pair-android-without-a-camera) and the [desktop pairing checks](desktop-pairing.md) for the current preview.
+
 ## What has been tested
 
 | Host | Live controls and Camera | Android tile and streaming | Dashboard and recording | Installation |

@@ -69,7 +69,7 @@ func TestAndroidPairAndRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	link, err := a.issue("0")
+	link, _, err := a.issue("0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,13 +110,13 @@ func TestAndroidPairAndRoute(t *testing.T) {
 	if request("/internal/android/start", a.bearer(), true) != 404 {
 		t.Fatal("exposed private route")
 	}
-	if _, err = a.issue("41"); err != nil {
+	if _, _, err = a.issue("41"); err != nil {
 		t.Fatal(err)
 	}
 	if a.redeem(context.Background(), "Pair "+a.ticket.code) {
 		t.Fatal("expired QR accepted")
 	}
-	if _, err = a.issue("42"); err != nil {
+	if _, _, err = a.issue("42"); err != nil {
 		t.Fatal(err)
 	}
 	if !a.redeem(context.Background(), "Pair "+a.ticket.code) {

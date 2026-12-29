@@ -67,19 +67,21 @@ type credentials struct {
 type ticket struct {
 	mu      sync.Mutex
 	code    string
+	id      string // Independent of the redemption code. Identifies one desktop QR.
 	expires time.Time
 	used    bool
 }
 
-func (t *ticket) issue(now time.Time) (string, error) {
-	var b [16]byte
+func (t *ticket) issue(now time.Time, ttl time.Duration) (code, id string, err error) {
+	var b [32]byte
 	if _, err := rand.Read(b[:]); err != nil {
-		return "", err
+		return "", "", err
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.code, t.expires, t.used = hex.EncodeToString(b[:]), now.Add(lifetime), false
-	return t.code, nil
+	t.code, t.id = hex.EncodeToString(b[:16]), hex.EncodeToString(b[16:])
+	t.expires, t.used = now.Add(ttl), false
+	return t.code, t.id, nil
 }
 
 func (t *ticket) consume(header string, now time.Time) bool {
@@ -95,7 +97,7 @@ func (t *ticket) consume(header string, now time.Time) bool {
 func (t *ticket) invalidate() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.code, t.expires, t.used = "", time.Time{}, false
+	t.code, t.id, t.expires, t.used = "", "", time.Time{}, false
 }
 
 type relay struct {
@@ -210,7 +212,7 @@ func (s *relay) admin(w http.ResponseWriter, r *http.Request) {
 	}
 	a, mobile := s.mobileSnapshot()
 	switch {
-	case r.Method == "POST" && (r.URL.Path == "/qr" || r.URL.Path == "/secure-qr") && !s.pairingCurrent():
+	case r.Method == "POST" && (r.URL.Path == "/qr" || r.URL.Path == "/secure-qr" || r.URL.Path == "/android-link") && !s.pairingCurrent():
 		http.Error(w, "pairing unavailable, reopen setup", http.StatusServiceUnavailable)
 	case r.Method == "POST" && r.URL.Path == "/interface" && s.choose != nil:
 		if s.choose(r.URL.Query().Get("address")) != nil {
@@ -259,12 +261,21 @@ func (s *relay) admin(w http.ResponseWriter, r *http.Request) {
 			setup = bytes.ReplaceAll(setup, []byte(`id="secure"`), []byte(`id="secure" disabled`))
 		}
 		page(w, bytes.ReplaceAll(setup, []byte("ANDROID_ADDRESS"), []byte(address)))
+	case r.Method == "POST" && r.URL.Path == "/android-link" && a != nil:
+		link, ok := a.desktopLink(r.Header.Get("X-iFruit-Ticket"))
+		if !ok {
+			http.Error(w, "link no longer available", http.StatusConflict)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		io.WriteString(w, link)
 	case r.Method == "POST" && r.URL.Path == "/secure-qr" && a != nil:
-		link, err := a.issue("0")
+		link, id, err := a.issue("0")
 		if err != nil {
 			http.Error(w, "QR unavailable", 500)
 			return
 		}
+		w.Header().Set("X-iFruit-Ticket", id)
 		png, err := qrcode.Encode(link, qrcode.Medium, -8)
 		if err != nil {
 			http.Error(w, "QR unavailable", 500)
@@ -275,11 +286,12 @@ func (s *relay) admin(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "POST" && (r.URL.Path == "/qr" || r.URL.Path == "/install-qr"):
 		link := s.origin() + "/setup"
 		if r.URL.Path == "/qr" {
-			code, err := s.qr.issue(time.Now())
+			code, id, err := s.qr.issue(time.Now(), lifetime)
 			if err != nil {
 				http.Error(w, "randomness unavailable", 500)
 				return
 			}
+			w.Header().Set("X-iFruit-Ticket", id)
 			link += "#" + code
 		}
 		png, err := qrcode.Encode(link, qrcode.Medium, -8)
@@ -299,8 +311,14 @@ func (s *relay) admin(w http.ResponseWriter, r *http.Request) {
 			ticket = &a.ticket
 		}
 		ticket.mu.Lock()
-		defer ticket.mu.Unlock()
-		json.NewEncoder(w).Encode(map[string]any{"paired": ticket.used, "seconds": max(0, int(time.Until(ticket.expires).Seconds()))})
+		id := r.Header.Get("X-iFruit-Ticket")
+		replaced := id != "" && id != ticket.id
+		paired, seconds := ticket.used, max(0, int(time.Until(ticket.expires).Seconds()))
+		ticket.mu.Unlock()
+		if replaced {
+			paired, seconds = false, 0
+		}
+		json.NewEncoder(w).Encode(map[string]any{"paired": paired, "seconds": seconds, "replaced": replaced})
 	default:
 		http.NotFound(w, r)
 	}

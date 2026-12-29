@@ -64,9 +64,9 @@ Before packaging, review the [open release checklist](release-checklist.md) for 
 
 After packaging on Linux x86-64, run `python3 scripts/test-native.py --packaged` with `zbarimg` installed. This exercises the release relay on loopback, checks its APK against the release file, decodes all three QR images and verifies the download URL, pairing countdowns, the Android certificate fingerprint, code replacement and single-use pairing.
 
-Run `python3 scripts/test-setup.py` with Chromium, ChromeDriver and `zbarimg` to exercise the [packaged setup pages](setup-41.md) with a temporary browser profile.
+Run `python3 scripts/test-setup.py` with Chromium, ChromeDriver and `zbarimg` to exercise the [packaged setup pages](setup-41.md) with a temporary browser profile. It checks keyboard access, copying and replacement of an Android code while the private link is visible. The signed [sharing fixture](../android/tests/share_emulator.py) compares the desktop link with the QR and enters it in Android Setup.
 
-Add `--expiry` to the Chromium check to leave a browser ticket pending while the secure QR expires. After 61 seconds the test checks that the page hides the code, the pinned Android endpoint refuses it and the original browser ticket still works after the Android QR is replaced.
+Add `--expiry` to the Chromium check to leave a browser ticket pending while the secure QR expires. After 61 seconds the test checks that the page hides the QR and clears the link, the pinned Android endpoint refuses it and the original browser ticket still works after the Android QR is replaced.
 
 Use the [unified release workflow](releasing.md) to sign, build, test and publish all platforms together. For local builds with the pinned APK, run `./scripts/package.sh`. See the [Vodka build guide](../vodka/asi/README.md) for the Windows toolchain.
 

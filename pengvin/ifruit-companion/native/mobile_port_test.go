@@ -67,7 +67,7 @@ func TestPortEditRollbackAndVideoRetirement(t *testing.T) {
 	if old == nil {
 		t.Fatal("could not retry the configured port")
 	}
-	if _, err = old.issue("0"); err != nil {
+	if _, _, err = old.issue("0"); err != nil {
 		t.Fatal(err)
 	}
 	r := httptest.NewRequest("POST", "/api/share/start", nil)
