@@ -5,11 +5,11 @@ Use the in-game phone camera on your Android handset. The app records the moving
 ## Make your first clip
 
 1. Install the matching preview plugin, relay and Android app. In **Setup**, pair with your game, keep **Stabilize gyro camera** enabled and tap **Save and connect**.
-2. Open the camera inside iFruit. Hold the handset still to establish the starting angle. Turn the handset to pan or drag across the viewfinder. Tap the gear to adjust sensitivity. Use **Gyro** to pause or resume motion input. Pinch or use **−** and **+** for zoom.
+2. For your first test, step out of any vehicle and open Camera inside iFruit. Hold the handset still to establish the starting angle. Turn the handset to pan or drag across the viewfinder. Tap the gear to adjust sensitivity. Use **Gyro** to pause or resume motion input. Pinch or use **−** and **+** for zoom.
 3. Tap **Record**. The app shows **Starting…** while it checks storage and prepares the encoder. After the first frame is submitted, the button turns red and shows **Stop** with elapsed time. Record at least a second. Tap **Stop**, wait for **Saving…** to finish and tap **Last clip**. The built-in player offers pause, play and replay.
 4. Find earlier videos in **Movies/iFruit** with your Android files or gallery app. Clips are ordinary shared media on the device and may be included in the device's photo backup settings. The game's photo gallery remains separate. Delete unwanted clips with the files or gallery app.
 
-If you tap **Exit** while recording, check **Movies/iFruit** before trying another take. [All eight preview tests](camera-exit-recording.md) saved a clip. Both phones had pauses on Vodka.
+If you tap **Exit** while recording, give the app time to finish saving. Check **Movies/iFruit** before trying another take. Both the [single tap](camera-exit-recording.md) and [double tap](camera-double-record.md) trials saved a clip on each phone and runner. Some of the earlier Vodka clips had long pauses.
 
 See [gyro controls and build 30 measurements](camera-gyro-30.md) for sensitivity settings and pan response. The [build 51 comparison](camera-motion-51.md) measured steadier shots on PengVIn. The [updated Vodka plugin](camera-response.md) follows slower turns and reduces the jump in speed on faster turns. This also made one Fold7 hold less steady in replay. If you raised sensitivity to get past the old dead zone, try the default first. Leave **Stabilize gyro camera** on to use the handset filter. Switch it off and reconnect for unfiltered rotation. Stabilization cannot remove shake that comes from the game itself or restore missing frames.
 

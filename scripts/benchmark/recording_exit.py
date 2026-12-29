@@ -24,7 +24,10 @@ def summarize(run):
     timed, plain = run["camera"]
     events = run["events"]
     hidden = run["mode"] == "hidden"
-    if timed <= 0 or plain != 0 or len(events) != 8 + int(hidden):
+    taps = run.get("exit_taps", 1)
+    if type(taps) is not int or taps not in (1, 2) or len(events) != 6 + 2 * taps + int(hidden):
+        raise ValueError("Incomplete recording or Exit tap trace")
+    if timed <= 0 or plain != 0:
         raise ValueError("Incomplete camera observation or event trace")
     down, up, exit_down = events[:3]
     camera = run["route"]
@@ -34,6 +37,21 @@ def summarize(run):
         raise ValueError("Expected a Record tap followed by Exit on the same camera")
     if run["after"] != events[-1][2]:
         raise ValueError("Last route disagrees with the host")
+    repeat = {}
+    if taps == 2:
+        # Require both releases on the original camera before any return event.
+        # Measure the transition from the first tap to avoid crediting the retry.
+        release, second, last = events[3:6]
+        interval = second[3] - exit_down[3]
+        if ([e[0] for e in (release, second, last)] != ["up", "down", "up"]
+                or any(e[2] != camera for e in (release, second, last))
+                or not 0 < interval < 350
+                or not exit_down[3] <= release[3] < second[3] <= last[3] <= last[1]
+                or not exit_down[1] <= release[1] <= second[1] <= last[1] <= events[6][1]
+                or second[3] > second[1]):
+            raise ValueError("Expected two quick Exit taps on the original camera")
+        repeat["repeat_ms"] = interval
+        events = events[:4] + events[6:]
     # The portrait can be gone already at the host's final status check.
     trial = dict(before=camera, after=run["portrait_route"], action="exit",
                  returned_mode=run["mode"], observer=run["portrait"], events=events[2:8])
@@ -60,7 +78,7 @@ def summarize(run):
     return dict(runner=run["runner"], handset=run["handset"], take=run["take"],
                 tap_ms=tap_ms, status_ms=timing["status"], decoded_ms=timing["decoded"],
                 commit_ms=timing["commit"], desktop_max_ms=run["desktop_max_us"] / 1000,
-                final_gaps=sum(final for _, _, final in gaps), **media)
+                final_gaps=sum(final for _, _, final in gaps), **repeat, **media)
 
 
 def verify_clip(run, path):
@@ -89,6 +107,9 @@ if __name__ == "__main__":
             if Path(name).name != name:
                 parser.error("Expected a plain clip name")
             verify_clip(run, args.clips / name)
-    writer = csv.DictWriter(sys.stdout, fieldnames=rows[0], lineterminator="\n")
+    columns = list(rows[0])
+    if "repeat_ms" not in columns and any("repeat_ms" in row for row in rows):
+        columns.append("repeat_ms")
+    writer = csv.DictWriter(sys.stdout, fieldnames=columns, lineterminator="\n")
     writer.writeheader()
     writer.writerows(rows)

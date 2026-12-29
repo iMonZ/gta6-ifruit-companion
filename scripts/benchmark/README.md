@@ -1021,6 +1021,17 @@ python3 scripts/benchmark/recording_exit.py docs/camera-exit-recording.json
 python3 scripts/benchmark/recording_exit.py docs/camera-exit-recording.json --clips "$PRIVATE_CLIPS"
 ```
 
+### Two Exit taps while recording
+
+Use the [Exit during a recording](#exit-during-a-recording) procedure with the build 52 control probe. Check that the character is on foot, the game has opened the viewfinder and the app has committed the Camera route. Check the pacing line under the Gyro gear and close the dialog **before** starting the measured sequence.
+
+At the end of the pan, issue two consecutive taps on the center of the same visible Exit control in one device shell command. Keep both down/up pairs from the probe. Label the trial with `exit_taps` equal to 2. The validator requires both pairs on the original Camera route, separated by less than 350 ms between down events, with both releases before the first return callback. It uses the first down for response time and reports the second down relative to it as `repeat_ms`. Keep the game Back counter independent of the Android tap count. Two touch events alone cannot prove two requests reached the game.
+
+```sh
+python3 scripts/benchmark/recording_exit.py docs/camera-double-record.json
+python3 scripts/benchmark/recording_exit.py docs/camera-double-record.json --clips "$PRIVATE_CLIPS"
+```
+
 ### Early camera pacing
 
 Use [the recording clock procedure](#camera-pro-recording-clock-and-viewfinder-freshness) with the 300 native camera pictures, 44 Hz and `--host-clock`. Use one phone at a time and a second HTTP observer on the desktop. Leave the Android Wi-Fi lock off. Use the same binary for both settings, with `IFRUIT_CAMERA_TRACE=1`, normal pacing and no shared target. On Android build 52 or later choose **Follow PC** under **Setup → Camera pacing** and reconnect before testing the PC default. The early pacing option is `IFRUIT_CAMERA_GUARD=1`. Unset it for baseline. Restart the relay between trials.

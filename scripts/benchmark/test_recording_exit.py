@@ -49,6 +49,29 @@ class RecordingExit(unittest.TestCase):
             self.assertTrue(any(r["subscription"]["guarded_inputs"] > 0
                                 for r in runs if r["runner"] == runner))
 
+    def test_repeated_exit_on_both_handsets_and_packaged_hosts(self):
+        path = Path(__file__).resolve().parents[2] / "docs/camera-double-record.json"
+        runs = json.loads(path.read_text())
+        self.assertEqual(len({r["sha256"] for r in runs}), 8)
+        self.assertCountEqual([(run["runner"], run["handset"], run["take"]) for run in runs],
+                              [(game, phone, take) for game in ("PengVIn", "Vodka")
+                               for phone in ("Fold7", "REDMAGIC") for take in (1, 2)])
+        for run in runs:
+            with self.subTest(runner=run["runner"], handset=run["handset"], take=run["take"]):
+                result = summarize(run)
+                self.assertLess(result["repeat_ms"], result["commit_ms"])
+                early = run["handset"] == "REDMAGIC"
+                self.assertEqual(run["confirmed"], "early" if early else "standard")
+                report = run["subscription"]
+                self.assertEqual(report["guard_enabled"], early)
+                self.assertTrue(report["adaptive"])
+                self.assertFalse(report["sharing_enabled"])
+                if not early:
+                    self.assertEqual(report["guarded_inputs"], 0)
+                self.assertEqual(report["evicted"], 0)
+                self.assertGreater(run["matched"], run["camera"][0] * .95)
+                self.assertLessEqual(run["matched"], run["camera"][0])
+
     def test_missing_proof(self):
         for key, bad in (("backs", 2), ("red", [0.9, 0.01]), ("camera", [0, 1]),
                          ("portrait", [1, 4]), ("mode", "phone"), ("after", 0)):
@@ -71,6 +94,38 @@ class RecordingExit(unittest.TestCase):
             run["events"][index][col] = bad
             with self.assertRaises(ValueError):
                 summarize(run)
+
+    def test_repeated_exit_requires_two_complete_taps_before_the_portrait(self):
+        run = copy.deepcopy(self.run)
+        run["exit_taps"] = 2
+        with self.assertRaises(ValueError):
+            summarize(run)
+        events = run["events"]
+        t = events[2][3] + 35
+        camera = run["route"]
+        events[4:4] = [["down", t, camera, t], ["up", t + 1, camera, t]]
+        result = summarize(run)
+        self.assertEqual(result["repeat_ms"], 35)
+        self.assertEqual(result["commit_ms"], summarize(self.run)["commit_ms"])
+        for key, value in (("backs", 2), ("exit_taps", 1), ("exit_taps", 3)):
+            with self.assertRaises(ValueError):
+                summarize(dict(run, **{key: value}))
+        # A later independent retry must not be credited as a duplicate.
+        late = copy.deepcopy(run)
+        delta = 350 - result["repeat_ms"]
+        for event in late["events"][4:]:
+            event[1] += delta
+            if event[0] in ("down", "up", "stage", "draw"):
+                event[3] += delta
+        with self.assertRaisesRegex(ValueError, "two quick Exit"):
+            summarize(late)
+        for row, field, value in ((4, 0, "cancel"), (5, 0, "cancel"), (4, 2, 0),
+                                  (5, 2, 0), (4, 3, t - 35), (5, 3, t - 1),
+                                  (4, 1, t - 1), (5, 1, t + 1000)):
+            changed = copy.deepcopy(run)
+            changed["events"][row][field] = value
+            with self.subTest(row=row, field=field), self.assertRaises(ValueError):
+                summarize(changed)
 
     def test_gap_boundary_and_held_last_frame(self):
         packets = [(t, None) for t in [0, 250000, 500001, 520001, 820001]]
