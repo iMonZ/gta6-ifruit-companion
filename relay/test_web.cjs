@@ -23,6 +23,7 @@ function page(onRequest) {
       set src(value) { streams.push(value); },
       addEventListener(type, fn) { this[type] = fn; },
       setPointerCapture() {},
+      setAttribute(name,value) { this[name] = value; },
       removeAttribute(name) { if (name === "src") streams.push(null); },
       getBoundingClientRect() { return {left:0, top:0, width:360, height:720}; }
     };
@@ -1233,4 +1234,111 @@ test('desktop private links require explicit reveal and reject late responses an
   assert.equal(input.value,'');
   assert.equal(fields['#qr'].hidden,true);
   assert.match(fields['#status'].textContent,/replaced/);
+});
+
+const trip = {vehicle:true,remaining_ms:2800,vehicle_mps:20,ground_mps:4,distance:1200,bearing:-75,
+  road_m:1720,turn:'right',turn_m:500};
+function drivePage() {
+  const p = page();
+  p.open();
+  p.drive = (values={}, status={}) => p.message({t:'status',phone_visible:false,drive:{...trip,...values},...status});
+  p.labels = () => ['speed','units','heading','range','detail'].map(k=>p.ids['drive-'+k].textContent);
+  return p;
+}
+
+test('driving matches Android route choices and switches units without waking the phone', () => {
+  const p = drivePage();
+  p.drive();
+  const card = p.ids.drive;
+  assert.ok(!card.hidden);
+  assert.deepEqual(p.labels(),['72','km/h','Turn right','500 m','1.7 km remaining']);
+  let stopped=false;
+  card.click({stopPropagation(){stopped=true;}});
+  assert.ok(stopped && !p.sent.length && !p.requests.length);
+  assert.equal(p.storage.get('ifruit_drive_miles'),'1');
+  assert.deepEqual(p.labels(),['45','mph','Turn right','0.31 mi','1.07 mi remaining']);
+  assert.match(card['aria-label'],/45 miles per hour.*Turn right.*0.31 mi.*kilometres/);
+  p.drive({turn:'keep_left',turn_m:30,vehicle_mps:151});
+  assert.deepEqual(p.labels(),['9','Est. mph','Keep left','98 ft','1.07 mi remaining']);
+  p.drive({turn:'u_turn',turn_m:0,vehicle_mps:0});
+  assert.deepEqual(p.labels(),['0','mph','U-turn','0 ft','1.07 mi remaining']);
+  p.drive({road_m:null,ground_mps:121,vehicle_mps:null});
+  assert.deepEqual(p.labels(),['—','mph','Direct to pin','0.75 mi','Left']);
+  assert.match(card['aria-label'],/Speed unavailable/);
+});
+
+test('untrusted or missing guidance cannot manufacture a turn, speed or arrival', () => {
+  const p = drivePage();
+  for (const fields of [{turn:'constructor'},{turn:['left']},{turn_m:-1},{turn_m:1900},{turn_m:null}]) {
+    p.drive(fields);
+    assert.deepEqual(p.labels().slice(2),['Follow route','1.7 km','Remaining']);
+  }
+  p.drive({distance:25,road_m:130,turn:'left',turn_m:12});
+  assert.equal(p.labels()[2],'Turn left');
+  p.drive({distance:25,road_m:20});
+  assert.deepEqual(p.labels().slice(2),['Arrived','At waypoint','Within 35 m']);
+  p.drive({bearing:null,vehicle_mps:'42',ground_mps:false});
+  assert.deepEqual(p.labels(),['—','km/h','Navigation','Set a waypoint','On the game map']);
+  p.drive({distance:100000});
+  assert.equal(p.labels()[2],'Navigation');
+  p.drive({turn:'keep_right'});
+  assert.equal(p.labels()[2],'Keep right');
+});
+
+test('driving deadlines survive unit changes and video failure but clear on exit or socket loss', async () => {
+  const p = drivePage();
+  const card=p.ids.drive;
+  p.drive({remaining_ms:100});
+  assert.equal(p.ids['status-text'].textContent,'Waiting for phone controls…');
+  await p.advance(80);
+  p.drive({remaining_ms:300});
+  p.ids.screen.onerror();
+  await p.advance(150);
+  card.click({stopPropagation(){}});
+  assert.ok(!card.hidden);
+  await p.advance(150);
+  assert.ok(card.hidden);
+  assert.equal(p.ids['drive-range'].textContent,'');
+  assert.equal(p.ids['status-text'].textContent,'Waiting for the game…');
+  for (const fields of [{remaining_ms:0},{remaining_ms:'999'},{remaining_ms:undefined},{vehicle:1}]) {
+    p.drive(fields);assert.ok(card.hidden);
+  }
+  p.drive({remaining_ms:90000});
+  await p.advance(3500);
+  assert.ok(card.hidden);
+  p.drive({}, {phone_visible:true});assert.ok(card.hidden);
+  p.drive();assert.ok(!card.hidden);
+  p.drive({vehicle:false});assert.ok(card.hidden);
+  p.drive();
+  p.message({t:'status',phone_visible:false});assert.ok(card.hidden);
+  p.drive();p.close();assert.ok(card.hidden);
+});
+
+test('browser dashboard opt-out, page hide and forget all retire the visible reading', () => {
+  const p=drivePage(), box=p.ids['drive-enabled'];
+  p.drive();
+  box.checked=false;box.change();
+  p.drive();assert.ok(p.ids.drive.hidden);
+  assert.equal(p.storage.get('ifruit_drive_enabled'),'0');
+  box.checked=true;box.change();
+  p.drive();assert.ok(!p.ids.drive.hidden);
+  p.window.pagehide();assert.ok(p.ids.drive.hidden);
+  p.drive();p.ids['btn-forget'].click();
+  assert.ok(p.ids.drive.hidden);
+});
+
+test('HTTP drive readings survive failed socket retries and expire against the request start', async () => {
+  const p = page(()=>({ok:true,json:async()=>({drive:trip})}));
+  p.close();
+  await p.advance(1500);
+  assert.ok(!p.ids.drive.hidden);
+  p.close(); // The attempted WebSocket never opened.
+  assert.ok(!p.ids.drive.hidden);
+  let resolve;
+  const q=page(()=>new Promise(r=>{resolve=r;}));
+  const pending=q.advance(1500);
+  await q.advance(3000);
+  resolve({ok:true,json:async()=>({drive:trip})});
+  await pending;
+  assert.ok(q.ids.drive.hidden);
 });

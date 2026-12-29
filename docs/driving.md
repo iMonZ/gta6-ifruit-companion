@@ -2,11 +2,23 @@
 
 **Leave iFruit open on the Tap to wake screen to see your speed and directions.** The dashboard uses the position of your player in the game. It works without Android notification or location access on current PengVIn and Vodka VISE builds.
 
-1. Pair the Android app with the game. **Driving dashboard on standby** is on by default. To hide it, clear that option in **Setup** and save.
-2. Enter a vehicle in the game. Close the in-game phone and leave the Android app on its **Tap to wake** screen. The driving panel appears above the standby buttons. Open a call prompt and the panel makes room for the call.
+1. Pair the Android app or [use a browser](#browser-standby). **Driving dashboard on standby** is on by default. To hide it, clear that option in **Setup** and save.
+2. Enter a vehicle in the game. Close the in-game phone and leave the companion on its **Tap to wake** screen. The driving panel appears above the standby buttons. On Android a call prompt takes priority over driving.
 3. Set a waypoint on the game map and return to play. When the game provides turn guidance, the large number on the right counts down to the next maneuver. Read the action above that number and the remaining road distance below it. **Follow route** gives only the remaining road distance. Refer to the in-game map for junction detail.
 4. Tap the dashboard to switch between kilometres and miles. The app remembers this preference on each phone. The optional navigation notification uses the same units and omits speed.
 5. Change or remove the pin on the game map. The dashboard updates after play resumes. Leaving the vehicle or disconnecting clears the panel.
+
+### Browser standby
+
+Choose **Pair a browser** in [desktop setup](guide.md#scan-the-qr), then **Use the web companion** on your phone. Keep the tab visible and stow the in-game phone. The dashboard appears automatically when the game reports a vehicle. If you see **Waiting for phone controls**, the game can still send fresh directions while the in-game phone is unavailable.
+
+- Tap the dashboard or focus it and press Enter to change units without waking the in-game phone. **Tap to wake** below it opens the phone.
+- Open **Setup** and clear **Driving dashboard on standby** to hide the panel. The change takes effect immediately. Use **Save and connect** to return to standby. Your browser remembers this choice and the units for this relay address.
+- On wider screens speed and directions sit on opposite sides of the centre. The arrow has a text equivalent. The dashboard button gives the speed, directions and unit action in its accessible name.
+
+The page uses the existing game status connection. Hiding the tab clears the reading. Returning to the tab requires a fresh update. The browser does not provide Android's background navigation notifications. For test results and limitations see [browser dashboard checks](web-driving.md).
+
+![Browser standby showing 13 mph and a left turn in 0.27 miles in PengVIn](images/web-drive-pengvin.png)
 
 ### When iFruit is in the background
 

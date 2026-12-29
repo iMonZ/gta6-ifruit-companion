@@ -11,10 +11,12 @@ import ssl
 import subprocess
 import tempfile
 import time
+import threading
 import urllib.error
 import urllib.request
 from contextlib import contextmanager
 from http.client import HTTPSConnection
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -189,15 +191,101 @@ def check(request, local, public, android, blocked, expiry):
                                                    "localStorage.getItem('ifruit_t') === 'fixture-0123456789'"))
 
 
+class DrivingGame(BaseHTTPRequestHandler):
+    # Decline WebSocket upgrades to exercise the packaged HTTP polling path.
+    def do_GET(self):
+        if self.path != '/api/status' or self.headers.get('Authorization') != 'Bearer fixture-0123456789:0123':
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/json')
+        self.end_headers()
+        self.wfile.write(json.dumps({'game_hooked':True, 'drive':self.server.reading}).encode())
+
+    def do_POST(self):
+        self.server.actions.append(self.path)
+        self.send_error(404)
+
+    def log_message(self, *args):
+        pass
+
+
+@contextmanager
+def driving_game():
+    with ThreadingHTTPServer(('127.0.0.1', 0), DrivingGame) as server:
+        server.reading = None
+        server.actions = []
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield server
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def check_dashboard(request, game):
+    def evaluate(expr):
+        return request('/execute/sync', {'script': 'return ' + expr, 'args': []})
+
+    def click(key):
+        obj = request('/element', {'using': 'css selector', 'value': '#' + key})
+        request('/element/' + next(iter(obj.values())) + '/click', {})
+
+    def label():
+        return evaluate('document.getElementById("drive").getAttribute("aria-label")') or ''
+
+    # First matching vehicle samples from the two live drive-26 traces.
+    car = dict(vehicle=True, remaining_ms=2947, vehicle_mps=14.80684, distance=138.25,
+               bearing=31, road_m=415.343, turn='right', turn_m=98.873)
+    game.reading = car
+    wait_for(lambda: '53 kilometres per hour. Turn right. 99 m. 415 m remaining' in label())
+    for width, height in [(320, 704), (412, 915), (852, 756), (740, 320)]:
+        request('/goog/cdp/execute', {'cmd': 'Emulation.setDeviceMetricsOverride',
+                                      'params': dict(width=width, height=height, deviceScaleFactor=1, mobile=True)})
+        assert evaluate('innerWidth') == width
+        assert evaluate('document.getElementById("standby").scrollHeight <= innerHeight')
+        assert evaluate("""['drive','drive-route','drive-guide','drive-gauge','standby-actions'].every(id=>{
+            const item=document.getElementById(id), r=item.getBoundingClientRect();
+            return r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight &&
+                r.height>40 && item.scrollWidth<=item.clientWidth+1;
+        })"""), width
+        if width >= 800:
+            assert evaluate('document.getElementById("drive-gauge").getBoundingClientRect().right < innerWidth/2')
+            assert evaluate('document.getElementById("drive-route").getBoundingClientRect().left > innerWidth/2')
+    evaluate('document.getElementById("drive").focus()')
+    keys = [{'type': action, 'value': '\ue007'} for action in ('keyDown', 'keyUp')]
+    request('/actions', {'actions': [{'type': 'key', 'id': 'keyboard', 'actions': keys}]})
+    assert '33 miles per hour. Turn right. 324 ft. 0.26 mi remaining' in label()
+    request('/refresh', {})
+    wait_for(lambda: '33 miles per hour' in label())
+    game.reading = dict(vehicle=True, remaining_ms=2963, vehicle_mps=0, distance=630.23,
+                        bearing=-102.79, road_m=943.596, turn='u_turn', turn_m=824.377)
+    wait_for(lambda: 'U-turn. 0.51 mi. 0.59 mi remaining' in label())
+    click('standby-setup')
+    click('drive-enabled')
+    assert not label()
+    request('/refresh', {})
+    assert not evaluate('document.getElementById("drive-enabled").checked')
+    click('standby-setup')
+    click('drive-enabled')
+    click('save-pairing')
+    wait_for(lambda: 'U-turn' in label())
+    game.reading = None
+    wait_for(lambda: not label())
+    assert not any(path.startswith('/api/unlock') for path in game.actions)
+    print('Packaged browser dashboard, HTTP fallback, layouts, keyboard, unit preference, opt-out and exit passed')
+
+
 def run(blocked, expiry):
-    with tempfile.TemporaryDirectory() as temporary:
+    with tempfile.TemporaryDirectory() as temporary, driving_game() as game:
         folder = Path(temporary)
         config = folder / 'fixture.json'
         config.write_text('{"token":"fixture-0123456789","pin":"0123"}')
         web = port()
         android = web if blocked else port()
         command = [RELEASE / 'ifruit-relay-linux-x86_64', '--managed', '--address', '127.0.0.1',
-                   '--config', config, '--desktop-port', '0', '--port', web, '--vodka-port', port(),
+                   '--config', config, '--desktop-port', '0', '--port', web, '--vodka-port', str(game.server_port),
                    '--tls-mode', 'http']
         env = dict(os.environ, IFRUIT_NO_BROWSER='1', IFRUIT_ANDROID_PORT=android)
         with subprocess.Popen(command, stdin=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env) as relay:
@@ -205,6 +293,8 @@ def run(blocked, expiry):
                 local, public = re.findall(r'127[.]0[.]0[.]1:[0-9]+', relay.stderr.readline())
                 with browser(folder) as request:
                     check(request, 'http://' + local, 'http://' + public, android, blocked, expiry)
+                    if not blocked:
+                        check_dashboard(request, game)
             finally:
                 relay.terminate()
     print('Chromium setup passed with Android', 'unavailable' if blocked else 'available')

@@ -18,13 +18,42 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
 #app{position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center}
 #screen{max-width:100%;max-height:100%;aspect-ratio:1/2;object-fit:contain;display:block;pointer-events:auto}
 #standby,#sheet-bg,#setup,#gallery-bg,#lightbox{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
-#standby{background:var(--standby-bg);background-size:cover;background-position:center;gap:10px;text-align:center;padding:24px}
+#standby{background:var(--standby-bg);background-size:cover;background-position:center;gap:10px;text-align:center;overflow-y:auto;touch-action:pan-y;justify-content:safe center;
+ padding:max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}
 #standby.has-wall::before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(7,7,17,.45),rgba(7,7,17,.65));pointer-events:none}
-#standby>*{position:relative;z-index:1}
+#standby>*{position:relative;z-index:1;flex-shrink:0}
 #standby h1{margin:0;font-size:32px;letter-spacing:-0.04em}
-#standby p{margin:0;color:var(--muted);font-size:15px}
+#status-text{flex:none;background:transparent;color:var(--muted);font-size:15px;padding:0 16px}
 #standby-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:6px}
-#standby-actions button{flex:0 0 auto;min-height:40px;padding:0 16px;background:rgba(255,255,255,.14);color:#fff;font-size:14px;backdrop-filter:blur(8px)}
+#standby-actions button{flex:0 0 auto;min-height:46px;padding:0 16px;background:var(--btn-hi);color:var(--fg);font-size:14px;backdrop-filter:blur(8px)}
+#standby.has-wall,#standby.has-wall #status-text,#standby.has-wall button{color:#fff}
+#standby.has-wall #standby-actions button{background:#252337eb}
+#drive{--mint:#80f4d0;flex:none;display:grid;grid-template-columns:32% 68%;align-items:center;width:min(100%,760px);padding:clamp(18px,5vw,36px) 0;border:1px solid #ffffff26;border-radius:24px;background:linear-gradient(120deg,#153238,#171a2c 62%);color:#f6faff;box-shadow:0 12px 40px #07071130;font-family:inherit;font-size:1rem;line-height:1.2;font-variant-numeric:tabular-nums;margin:6px 0}
+#drive:focus-visible{outline:3px solid var(--mint);outline-offset:3px}
+:root[data-theme="light"] #drive:focus-visible{outline-color:#0c6650}
+#drive-gauge,#drive-guide{display:grid;gap:5px;place-items:center}
+#drive-speed{font-size:clamp(2.6rem,12vw,5rem);letter-spacing:-.055em;color:var(--mint);line-height:1}
+#drive-units,#drive-detail{color:#d1dae9;font-size:clamp(.86rem,3.8vw,1.1rem)}
+#drive-route{display:grid;grid-template-columns:26% 1fr;align-items:center;padding:3px 4% 3px 3%;border-left:1px solid #ffffff2b}
+#drive svg{width:100%;max-width:68px;justify-self:center;color:var(--mint)}
+#drive-heading{color:var(--mint);font-size:clamp(1rem,4.6vw,1.5rem);font-weight:600}
+#drive-guide{min-width:0;overflow-wrap:anywhere}
+#drive-range{font-size:clamp(1.35rem,6.4vw,2.5rem);letter-spacing:-.035em}
+#drive-enabled{width:22px;min-height:22px;accent-color:#8365d3}
+#drive-option{display:flex;gap:9px;align-items:center;min-height:46px;cursor:pointer}
+@media(min-width:600px){
+ #drive{grid-template-columns:45% 45%;column-gap:10%}
+ #drive-route{border:0;padding-left:0}
+}
+@media(max-height:440px){
+ #standby{gap:6px}
+ #standby h1{font-size:22px}
+ #drive{margin:0;padding:10px 0}
+ #drive-speed{font-size:3rem}
+ #drive-range{font-size:1.5rem}
+ #drive-heading{font-size:1.1rem}
+ #drive-detail,#drive-units{font-size:.9rem}
+}
 .hidden{display:none!important}
 #handle{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:150px;height:40px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:10px;z-index:20}
 #handle::after{content:"";width:108px;height:5px;border-radius:3px;background:rgba(255,255,255,.55)}
@@ -66,7 +95,20 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
 </div>
 <div id="standby">
   <h1>iFruit</h1>
-  <p id="status-text">Tap to wake</p>
+  <button id="drive" type="button" class="hidden" title="Switch between kilometres and miles">
+    <span id="drive-gauge"><strong id="drive-speed"></strong><span id="drive-units"></span></span>
+    <span id="drive-route">
+      <svg viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+        <path id="drive-icon" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/>
+      </svg>
+      <span id="drive-guide">
+        <span id="drive-heading"></span>
+        <strong id="drive-range"></strong>
+        <span id="drive-detail"></span>
+      </span>
+    </span>
+  </button>
+  <button id="status-text" type="button">Tap to wake</button>
   <div id="standby-actions">
     <button id="standby-messages">Messages</button>
     <button id="standby-gallery">Gallery</button>
@@ -146,6 +188,7 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
     <input id="in-pin" placeholder="PIN" inputmode="numeric" autocomplete="off">
     <div class="msg" id="setup-msg" role="status"></div>
     <button class="primary" id="save-pairing" type="submit">Save and connect</button>
+    <label id="drive-option"><input id="drive-enabled" type="checkbox">Driving dashboard on standby</label>
     <button type="button" id="btn-forget">Forget this browser</button>
     <button class="danger" type="button" id="btn-unpair">Unpair all devices</button>
   </form>
@@ -169,6 +212,102 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
   let wallUrl = '', wakeLock = null, toastTimer = null;
   let lastFrameCount = null, lastFrameAt = 0, liveFps = null, lastRttMs = null;
   let galleryPhotos = [], galleryIndex = -1, galleryUrls = [], lbUrl = '', lbScale = 1, lbLastTap = 0, lbSwipeX = null;
+  // Mirror Handset.Drive's limits and distinguish road guidance from a direct bearing.
+  const drive = $('drive'), driveEnabled = $('drive-enabled');
+  drive.classList.add('hidden');
+  driveEnabled.checked = localStorage.getItem('ifruit_drive_enabled') !== '0';
+  let miles = localStorage.getItem('ifruit_drive_miles') === '1';
+  let reading = null, driveTimer = null, driveDeadline = 0;
+  const turns = new Map([
+    ['left', 'Turn left'], ['right', 'Turn right'], ['keep_left', 'Keep left'],
+    ['keep_right', 'Keep right'], ['u_turn', 'U-turn']
+  ]);
+  function distanceLabel(m) {
+    if (miles) return m < 160.9344 ? Math.round(m / .3048) + ' ft' : (Math.round(m * 100 / 1609.344) / 100).toFixed(2) + ' mi';
+    return m < 1000 ? Math.round(m) + ' m' : (Math.round(m / 100) / 10).toFixed(1) + ' km';
+  }
+  function guidance(d) {
+    if (!Number.isFinite(d.bearing) || !Number.isFinite(d.distance) || d.distance < 0 || d.distance >= 100000)
+      return ['Navigation', 'Set a waypoint', 'On the game map', 'M24 43S10 29 10 18a14 14 0 1 1 28 0C38 29 24 43 24 43ZM24 14a4 4 0 1 0 .01 0'];
+    const road = Number.isFinite(d.road_m) && d.road_m >= 5 && d.road_m < 100000 ? d.road_m : 0;
+    if (d.distance < 35 && road < 35)
+      return ['Arrived', 'At waypoint', 'Within ' + distanceLabel(35), 'M7 24l11 11L41 12'];
+    if (!road) {
+      const angle = d.bearing % 360;
+      const sides = ['Ahead','Ahead right','Right','Behind right','Behind','Behind left','Left','Ahead left'];
+      return ['Direct to pin', distanceLabel(d.distance), sides[Math.round(angle / 45) & 7],
+        'M24 5L40 41L24 34L8 41Z', 'rotate(' + angle + ' 24 24)'];
+    }
+    if (!turns.has(d.turn) || !Number.isFinite(d.turn_m) || d.turn_m < 0 || d.turn_m > road)
+      return ['Follow route', distanceLabel(road), 'Remaining', 'M14 6L6 42M34 6L42 42M24 8v5m0 9v6m0 9v5'];
+    const icon = d.turn === 'u_turn' ? 'M37 42V19a13 13 0 0 0-26 0v16M3 27l8 8 8-8' :
+      d.turn.startsWith('keep_') ? 'M11 42V31Q11 26 15 22L32 6M16 6H32V22' :
+      'M10 42V25Q10 16 19 16H40M29 5l11 11-11 11';
+    return [turns.get(d.turn), distanceLabel(d.turn_m), distanceLabel(road) + ' remaining', icon,
+      d.turn.endsWith('left') ? 'translate(48 0) scale(-1 1)' : ''];
+  }
+  function driveLabel(key, value) {
+    const field = $('drive-' + key);
+    if (field.textContent !== value) field.textContent = value;
+  }
+  function clearDrive() {
+    clearTimeout(driveTimer);
+    driveTimer = reading = null;
+    if (statusText.textContent === 'Waiting for phone controls…') statusText.textContent = 'Waiting for the game…';
+    drive.classList.add('hidden');
+    drive.removeAttribute('aria-label');
+    for (const key of ['speed','units','heading','range','detail']) driveLabel(key, '');
+    $('drive-icon').removeAttribute('d');
+    $('drive-icon').removeAttribute('transform');
+  }
+  function drawDrive() {
+    if (!reading || performance.now() >= driveDeadline) { clearDrive(); return; }
+    const valid = (v, limit) => Number.isFinite(v) && v >= 0 && v <= limit;
+    const measured = valid(reading.vehicle_mps, 150);
+    const speed = measured ? reading.vehicle_mps : valid(reading.ground_mps, 120) ? reading.ground_mps : null;
+    const value = speed === null ? '—' : String(Math.round(speed * (miles ? 3600 / 1609.344 : 3.6)));
+    const estimate = speed !== null && !measured;
+    const [heading, distance, detail, icon, transform] = guidance(reading);
+    driveLabel('speed', value);
+    driveLabel('units', (estimate ? 'Est. ' : '') + (miles ? 'mph' : 'km/h'));
+    driveLabel('heading', heading);
+    driveLabel('range', distance);
+    driveLabel('detail', detail);
+    $('drive-icon').setAttribute('d', icon);
+    if (transform) $('drive-icon').setAttribute('transform', transform);
+    else $('drive-icon').removeAttribute('transform');
+    const spoken = speed === null ? 'Speed unavailable' :
+      (estimate ? 'Estimated ' : '') + value + (miles ? ' miles per hour' : ' kilometres per hour');
+    drive.setAttribute('aria-label', [spoken,heading,distance,detail,'Switch to ' + (miles ? 'kilometres' : 'miles')].join('. '));
+    drive.classList.remove('hidden');
+  }
+  function updateDrive(s, delay) {
+    const d = s.drive;
+    const ttl = d?.remaining_ms === undefined && s.game_hooked === true ? 3500 : d?.remaining_ms;
+    const remaining = Number.isFinite(ttl) ? Math.min(ttl, 3500) - delay : 0;
+    if (!driveEnabled.checked || document.hidden || s.phone_visible || d?.vehicle !== true || remaining <= 0) {
+      if (reading) clearDrive();
+      return;
+    }
+    clearTimeout(driveTimer);
+    driveDeadline = performance.now() + remaining;
+    driveTimer = setTimeout(clearDrive, remaining);
+    reading = d;
+    drawDrive();
+  }
+  drive.addEventListener('click', ev => {
+    ev.stopPropagation();
+    if (!reading || performance.now() >= driveDeadline) { clearDrive(); return; }
+    miles = !miles;
+    localStorage.setItem('ifruit_drive_miles', miles ? '1' : '0');
+    drawDrive();
+  });
+  driveEnabled.addEventListener('change', () => {
+    localStorage.setItem('ifruit_drive_enabled', driveEnabled.checked ? '1' : '0');
+    if (!driveEnabled.checked) clearDrive();
+  });
+  window.addEventListener('pagehide', clearDrive);
+  document.addEventListener?.('visibilitychange', () => { if (document.hidden) clearDrive(); });
   function applyPrefs() {
     document.documentElement?.setAttribute?.('data-theme', theme);
     btnTheme.textContent = theme === 'light' ? 'Light' : 'Dark';
@@ -350,6 +489,7 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
     retryTimer = null;
     retryDelay = 350;
     streaming = streamLive = false;
+    clearDrive();
     st = {phone_visible:false, camera:false, stream_fps:60, jpeg_quality:62};
     renderStatus();
     creds = {t, pin};
@@ -384,7 +524,8 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
       lastFrameAt = now;
     }
   }
-  function applyStatus(s) {
+  function applyStatus(s, deliveryDelay = 0) {
+    updateDrive(s, deliveryDelay);
     // During a handover a camera flag from the outgoing app can linger.
     const route = inputRoute(s);
     if (!Number.isInteger(route) || route < 0 || route > 0xffffffff
@@ -436,7 +577,8 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
     syncWakeLock(vis);
     if (!vis) {
       statusText.textContent = st.phone_visible ? 'Reconnecting video…' :
-        st.stowing ? 'Putting phone away…' : (!st.game_hooked ? 'Waiting for the game…' : 'Tap to wake');
+        st.stowing ? 'Putting phone away…' : st.game_hooked ? 'Tap to wake' :
+        reading ? 'Waiting for phone controls…' : 'Waiting for the game…';
       sheetBg.classList.add('hidden');
     }
   }
@@ -456,7 +598,7 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
         const data = r.ok ? await r.json() : null;
         if (generation !== pollGeneration) return;
         if (r.ok) lastRttMs = Math.max(0, Math.round(performance.now() - t0));
-        if (data) applyStatus(data);
+        if (data) applyStatus(data, performance.now() - t0);
         else if (r.status === 503) applyStatus({phone_visible:false, game_hooked:false, stream_fps:st.stream_fps, jpeg_quality:st.jpeg_quality});
       } catch {}
       if (generation === pollGeneration) {
@@ -482,15 +624,18 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
     };
     try { ws = new WebSocket(`${proto}//${location.host}/api/ws?${qs()}`); }
     catch { ws = null; retry(); return; }
-    ws.onopen = () => { stopPoll(); ensureStream(); };
+    let opened = false;
+    ws.onopen = () => { opened = true; stopPoll(); ensureStream(); };
     ws.onmessage = ev => {
       try {
         const msg = JSON.parse(ev.data);
-        if (msg.t === 'status') applyStatus(msg);
+        if (msg.t === 'status') applyStatus(msg, ev.timeStamp > 0 ? Math.max(0, performance.now() - ev.timeStamp) : 0);
         else if (msg.t === 'error') declined(msg.error);
       } catch {}
     };
     ws.onclose = () => {
+      // A failed upgrade must not discard a fresh HTTP fallback reading.
+      if (opened) clearDrive();
       if (!httpContact) {
         // The server cancels this socket's contact on disconnect.
         pointerDown = false;
@@ -920,6 +1065,7 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
     $('btn-unpair').disabled = $('btn-forget').disabled = true;
     $('in-token').value = '';
     $('in-pin').value = '';
+    clearDrive();
     st = {phone_visible:false, camera:false, stream_fps:60, jpeg_quality:62};
     renderStatus();
     setup.classList.remove('hidden');
@@ -986,6 +1132,7 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
     const t = $('in-token').value.trim(), pin = $('in-pin').value.trim();
     if (!t) return;
     setupMessage('Connecting…');
+    const started = performance.now();
     try {
       const r = await fetch('/api/status', {headers:{'Authorization':`Bearer ${t}:${pin}`}});
       if (attempt !== pairingAttempt) return;
@@ -994,7 +1141,7 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
       const next = r.ok ? await r.json() : {phone_visible:false, game_hooked:false};
       if (attempt !== pairingAttempt) return;
       changePairing(t, pin);
-      applyStatus(next);
+      applyStatus(next, performance.now() - started);
     } catch { if (attempt === pairingAttempt) setupMessage('Cannot reach PC relay.'); }
   });
   applyPrefs();
