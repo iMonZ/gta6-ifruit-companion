@@ -288,7 +288,8 @@ public final class TransportTest {
         String ok = "HTTP/1.1 204 No Content\r\n";
         java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
         ShareWire wire = new ShareWire(" HTTP/1.1\r\nContent-Type: ", bytes(ok + "\r\n"), out);
-        if (wire.offer() != null || !out.toString(US_ASCII).contains("X-iFruit-Datagram: 1\r\n"))
+        if (wire.offer() != null || !out.toString(US_ASCII).contains("X-iFruit-Datagram: 1\r\n")
+                || !out.toString(US_ASCII).contains("X-iFruit-Delivery: 1\r\n"))
             throw new AssertionError("legacy relay negotiation");
         String offer = "ab".repeat(32) + "cd".repeat(32);
         wire = new ShareWire("", bytes(ok + "X-iFruit-Datagram: " + offer + "\r\n\r\n"), out);
@@ -341,18 +342,44 @@ public final class TransportTest {
                     Thread.sleep(2);
                 }
                 stream.send(new byte[10], 240, 240);
-                // The second picture has no authenticated response.
+                // A negotiated relay can send a cumulative timing record.
+                // Corrupted, oversized and duplicate packets must not alter it.
+                byte[] extended = new byte[54];
+                java.nio.ByteBuffer.wrap(extended).putLong(2);
+                byte[] body = java.nio.ByteBuffer.allocate(26).putShort((short)204)
+                        .putInt(1).putInt(1).putInt(310000).putInt(40)
+                        .putInt(300000).putInt(12000).array();
+                ack.init(javax.crypto.Cipher.ENCRYPT_MODE, new javax.crypto.spec.SecretKeySpec(key, "AES"),
+                        new javax.crypto.spec.GCMParameterSpec(128, extended, 0, 12));
+                ack.doFinal(body, 0, body.length, extended, 12);
+                byte[] corrupt = extended.clone();
+                corrupt[22] ^= 1;
+                for (byte[] invalid : new byte[][]{corrupt, Arrays.copyOf(extended, 55),
+                        Arrays.copyOf(extended, 30)}) {
+                    peer.send(new java.net.DatagramPacket(invalid, invalid.length, packet.getSocketAddress()));
+                }
+                stream.poll(241, policy);
+                if (stats.snapshot(0).feedback[udp].length != 1) throw new AssertionError("invalid timing");
+                for (int i = 0; i < 2; i++)
+                    peer.send(new java.net.DatagramPacket(extended, extended.length, packet.getSocketAddress()));
+                for (int i = 0; i < 100 && stats.snapshot(0).feedback[udp].length == 1; i++) {
+                    stream.poll(242, policy);
+                    Thread.sleep(2);
+                }
+                stream.send(new byte[10], 245, 245);
+                // The third picture has no authenticated response.
                 if (stream.poll(250, policy) != 204) throw new AssertionError("false negative feedback");
                 try {
                     if (stream.poll(561, policy) != 205 || stream.poll(650, policy) != 204)
                         throw new AssertionError("missing or repeated proactive refresh");
-                    stream.poll(1090, policy);
+                    stream.poll(1095, policy);
                     throw new AssertionError("lost feedback did not time out");
                 } catch (IOException expected) { /* reset with JPEG and resume AVC on TCP */ }
                 ShareStats.Snapshot data = stats.snapshot(System.nanoTime());
-                if (data.sent[udp] != 2 || data.feedback[udp].length != 1 || data.refreshes != 0
-                        || data.feedback[udp][0] < 400_000_000L || !data.report().contains("1 of 1 over 250 ms")
-                        || data.bytes != ShareDatagram.FRAGMENT + 11)
+                if (data.sent[udp] != 3 || data.feedback[udp].length != 2 || data.refreshes != 0
+                        || data.feedback[udp][0] < 400_000_000L || !data.report().contains("1 of 2 over 250 ms")
+                        || !data.report().contains("1 of 1 over 250 ms · 310.0 ms max")
+                        || data.bytes != ShareDatagram.FRAGMENT + 21)
                     throw new AssertionError("UDP report included probe, duplicate or proactive refresh");
             }
         }

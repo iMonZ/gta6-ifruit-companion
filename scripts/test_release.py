@@ -99,6 +99,29 @@ class HandsetPreviewTests(unittest.TestCase):
 
 
 class SourceArchiveTests(unittest.TestCase):
+    def test_standalone_relay_matches_checkout(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
+            root = release.NATIVE
+            (root / "assets").mkdir(parents=True)
+            inputs = {"go.mod": b"module test", "go.sum": b"", "LICENSE.go-qrcode": b"license",
+                      "delivery.go": b"package main", "assets/web.html": b"web"}
+            for name, data in inputs.items():
+                (root / name).write_bytes(data)
+
+            def check(files):
+                with zipfile.ZipFile("kit.zip", "w") as kit:
+                    for name, data in files.items():
+                        kit.writestr(str(root / name), data)
+                with zipfile.ZipFile("kit.zip") as kit:
+                    release.verify_standalone_relay(kit)
+
+            check(inputs)
+            for invalid in (inputs | {"delivery.go": b"old"}, inputs | {"extra.go": b"extra"},
+                            inputs | {"assets/web.html": b"old"}, inputs | {"go.mod": b"old"},
+                            {k: v for k, v in inputs.items() if k != "delivery.go"}):
+                with self.assertRaisesRegex(SystemExit, "standalone relay"):
+                    check(invalid)
+
     def test_standalone_metadata_is_stable(self):
         # Run the real staging script twice with different local times and modes.
         with tempfile.TemporaryDirectory() as temp:
@@ -110,7 +133,8 @@ class SourceArchiveTests(unittest.TestCase):
                                stdout=subprocess.DEVNULL)
                 archive = output / release.KIT
                 builds.append(archive.read_bytes())
-                with zipfile.ZipFile(archive) as kit:
+                with zipfile.ZipFile(archive) as kit, contextlib.chdir(release.ROOT):
+                    release.verify_standalone_relay(kit)
                     self.assertEqual(kit.getinfo("vodka/build.sh").external_attr >> 16 & 0o777, 0o755)
                     for src in (Path("vodka/standalone/camera.rs"), release.MOD / "src/camera_motion.rs"):
                         self.assertEqual(kit.read(str(src)), (release.ROOT / src).read_bytes())

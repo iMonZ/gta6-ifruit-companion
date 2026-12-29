@@ -21,7 +21,12 @@ final class ShareDatagram implements AutoCloseable {
     private final SecretKeySpec tx, rx;
     private final ByteBuffer packet = ByteBuffer.allocate(LIMIT);
     private final ByteBuffer body = ByteBuffer.allocate(FRAGMENT + 12);
-    private final ByteBuffer reply = ByteBuffer.allocate(31);
+    // Legacy acceptances, probes and refreshes remain 30 bytes. One extra
+    // byte distinguishes an oversized, truncated datagram from a valid one.
+    private static final int SHORT_REPLY = 30, TIMED_REPLY = 54;
+    private final ByteBuffer reply = ByteBuffer.allocate(TIMED_REPLY + 1);
+    private final ByteBuffer status = ByteBuffer.allocate(TIMED_REPLY - 28);
+    private final ShareStats.Burst delivery = new ShareStats.Burst();
     private long sent, acknowledged, lastReply;
     private final ShareStats stats;
     // A new channel starts a fresh sequence space. A late ACK outside the
@@ -119,7 +124,7 @@ final class ShareDatagram implements AutoCloseable {
             stream.sendPart(0, 0, 0, null);
             DatagramPacket response = new DatagramPacket(stream.reply.array(), stream.reply.capacity());
             stream.channel.socket().receive(response);
-            if (response.getLength() != 30 || stream.feedback(0) != 204)
+            if (response.getLength() != SHORT_REPLY || stream.feedback(0, SHORT_REPLY) != 204)
                 throw new IOException("UDP probe failed");
             stream.channel.configureBlocking(false);
             return stream;
@@ -156,11 +161,17 @@ final class ShareDatagram implements AutoCloseable {
         writes.write(channel, packet, stats);
     }
 
-    private int feedback(long number) throws GeneralSecurityException {
+    private int feedback(long number, int length) throws GeneralSecurityException {
         if (reply.getLong(0) != number || reply.getInt(8) != 0) return -1;
         open.init(Cipher.DECRYPT_MODE, rx, new GCMParameterSpec(128, reply.array(), 0, 12));
-        byte[] status = open.doFinal(reply.array(), 12, 18);
-        return ((status[0] & 255) << 8) | (status[1] & 255);
+        open.doFinal(reply.array(), 12, length - 12, status.array(), 0);
+        int code = status.getShort(0) & 0xffff;
+        if (length == TIMED_REPLY) {
+            if (code != 204) return -1;
+            delivery.update(stats, number, status.getInt(2), status.getInt(6), status.getInt(10),
+                    status.getInt(14), status.getInt(18), status.getInt(22));
+        }
+        return code;
     }
 
     static final int CONGESTED = -2;
@@ -173,11 +184,11 @@ final class ShareDatagram implements AutoCloseable {
             reply.clear();
             int length = channel.read(reply);
             if (length == 0) break;
-            if (length != 30) continue;
+            if (length != SHORT_REPLY && length != TIMED_REPLY) continue;
             long n = reply.getLong(0);
             if (n <= acknowledged || n > sent) continue;
             int result;
-            try { result = feedback(n); }
+            try { result = feedback(n, length); }
             catch (GeneralSecurityException invalid) { continue; }
             if (result < 0) continue;
             long skipped = n - acknowledged - 1;

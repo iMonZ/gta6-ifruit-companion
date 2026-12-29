@@ -36,6 +36,62 @@ final class ShareStats {
         }
     }
 
+    // Cumulative values restart on each new UDP socket. A later authenticated
+    // reply covers intermediate lost ACKs without counting any interval twice.
+    static final class Burst {
+        private int intervals, slow, peakUS;
+
+        void update(ShareStats stats, long sequence, int count, int delayed, int peak,
+                    int captureMS, int inputUS, int localUS) {
+            if (count <= intervals || count >= sequence || delayed < slow
+                    || delayed - slow > count - intervals || peak < peakUS
+                    || (delayed > 0) != (peak > 250_000)
+                    || captureMS < 0 || inputUS < 0 || localUS < 0) return;
+            stats.delivery(count - intervals, delayed - slow, peak, captureMS, inputUS, localUS);
+            intervals = count;
+            slow = delayed;
+            peakUS = peak;
+        }
+    }
+
+    private int intervals, delayed, peakUS, captureMS, inputUS, localUS;
+
+    private synchronized void delivery(int count, int slow, int peak, int capture,
+                                       int input, int local) {
+        if (stopped) return;
+        if (intervals == 0 || peak > peakUS) {
+            peakUS = peak;
+            captureMS = capture;
+            inputUS = input;
+            localUS = local;
+        }
+        intervals += count;
+        delayed += slow;
+    }
+
+    private static final class Delivery {
+        final int count, slow, peakUS, captureMS, inputUS, localUS;
+
+        Delivery(ShareStats stats) {
+            count = stats.intervals;
+            slow = stats.delayed;
+            peakUS = stats.peakUS;
+            captureMS = stats.captureMS;
+            inputUS = stats.inputUS;
+            localUS = stats.localUS;
+        }
+
+        void appendTo(StringBuilder text) {
+            if (count == 0) return;
+            text.append(String.format(Locale.US,
+                    "\n\nGame response gaps · UDP\n%d of %d over 250 ms · %.1f ms max"
+                    + "\nAt the longest gap\nCapture gap %d ms · Relay input gap %.1f ms"
+                    + "\nAssembly to game reply %.1f ms"
+                    + "\nMeasured within video bursts through the latest received report.",
+                    slow, count, peakUS / 1000.0, captureMS, inputUS / 1000.0, localUS / 1000.0));
+        }
+    }
+
     private final Series encode = new Series();
     private final Series[] feedback = {new Series(), new Series(), new Series()};
     private final int[] sent = new int[Path.values().length];
@@ -99,7 +155,7 @@ final class ShareStats {
         }
         return new Snapshot(latest, sent.clone(), bytes, refreshes,
                 latest == null ? 0 : Math.max(0, (stopped ? end : now) - first),
-                encode.copy(), samples, totals, battery, queueRecoveries, switches, lastFallback);
+                encode.copy(), samples, totals, new Delivery(this), battery, queueRecoveries, switches, lastFallback);
     }
 
     static final class Snapshot {
@@ -110,12 +166,13 @@ final class ShareStats {
         final long[] encode;
         final long[][] feedback;
         private final Totals[] totals;
+        private final Delivery delivery;
         final String battery;
         final int queueRecoveries, switches;
         final Fallback lastFallback;
 
         Snapshot(Path latest, int[] sent, long bytes, int refreshes, long duration,
-                long[] encode, long[][] feedback, Totals[] totals, String battery,
+                long[] encode, long[][] feedback, Totals[] totals, Delivery delivery, String battery,
                 int queueRecoveries, int switches, Fallback lastFallback) {
             this.queueRecoveries = queueRecoveries;
             this.switches = switches;
@@ -128,6 +185,7 @@ final class ShareStats {
             this.encode = encode;
             this.feedback = feedback;
             this.totals = totals;
+            this.delivery = delivery;
             this.battery = battery;
         }
 
@@ -160,6 +218,7 @@ final class ShareStats {
                         "\nSession · %d of %d over 250 ms · %.1f ms max",
                         all.slow, all.count, all.peak / 1e6));
             }
+            delivery.appendTo(text);
             if (queueRecoveries > 0)
                 text.append("\n\nUDP packets sent after a brief wait · ").append(queueRecoveries);
             if (switches > 0)

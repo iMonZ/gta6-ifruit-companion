@@ -8,6 +8,8 @@ Use a Linux checkout with GitHub CLI signed in to the project, the [Android SDK 
 4. Run `./scripts/release.py publish --notes /path/to/notes.md`. This checks the build record, tags and pushes main atomically, uploads only the named assets to a draft, checks their hashes, publishes as latest and compares every anonymous latest download to the local build. If an upload fails, inspect the draft and tag before retrying. Keep published assets immutable.
 5. Run `./scripts/release.py remote-check` to repeat the download verification and regenerate manager files under `dist/v<version>/`. Replace only the linked iFruit entry in the PengVIn community catalog with `pengvin-linked.json`. Update the existing VIper listing with the ZIP under `VIper/` and the stock Vodka instructions. PortWatch reads the repository manifest. Append the new version from `aVIary/mods/ifruit-companion.json` to the registry entry, preserving its history and curator fields. Verify the catalog after the upstream review. These external review and listing steps are separate from GitHub publication.
 
+The standalone Vodka installer compiles the Go relay locally. The release verifier compares the archive’s Go sources, module files, bundled assets and QR license with the checkout. After changing the relay, rebuild the source ZIP along with the other artifacts. The [delivery test](delivery.md#reproducing-the-distinction) exercises the packaged Linux binary separately.
+
 ## Check repeat packaging
 
 With the same checkout, build tools, compiled inputs and pinned signed APK, two packaging runs should produce identical distribution checksums. Run these commands in Bash from the project root. The output folders are separate from the release directory.

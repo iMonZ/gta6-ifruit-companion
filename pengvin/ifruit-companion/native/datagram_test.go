@@ -54,6 +54,11 @@ func TestPictureBoundsAndReorder(t *testing.T) {
 }
 
 func TestDatagramSession(t *testing.T) {
+	t.Run("legacy", func(t *testing.T) { datagramSession(t, false) })
+	t.Run("delivery", func(t *testing.T) { datagramSession(t, true) })
+}
+
+func datagramSession(t *testing.T, delivery bool) {
 	const id = "12345678901234567890123456789012"
 	game := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-iFruit-Share") != id {
@@ -83,6 +88,9 @@ func TestDatagramSession(t *testing.T) {
 			r.Header.Set("Authorization", a.bearer())
 		}
 		r.Header.Set(datagramHeader, "1")
+		if delivery {
+			r.Header.Set("X-iFruit-Delivery", "1")
+		}
 		w := httptest.NewRecorder()
 		a.ServeHTTP(w, r)
 		return w
@@ -120,14 +128,27 @@ func TestDatagramSession(t *testing.T) {
 		c.Write(corrupted)
 		c.Write(packet)
 		c.Write(packet) // Replay cannot trigger another reply.
-		var ack [31]byte
+		var ack [55]byte
+		expected := 30
+		if delivery && n != 0 && code == 204 {
+			expected = 54
+		}
 		count, err := c.Read(ack[:])
-		if err != nil || count != 30 || !bytes.Equal(ack[:12], nonce) {
+		if err != nil || count != expected || !bytes.Equal(ack[:12], nonce) {
 			t.Fatalf("feedback %d: %v", n, err)
 		}
 		b, err := rx.Open(nil, nonce, ack[12:count], nil)
 		if err != nil || int(binary.BigEndian.Uint16(b)) != code {
 			t.Fatalf("status for %d", n)
+		}
+		if expected == 54 {
+			want := uint32(0)
+			if n == 5 {
+				want = 1
+			}
+			if got := binary.BigEndian.Uint32(b[2:]); got != want {
+				t.Fatalf("interval count %d on frame %d, want %d", got, n, want)
+			}
 		}
 	}
 	send(0, nil, 204)
@@ -162,7 +183,7 @@ func TestVideoInboxBoundedChain(t *testing.T) {
 				if n == tc.key {
 					kind = 0x65
 				}
-				q.push(videoPicture{n, tc.stamps[i], []byte{0, 0, 0, 1, kind}})
+				q.push(videoPicture{n, tc.stamps[i], []byte{0, 0, 0, 1, kind}, time.Time{}})
 			}
 			for _, want := range tc.want {
 				select {
@@ -227,7 +248,7 @@ func TestVideoPublisherPreservesDependentBurst(t *testing.T) {
 	defer close(done)
 	go a.publishVideo(v, q, done)
 	picture := func(n, kind byte) videoPicture {
-		return videoPicture{uint64(n), uint64(n) * 40, []byte{0, 0, 1, kind, n}}
+		return videoPicture{uint64(n), uint64(n) * 40, []byte{0, 0, 1, kind, n}, time.Time{}}
 	}
 	q.push(picture(1, 0x65))
 	select {

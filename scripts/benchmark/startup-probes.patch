@@ -143,7 +143,7 @@
 --- a/pengvin/ifruit-companion/native/datagram.go
 +++ b/pengvin/ifruit-companion/native/datagram.go
 @@ -134,4 +134,5 @@
-     out := v.tx.Seal(packet[:12], packet[:12], []byte{byte(code >> 8), byte(code)}, nil)
+     out := v.tx.Seal(packet[:12], packet[:12], payload, nil)
      _, _ = v.conn.WriteToUDPAddrPort(out, v.peer)
 +	println("trace", time.Now().UnixNano(), 6, n, code)
  }
@@ -152,5 +152,5 @@
          }
          _ = v.conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 +		println("trace", time.Now().UnixNano(), 5, seq, len(unit))
-         q.push(videoPicture{seq, v.assembly.stamp, unit})
+         q.push(videoPicture{seq, v.assembly.stamp, unit, time.Now()})
      }

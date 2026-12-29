@@ -32,7 +32,23 @@ class Game(BaseHTTPRequestHandler):
         self.wfile.write(b'{}')
 
     def do_POST(self):
-        if self.path != '/api/unpair' or self.headers.get('Authorization') != 'Bearer fixture-0123456789:0123':
+        if self.headers.get('Authorization') != 'Bearer fixture-0123456789:0123':
+            self.send_error(401)
+            return
+        if self.path in ('/internal/android/start', '/internal/android/frame',
+                         '/internal/android/avc', '/internal/android/stop'):
+            if self.path.endswith('/avc'):
+                if self.headers.get('Content-Length') != '5':
+                    self.send_error(400)
+                    return
+                if self.rfile.read(5)[4] == 1:
+                    time.sleep(.320)
+            self.send_response(204)
+            if self.path.endswith('/start'):
+                self.send_header('X-iFruit-AVC', '1')
+            self.end_headers()
+            return
+        if self.path != '/api/unpair':
             self.send_error(401)
             return
         self.send_response(200)
@@ -41,6 +57,20 @@ class Game(BaseHTTPRequestHandler):
 
     def log_message(self, *args):
         pass
+
+
+def check_delivery(mobile, digest, credentials):
+    """Pass disposable loopback credentials over stdin. Never log them."""
+    src = ROOT / 'android/src/com/gta6/ifruit'
+    with tempfile.TemporaryDirectory() as classes:
+        sources = ['HttpWire', 'ShareWire', 'ShareDatagram', 'ShareTransport', 'ShareStats']
+        subprocess.run(['javac', '--release', '11', '-d', classes,
+                        *(src / (name + '.java') for name in sources),
+                        ROOT / 'android/tests/transport/DeliveryTest.java'], check=True)
+        auth = credentials['token'] + ':' + credentials['pin']
+        subprocess.run(['java', '-Djava.net.preferIPv4Stack=true', '-cp', classes,
+                        'com.gta6.ifruit.DeliveryTest', str(mobile)],
+                       input=f'{digest}\n{auth}\n', text=True, check=True, timeout=15)
 
 
 def check_packaged_pairing(opener, desktop, port, mobile, apk):
@@ -100,10 +130,13 @@ def check_packaged_pairing(opener, desktop, port, mobile, apk):
                 conn.request('POST', '/pair', b'', {'Authorization': 'Pair ' + code})
                 response = conn.getresponse()
                 assert response.status == expected, (android, response.status)
-                response.read()
+                body = response.read()
+                if android and expected == 200:
+                    credentials = json.loads(body)
             finally:
                 conn.close()
         assert state(android)['paired']
+    check_delivery(mobile, query['cert'][0], credentials)
     print('Packaged APK, install, web and Android QR targets, lifetimes, certificate pin, replacement and single use passed')
 
 

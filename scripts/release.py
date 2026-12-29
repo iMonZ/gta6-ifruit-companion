@@ -244,6 +244,21 @@ def verify_pengvin():
         require(max((int(a), int(b)) for a, b in glibc) <= (2, 38), "Unsupported GLIBC")
 
 
+def verify_standalone_relay(kit):
+    """The source installer builds the relay directly from these archive entries."""
+    paths = [NATIVE / name for name in ("go.mod", "go.sum", "LICENSE.go-qrcode")]
+    paths.extend(NATIVE.glob("*.go"))
+    paths.extend((NATIVE / "assets").glob("*"))
+    expected = {path.as_posix(): path for path in paths if not path.name.startswith(".")}
+    prefix = NATIVE.as_posix() + "/"
+    actual = [entry.filename for entry in kit.infolist()
+              if not entry.is_dir() and entry.filename.startswith(prefix)]
+    require(sorted(actual) == sorted(expected), "Missing, extra or duplicate standalone relay files")
+    for name, path in expected.items():
+        require(path.is_file() and kit.read(name) == path.read_bytes(),
+                f"Missing or stale standalone relay file: {name}")
+
+
 def verify():
     versions()
     for name in ASSETS:
@@ -285,6 +300,7 @@ def verify():
             "Stale VISE docs",
         )
     with zipfile.ZipFile(OUT / KIT) as z:
+        verify_standalone_relay(z)
         require(z.read(str(NATIVE / "assets" / APK)) == signed, "Stale legacy APK")
         for path in sorted(Path("vodka/standalone").glob("*.rs")):
             require(

@@ -2,6 +2,10 @@
 
 In **Share to game**, choose the required transport before granting screen capture. Select a single app, then return to iFruit after the trial. If the session has ended, use **Share to game → Last stream**. Read [the measurement definitions](../android/README.md#measure-a-sharing-session) before comparing values.
 
+## Delivery gaps in build 53
+
+[Compare the Android and game response clocks](delivery.md) when a slow reply appears in the session totals. The new measurements cover encrypted UDP bursts on updated relays. Previous builds recorded feedback alone.
+
 ## Battery comparison on physical phones
 
 The [moving replay study](playback-charge.md) compares Android sharing with local playback in PengVIn and Vodka. It separates charge recorded by the phone from sampled current. Both phones reported battery operation. A flat or infrequently updated gauge can still make a session too short to measure.

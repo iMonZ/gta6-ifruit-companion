@@ -62,7 +62,7 @@ The native checks use Go with the race detector. Emulator tests require `zbarimg
 
 Before packaging, review the [open release checklist](release-checklist.md) for outstanding PengVIn feedback.
 
-After packaging on Linux x86-64, run `python3 scripts/test-native.py --packaged` with `zbarimg` installed. This exercises the release relay on loopback, checks its APK against the release file, decodes all three QR images and verifies the download URL, pairing countdowns, the Android certificate fingerprint, code replacement and single-use pairing.
+After packaging on Linux x86-64, run `python3 scripts/test-native.py --packaged` with `zbarimg` and JDK 17 installed. This exercises the release relay on loopback, checks its APK against the release file, decodes all three QR images and verifies the download URL, pairing countdowns, the Android certificate fingerprint, code replacement and single-use pairing. It runs the [Android delivery test](../android/tests/transport/DeliveryTest.java) against the packaged relay with separate delays in the game fixture and the phone polling loop.
 
 Run `python3 scripts/test-setup.py` with Chromium, ChromeDriver and `zbarimg` to exercise the [packaged setup pages](setup-41.md) with a temporary browser profile. It checks keyboard access, copying and replacement of an Android code while the private link is visible. The signed [sharing fixture](../android/tests/share_emulator.py) compares the desktop link with the QR and enters it in Android Setup.
 

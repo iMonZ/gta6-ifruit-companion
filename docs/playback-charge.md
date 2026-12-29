@@ -2,6 +2,8 @@
 
 **Sharing raised median sampled discharge current by 87 to 143 mA in these four trials.** The extra charge consumed by mirroring remains unresolved. None of the local playback windows had two charge decreases, so subtracting their gauge readings from the sharing readings would be misleading.
 
+The [build 53 repeat](delivery.md#power-and-cleanup) captured a one-step difference on Fold7 with PengVIn and detected a mid-session change to USB power on REDMAGIC.
+
 ## Two-minute comparison
 
 Each current column shows the median magnitude of 25 instantaneous readings in mA, followed by the middle half of the samples. Differences use the unrounded medians. These are whole-phone samples. The gauge can repeat readings, so the 25 samples are not independent. Charge columns show mAh and the number of counter decreases in parentheses. A dash means too few changes.

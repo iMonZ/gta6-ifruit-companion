@@ -32,6 +32,7 @@ type packetVideo struct {
 	rx, tx   cipher.AEAD
 	assembly pictureAssembly
 	needIDR  bool
+	delivery *deliveryStats
 }
 
 func videoCipher(key []byte) (cipher.AEAD, error) {
@@ -78,6 +79,9 @@ func (a *androidRelay) offerVideo(r *http.Request, id string) string {
 	}
 	_ = conn.SetReadBuffer(2 << 20)
 	v := &packetVideo{conn: conn, id: id, peer: peer, rx: rx, tx: tx, needIDR: true}
+	if values := r.Header.Values("X-iFruit-Delivery"); len(values) == 1 && values[0] == "1" {
+		v.delivery = new(deliveryStats)
+	}
 	a.udp = v
 	go a.receiveVideo(v)
 	return hex.EncodeToString(key)
@@ -129,9 +133,16 @@ func (p *pictureAssembly) add(number uint64, index uint32, data []byte) ([]byte,
 // Feedback uses the independent return key and is sent only once per
 // complete picture. Frame zero is a one-time authenticated reachability test.
 func (v *packetVideo) reply(n uint64, code int) {
-	var packet [30]byte
+	var packet [54]byte
 	binary.BigEndian.PutUint64(packet[:], n)
-	out := v.tx.Seal(packet[:12], packet[:12], []byte{byte(code >> 8), byte(code)}, nil)
+	var status [26]byte
+	binary.BigEndian.PutUint16(status[:], uint16(code))
+	payload := status[:2]
+	if v.delivery != nil && n != 0 && code == http.StatusNoContent {
+		v.delivery.put(status[2:])
+		payload = status[:]
+	}
+	out := v.tx.Seal(packet[:12], packet[:12], payload, nil)
 	_, _ = v.conn.WriteToUDPAddrPort(out, v.peer)
 }
 
@@ -141,6 +152,7 @@ func (v *packetVideo) reply(n uint64, code int) {
 type videoPicture struct {
 	number, stamp uint64
 	unit          []byte
+	assembled     time.Time
 }
 
 // Assume every predicted picture may be a reference. At 30 fps a burst
@@ -200,6 +212,9 @@ func (a *androidRelay) publishVideo(v *packetVideo, q *videoInbox, done <-chan s
 			gap := p.number != previous+1
 			previous = p.number
 			code := a.deliverVideo(v, p.unit, p.stamp, gap)
+			if code == http.StatusNoContent && v.delivery != nil {
+				v.delivery.accept(p, time.Now())
+			}
 			v.reply(p.number, code)
 			if code != http.StatusNoContent && code != http.StatusResetContent {
 				v.conn.Close()
@@ -256,7 +271,7 @@ func (a *androidRelay) receiveVideo(v *packetVideo) {
 			continue
 		}
 		_ = v.conn.SetReadDeadline(time.Now().Add(3 * time.Second))
-		q.push(videoPicture{seq, v.assembly.stamp, unit})
+		q.push(videoPicture{seq, v.assembly.stamp, unit, time.Now()})
 	}
 }
 

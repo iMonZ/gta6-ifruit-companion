@@ -34,6 +34,10 @@ If you see **Too few battery changes**, a flat reading can mean the gauge update
 
 The **Session** line for each transport shows how many timed acceptances took longer than 250 ms and the longest wait. It includes delays from the beginning of the share, even after the recent samples have rolled over. Unanswered uploads have no measured delay.
 
+**Game response gaps · UDP** appears when the desktop and phone both support it. Compare it with **Relay feedback**. A long feedback wait can occur while the game keeps accepting pictures. A long game response gap means there was a pause between successful game replies. The report shows the capture and relay input intervals for that same pair, plus how long the second picture spent on the desktop through the game reply. These numbers overlap. Avoid adding them together.
+
+If a moving picture stutters, check whether the capture interval was already long. If capture stayed regular but relay input slowed down, try **TCP only** on the same scene. If assembly to game reply took most of the time, check desktop load. The [delivery measurements](../docs/delivery.md) explain what missing replies, static screens and dropped frames can hide. Neither clock shows when a picture reached your display.
+
 The report separates JPEG, TLS video and encrypted UDP video. Counts cover the session. Median and p95 use up to the latest 256 samples per measurement. The report stores no pixels, text, server addresses or pairing secrets.
 
 ## Live display

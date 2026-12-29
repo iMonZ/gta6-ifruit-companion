@@ -72,7 +72,7 @@ final class ShareWire {
         if (n > LIMIT) throw new IOException("Frame too large");
         output.write(("POST /api/share/" + action + headers
                 + ("avc".equals(action) ? "video/avc" : "image/jpeg")
-                + (offer ? "\r\nX-iFruit-Datagram: 1" : "")
+                + (offer ? "\r\nX-iFruit-Datagram: 1\r\nX-iFruit-Delivery: 1" : "")
                 + (stamp > 0 ? "\r\nX-iFruit-Frame-Ms: " + stamp : "")
                 + "\r\nContent-Length: " + n + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
         if (n > 0) output.write(data);
