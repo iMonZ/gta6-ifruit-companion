@@ -318,7 +318,7 @@ Leave Android open on **Waiting for the game…**. It waits for the game and vid
 
 | What you see | What to try |
 | --- | --- |
-| Blank game window before the menu on Vodka or Bogdy | Check `vise.log` beside the game executable for `loaded plugin 'ifruit-companion.asi'`. If the log stops at `game ui map sprites: ready` before the plugin loads, save a copy of the log. Once the game has fully closed, try starting it again with the same settings. Keep your pairing and saves. See the [startup observations](selection-wake.md#setup-and-controls). |
+| Blank game window before the menu on Vodka or Bogdy | Run the [read-only startup check](vise-startup.md) from the extracted VISE ZIP. If the log stops at map sprite setup, keep a private copy. Once the game closes, retry with the same settings. Keep your pairing and saves. |
 | No QR on the PC | After pairing, the browser usually stays closed. Open [desktop setup](http://127.0.0.1:18767/) while the game runs. Check port 18767, PengVIn's network permission and any old Python relay. |
 | Expired, replaced or used code | Choose **Pair Android securely** for the installed app or **Pair a browser** for a browser. Scan the fresh QR. |
 | Phone cannot connect | Check the selected PC address, firewall and port shown on the PC. See [Android connection help](#if-android-pairing-times-out). The defaults are TCP 8768 for web and TCP 9768 for secure Android, with optional UDP 9768 for video. On the handset, `127.0.0.1` points to the phone itself unless you set up forwarding. |

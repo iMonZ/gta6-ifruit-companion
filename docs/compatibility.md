@@ -62,6 +62,8 @@ The [guided setup and interruption tests](installer-recovery.md) used two manage
 
 The [mixed-case installer checks](installer-recovery.md#windows-names-and-redirected-output) covered the extracted ZIP in Linux Python and Windows Python under Wine. All 12 interrupted file changes across the four test profiles resumed. The [repeat packaging check](releasing.md#check-repeat-packaging) matched all nine asset checksums.
 
+The [startup check](vise-startup.md) distinguishes plugin loading, touch support and gamepad readiness. The two earlier stalls did not recur in 16 warm starts. Linux and Windows Python under Wine agreed on all 20 saved logs.
+
 The [installer tests](../vodka/asi/tests/installer.py) cover interrupted swaps, unrecognized plugins, changed files, corruption, symlinks, conflicting mods, unsupported hosts and retail image mismatch. Repeat with `python3 vodka/asi/tests/installer.py`.
 
 ## Additional runner results

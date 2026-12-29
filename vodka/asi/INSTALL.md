@@ -64,7 +64,18 @@ These settings affect the whole game and may reduce performance. The runner must
 
 ## Troubleshooting and removal
 
-Check `vise.log` for “Positional touch ready”, “iFruit 1.0.0 ready” and “iFruit virtual gamepad ready”. If no gamepad is available, enable SDL3 in Vodka. If the game cannot open the phone, check focus, menu and cutscene state. Check for another app using those ports if pairing is unavailable. Restart the game after changing plugins. Hot reload is unsupported.
+**Blank window or missing controls.** From the extracted ZIP, run the read-only check below. It also works with a manual install and while the game starts. Use the folder with the runner EXE and `vise.log`.
+
+- Windows users can run `py -3 install.py diagnose "C:\Games\Your runner"`.
+- On Linux or Proton run `python3 install.py diagnose "/path/to/runner"`.
+
+Check the UTC log time against your launch. For this build, look for `iFruit 1.0.0 ready` alongside the load confirmation. The report uses the latest startup header in the last 4 MiB and prints only known results. It cannot confirm a live connection. Missing, incomplete or changing logs can leave the result uncertain. Check again after loading. Guided setup and **status** include this check after the installation checks pass. Keep the game closed for those commands.
+
+- If the log ends at map sprite setup and the screen stays blank, keep a private copy of the log. Once the game closes, retry with the same settings. This message alone gives no cause. Keep your saves and pairing.
+- If the scan finished without confirming iFruit, check which plugins folder your launcher uses and whether the manager enabled the plugin.
+- A loaded plugin can still be waiting for the virtual gamepad. Check again in Story Mode. If gamepad injection is unavailable, enable SDL3 in Vodka and restart. If positional touch is unavailable, try the navigation buttons.
+
+If the game cannot open the phone, check focus, menu and cutscene state. Check for another app using those ports if pairing is unavailable. Restart the game after changing plugins. Hot reload is unsupported.
 
 Exit the game before disabling or removing this plugin in the manager. For a manual install remove just the ASI. Saved pairing data remains under `%LOCALAPPDATA%\larp\ifruit_companion.json` and its `.paired` and `.address` files. Keep these for upgrades. Removing them resets pairing for every Vodka companion using that configuration.
 

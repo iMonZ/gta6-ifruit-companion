@@ -69,6 +69,131 @@ class Installer(unittest.TestCase):
         self.assertNotIn("Traceback", result.stderr)
         return result.stdout if success else result.stderr
 
+    def log(self, *lines):
+        path = self.root / "ViSe.LoG"
+        lines = ("vise_core bootstrap started; version=0.9.8; root=PRIVATE",) + lines
+        path.write_bytes(b"".join(b"[INFO] " + line.encode() + b"\r\n" for line in lines))
+        return path
+
+    def test_diagnose_manual_install_and_last_launch_only(self):
+        self.target.write_bytes(b"manual")
+        self.bundle.unlink()
+        path = self.log("iFruit host: vodka.exe", "Positional touch ready",
+                        "iFruit 1.0.0 ready", "loaded plugin 'ifruit-companion.asi'",
+                        "iFruit virtual gamepad ready (SDL3 virtual)",
+                        "vise_core bootstrap started; version=0.9.8; root=PRIVATE",
+                        "game ui map sprites: ready")
+        before = path.read_bytes()
+        report = self.invoke("diagnose")
+        self.assertIn("map sprite setup", report)
+        self.assertNotIn("gamepad ready", report)
+        self.assertNotIn("PRIVATE", report)
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual(self.target.read_bytes(), b"manual")
+        self.assertFalse(self.vault.exists())
+
+    def test_diagnose_last_attachment_only(self):
+        self.log("iFruit host: vodka.exe", "Positional touch ready", "iFruit 1.0.0 ready",
+                 "loaded plugin 'ifruit-companion.asi'", "iFruit virtual gamepad ready (XInput hook)",
+                 "iFruit host: vodka.exe", "iFruit startup failed")
+        report = self.invoke("diagnose")
+        self.assertIn("iFruit startup failed", report)
+        self.assertNotIn("VISE loaded", report)
+        self.assertNotIn("gamepad ready", report)
+
+    def test_diagnose_window_starts_at_header(self):
+        path = self.log("loaded plugin 'ifruit-companion.asi'")
+        data = path.read_bytes()
+        window = data + b"x" * (4 * 1024 * 1024 - len(data) - 1) + b"\n"
+        path.write_bytes(b"old\n" + window)
+        self.assertIn("VISE loaded", self.invoke("diagnose"))
+        path.write_bytes(b"old " + window)
+        self.assertIn("No VISE startup header", self.invoke("diagnose"))
+
+    def test_diagnose_ready_control_failures_and_missing_gamepad(self):
+        for gamepad, expected in [("iFruit virtual gamepad ready (SDL3 virtual)", "gamepad ready"),
+                                  ("Gamepad injection unavailable. Enable SDL3 or XInput and restart.", "Enable SDL3"),
+                                  ("other plugin ready", "Gamepad readiness unconfirmed")]:
+            self.log("iFruit host: vodka.exe", "Positional touch ready", "iFruit 1.0.0 ready",
+                     "loaded plugin 'ifruit-companion.asi'", gamepad, "PRIVATE")
+            report = self.invoke("diagnose")
+            self.assertIn("iFruit 1.0.0", report)
+            self.assertIn("touch ready", report)
+            self.assertIn(expected, report)
+            self.assertNotIn("PRIVATE", report)
+        self.log("iFruit host: victory-amd.exe", "Positional touch unavailable",
+                 "iFruit 1.0.0 ready", "loaded plugin 'IFRUIT-COMPANION.ASI'")
+        self.assertIn("touch unavailable", self.invoke("diagnose"))
+
+    def test_diagnose_startup_and_missing_plugin(self):
+        self.assertIn("No vise.log", self.invoke("diagnose"))
+        for message in ("iFruit startup failed", "iFruit D3D12 initialization failed"):
+            self.log("iFruit host: vodka.exe", message,
+                     "plugin directory load complete: loaded=5, failed=1, plain=0")
+            self.assertIn(message, self.invoke("diagnose"))
+        self.log("plugin directory load complete: loaded=5, failed=0, plain=0")
+        self.assertIn("without confirming iFruit", self.invoke("diagnose"))
+        self.log("iFruit host: vodka.exe", "iFruit 1.0.0 ready")
+        self.assertIn("load unconfirmed", self.invoke("diagnose"))
+
+    def test_diagnose_log_independent_of_status(self):
+        self.invoke("install")
+        self.log("game ui map sprites: ready")
+        report = self.invoke("status")
+        self.assertIn("matches this package", report)
+        self.assertIn("map sprite setup", report)
+        self.assertIn("map sprite setup", self.guide(str(self.root) + "\n\n"))
+        self.assertEqual(self.target.read_bytes(), b"one")
+
+    def test_diagnose_shortcut_and_recovered_pad(self):
+        path = self.log("iFruit host: vodka.exe",
+                        "iFruit Companion: Pause Menu entry unavailable",
+                        "iFruit Companion: Shift+P pairing shortcut ready",
+                        "iFruit 1.0.0 ready", "loaded plugin 'ifruit-companion.asi'",
+                        "Gamepad injection unavailable. Enable SDL3 or XInput and restart.",
+                        "iFruit virtual gamepad ready (XInput hook)")
+        report = self.invoke("diagnose")
+        self.assertIn("Shift+P", report)
+        self.assertIn("gamepad ready", report)
+        self.assertNotIn("Enable SDL3", report)
+        self.assertIn("No installed plugin", self.invoke("status"))
+        self.invoke("install")
+        os.utime(path, (1500000000, 1500000000))
+        self.assertIn("predates", self.invoke("status"))
+
+    def test_diagnose_truncated_unrelated_and_overlong(self):
+        path = self.log("iFruit host: vodka.exe", "loaded plugin 'ifruit-companion.asi'")
+        previous = path.read_bytes()
+        path.write_bytes(previous + b"[INFO] vise_core bootstrap started; version=PRIVATE")
+        self.assertIn("Incomplete", self.invoke("diagnose"))
+        path.write_bytes(previous + b"x" * (4 * 1024 * 1024) + b"\n")
+        self.assertIn("No VISE startup header", self.invoke("diagnose"))
+        path.write_bytes(path.read_bytes() + previous)
+        self.assertIn("VISE loaded", self.invoke("diagnose"))
+        path.write_bytes(b"PRIVATE\xff[INFO] loaded plugin 'ifruit-companion.asi'\n")
+        report = self.invoke("diagnose")
+        self.assertNotIn("PRIVATE", report)
+        self.assertNotIn("VISE loaded", report)
+        path.unlink()
+        path.mkdir()
+        self.assertIn("Cannot read", self.invoke("diagnose"))
+        self.invoke("install")
+
+    @unittest.skipIf(os.name == "nt", "POSIX aliases and symbolic links")
+    def test_diagnose_skips_aliases_and_links(self):
+        path = self.log("iFruit host: vodka.exe", "loaded plugin 'ifruit-companion.asi'")
+        alias = self.root / "vise.log"
+        if alias.exists():
+            self.skipTest("case-insensitive filesystem")
+        alias.write_bytes(b"")
+        self.assertIn("Cannot read", self.invoke("status"))
+        alias.unlink()
+        outside = self.base / "private"
+        path.rename(outside)
+        alias.symlink_to(outside)
+        self.assertIn("Cannot read", self.invoke("diagnose"))
+        self.assertNotIn("VISE loaded", self.invoke("status"))
+
     def test_lifecycle(self):
         self.invoke("status")
         self.assertFalse(self.vault.exists())

@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 import re
 import stat
@@ -111,6 +112,104 @@ def preflight(root):
     print(f"Found {matches[0].name} and VISE {version}. Runtime compatibility requires a game test.")
 
 
+def startup_report(lines):
+    """Summarize the last bootstrap using known messages only. Never echo log text."""
+    last = next((i for i in range(len(lines) - 1, -1, -1)
+                 if lines[i].startswith(b"[INFO] vise_core bootstrap started")), None)
+    if last is None:
+        return ["No VISE startup header in the last 4 MiB. Check the runner folder and log level."]
+    session = [line[7:] for line in lines[last:] if line.startswith(b"[INFO] ")]
+    # A second attachment could be a hot reload. Never combine readiness
+    # markers across attachments, even within a single VISE process.
+    for i in range(len(session) - 1, -1, -1):
+        if session[i].startswith(b"iFruit host: "):
+            session = session[i:]
+            break
+
+    if b"iFruit D3D12 initialization failed" in session:
+        return ["iFruit D3D12 initialization failed. Check graphics setup and conflicting plugins."]
+    if b"iFruit startup failed" in session:
+        return ["iFruit startup failed. Check the runner, retail build and plugin conflicts in INSTALL.md."]
+
+    loaded = next((i for i, line in enumerate(session)
+                   if line.lower() == b"loaded plugin 'ifruit-companion.asi'"), None)
+    if loaded is None:
+        if session[0].startswith(b"iFruit host: ") or any(
+                line.startswith(b"iFruit ") and line.endswith(b" ready") for line in session):
+            return ["iFruit initialization started, load unconfirmed. Check the next VISE messages."]
+        if any(line.startswith(b"plugin directory load complete:") for line in session):
+            return ["VISE finished scanning plugins without confirming iFruit.",
+                    "Check the active plugins folder and whether the manager enabled the plugin."]
+        if lines[-1] == b"[INFO] game ui map sprites: ready":
+            return ["Log ends at VISE map sprite setup, before any confirmed iFruit load.",
+                    "If startup stays blank, save the log. Once the game closes, retry with the same settings.",
+                    "Keep your pairing and saves. The last message alone cannot identify the cause."]
+        return ["VISE startup recorded, iFruit load unconfirmed. Check again when loading finishes."]
+
+    version = next((line.decode("ascii") for line in session[:loaded]
+                    if re.fullmatch(rb"iFruit [0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5} ready", line)), None)
+    report = ["VISE loaded ifruit-companion.asi. " + (version or "iFruit readiness unconfirmed.")]
+    if b"iFruit Companion: Pause Menu entry unavailable" in session:
+        if b"iFruit Companion: Shift+P pairing shortcut ready" in session:
+            report.append("Pause Menu entry unavailable. Press Shift+P in the game for pairing.")
+        else:
+            report.append("Pause Menu entry unavailable. Check desktop setup on the PC.")
+    elif b"iFruit Companion: keyboard shortcut unavailable" in session:
+        report.append("Keyboard shortcut unavailable. Check the Pause Menu or desktop setup on the PC.")
+    if b"Positional touch unavailable" in session:
+        report.append("Positional touch unavailable. Try button navigation and check the game build.")
+    elif b"Positional touch ready" in session:
+        report.append("Positional touch ready.")
+    else:
+        report.append("Positional touch unconfirmed.")
+    if any(line.startswith(b"iFruit virtual gamepad ready (") for line in session):
+        report.append("Virtual gamepad ready.")
+    elif any(line.startswith(b"Gamepad injection unavailable.") for line in session):
+        report.append("Gamepad unavailable. Enable SDL3 or XInput and restart the game.")
+    else:
+        report.append("Gamepad readiness unconfirmed. Check again after entering Story Mode.")
+    return report
+
+
+def diagnose(root, target=None):
+    # Diagnostics are advisory. Missing, busy or rotated logs must never block
+    # status, repair or removal. Do not follow links or guess between aliases.
+    try:
+        check(plain(root, directory=True), "Missing folder.")
+        path = member(root, "vise.log")
+        if not plain(path):
+            print("No vise.log found. Check the runner folder after launching with VISE.")
+            return
+        limit = 4 * 1024 * 1024
+        with path.open("rb") as file:
+            info = os.fstat(file.fileno())
+            offset = max(0, info.st_size - limit)
+            # Include the preceding byte to recognize a line beginning
+            # exactly at the window boundary. Never parse a partial header.
+            file.seek(max(0, offset - 1))
+            data = file.read(limit + 1)
+            if offset:
+                data = data.partition(b"\n")[2]
+            end = os.fstat(file.fileno())
+        if (info.st_size, info.st_mtime_ns) != (end.st_size, end.st_mtime_ns):
+            print("VISE log changing. Check again after startup.")
+            return
+        stamp = datetime.fromtimestamp(info.st_mtime, timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        print(f"VISE log last modified {stamp}. Historical evidence only. Check the time against your launch.")
+        if target is not None:
+            if not plain(target):
+                print("No installed plugin. Any previous load belongs to an earlier installation.")
+            elif info.st_mtime_ns < target.stat().st_mtime_ns:
+                print("This log predates the installed plugin file. Launch again to check the current build.")
+        if data and not data.endswith(b"\n"):
+            print("Incomplete VISE log line. Check again after startup.")
+            return
+        for message in startup_report(data.splitlines()):
+            print(message)
+    except (OSError, ValueError, OverflowError):
+        print("Cannot read a unique regular vise.log. Check the folder, duplicate names and file access.")
+
+
 def write(path, data):
     # Always stage beside the destination. A half-written plugin must never load.
     file = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
@@ -191,6 +290,9 @@ def guide(target, current, previous, resume):
 
 
 def manage(action, root):
+    if action == "diagnose":
+        diagnose(root)
+        return
     check(action in ("status", "setup", "install", "remove", "rollback"), "Unknown action.")
     target, vault, receipt = locations(root)
     old = read(target) if plain(target) else None
@@ -222,6 +324,7 @@ def manage(action, root):
             verified_backup(vault, previous)
         print("Plugin:", "absent" if current is None else
               "matches this package" if current == EXPECTED else "different managed build")
+        diagnose(root, target)
         if action == "status":
             print("Managed SHA-256:", current or "absent")
             print("Package SHA-256:", EXPECTED)
@@ -299,7 +402,8 @@ if __name__ == "__main__":
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="backslashreplace")
     parser = argparse.ArgumentParser(description=__doc__, epilog="Run with no arguments for guided setup.")
-    parser.add_argument("action", choices=("status", "install", "rollback", "remove"))
+    parser.add_argument("action", choices=("status", "diagnose", "install", "rollback", "remove"),
+                        help="diagnose reads only the last VISE log, including for manual installs")
     parser.add_argument("folder", type=Path, help="Folder containing the runner EXE and VISE")
     try:
         if len(sys.argv) == 1:
