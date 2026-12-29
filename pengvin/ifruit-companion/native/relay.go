@@ -99,6 +99,7 @@ func (t *ticket) invalidate() {
 }
 
 type relay struct {
+	cameraPool    viewerPool
 	mobile        mobilePorts
 	creds         credentials
 	configPath    string
@@ -431,6 +432,7 @@ func (s *relay) connect(network, address string) {
 							}
 							flow.capture = capture
 						}
+						flow.attachBudget(&s.cameraPool, c.secure)
 						c.flow.Store(flow)
 					}
 					if tcp, ok := c.Conn.(*net.TCPConn); ok && flow.limitBuffer(c.secure) {

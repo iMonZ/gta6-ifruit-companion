@@ -21,6 +21,8 @@ func streamClient(conn net.Conn) *client {
 }
 
 type cameraFlow struct {
+	pool            *viewerPool
+	shared          atomic.Int64
 	capture         *captureStream
 	trace, adaptive bool
 	started         time.Time
@@ -58,11 +60,20 @@ func (f *cameraFlow) wrote(n int, begin, end time.Time) {
 	}
 }
 
-// Back off this viewer only. Never sleep in the game reader. A new route
+// Only secure timing-capable subscriptions can opt into a shared target.
+// A diagnostic flow created while pacing is disabled must remain passive.
+func (f *cameraFlow) attachBudget(pool *viewerPool, secure bool) {
+	if f != nil && f.adaptive && secure && os.Getenv("IFRUIT_CAMERA_SHARE") == "1" {
+		f.pool = pool
+	}
+}
+
+// Back off only after this viewer stalls. Never sleep in the game reader. A new route
 // always gets its first frame. Healthy streams retain the short burst path.
 func (f *cameraFlow) admit(now time.Time, size int, route, lastRoute string) bool {
 	f.input.Add(1)
 	block := f.lastBlock.Load()
+	rate := f.viewerRate(now, route, block)
 	if !f.adaptive || route == "" || block == 0 || now.Sub(f.started)-time.Duration(block) >= 3*time.Second {
 		f.next = time.Time{}
 		return true
@@ -71,9 +82,9 @@ func (f *cameraFlow) admit(now time.Time, size int, route, lastRoute string) boo
 		f.paced.Add(1)
 		return false
 	}
-	// Target 4 Mbit/s for three seconds after a slow socket write. Carry
+	// Apply the target for three seconds after a slow socket write. Carry
 	// at most one source interval of phase across uneven frame arrivals.
-	interval := min(100*time.Millisecond, max(33*time.Millisecond, time.Duration(size)*time.Second/500000))
+	interval := min(100*time.Millisecond, max(33*time.Millisecond, time.Duration(size)*time.Second/rate))
 	if route != lastRoute || now.Sub(f.next) >= interval {
 		f.next = now
 	}
@@ -83,6 +94,9 @@ func (f *cameraFlow) admit(now time.Time, size int, route, lastRoute string) boo
 
 func (f *cameraFlow) report() {
 	if f.trace {
+		if f.pool != nil {
+			log.Printf("camera shared=%d", f.shared.Load())
+		}
 		log.Printf("camera stream ms=%d input=%d replaced=%d stale=%d paced=%d selected=%d socketBytes=%d writes80ms=%d maxWriteUs=%d",
 			time.Since(f.started).Milliseconds(), f.input.Load(), f.replaced.Load(), f.stale.Load(), f.paced.Load(),
 			f.selected.Load(), f.bytes.Load(), f.blocked.Load(), f.maxWriteUs.Load())

@@ -5,27 +5,20 @@ from pathlib import Path
 from camera_overlay import overlay_build
 
 
-def build(binary):
-    edits = [
-        ('relay.go', 'type relay struct {', 'type relay struct {\n cameraPool viewerPool'),
-        ('relay.go', 'c.flow.Store(flow)',
-         'if flow != nil && c.secure && flow.adaptive { flow.pool = &s.cameraPool }\n c.flow.Store(flow)'),
-        ('camera_flow.go', 'type cameraFlow struct {',
-         'type cameraFlow struct {\n pool *viewerPool\n shared atomic.Int64'),
-        ('camera_flow.go', 'block := f.lastBlock.Load()',
-         'block := f.lastBlock.Load()\n rate := f.viewerRate(now, route, block)'),
-        ('camera_flow.go', 'time.Duration(size)*time.Second/500000',
-         'time.Duration(size)*time.Second/rate'),
-        ('stream.go', 'defer close(s.done)',
-         'defer close(s.done)\n if flow != nil { defer flow.leavePool() }'),
-        ('camera_flow.go', 'func (f *cameraFlow) report() {',
-         'func (f *cameraFlow) report() {\n if f.trace && f.pool != nil { '
-         'log.Printf("camera shared=%d", f.shared.Load()) }'),
-    ]
+def build(binary, *, switch=False):
+    # Only test relays can switch modes between subscriptions. Without
+    # --switch this reproduces the original always-enabled test binary.
+    selection = "liveBudgetSelected()" if switch else "true"
+    edits = [('relay.go', 'flow.attachBudget(&s.cameraPool, c.secure)',
+              'if flow != nil && c.secure && flow.adaptive && ' + selection +
+              ' { flow.pool = &s.cameraPool }')]
     overlay_build(binary, edits, 'camera_share')
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('binary', type=Path)
-    build(parser.parse_args().binary)
+    parser.add_argument('--switch', action='store_true',
+                        help='Read BENCH_TMPFS/viewer-budget once per timed HTTPS stream')
+    args = parser.parse_args()
+    build(args.binary, switch=args.switch)

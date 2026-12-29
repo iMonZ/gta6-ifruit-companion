@@ -15,6 +15,16 @@ PengVIn now uses the same timing model as Vodka for continuous turns. Try a slow
 
 The [Wi-Fi recording comparison](camera-wifi.md) found pauses longer than 250 ms in seven of eight phone clips. If you see pauses, close other viewers and try the same turn again. In [one Wi-Fi replay](camera-path.md), using a single viewer reduced the time spent on old pictures on both phones. For shots you want to keep, consider enabling the extra PC copy before recording.
 
+## Two phones on the same Wi-Fi
+
+For a take you want to keep, try one viewer first. If two Android phones need the camera at once, the native relay now has an experimental shared bandwidth setting. In [live tests](camera-share-live.md), it reduced long holds on Vodka at the cost of some recorded frames. PengVIn had longer worst pauses on both handsets.
+
+1. Close the game and its relay. In the environment that launches the native relay, set `IFRUIT_CAMERA_SHARE=1`. For an embedded relay set it in the game launcher’s environment. With a separately started relay set it on the relay process. Leave `IFRUIT_CAMERA_PACING` unset.
+2. Start the game and connect both phones using **Pair Android securely**. Record a short pan. Compare **Last clip → Details** on each phone.
+3. To return to ordinary per-viewer pacing, remove `IFRUIT_CAMERA_SHARE` and restart the game and relay. You can keep the same pairing.
+
+The shared target applies only while multiple secure camera subscriptions on the same route have recently stalled. A single viewer keeps the ordinary target. This setting leaves the Android tile stream, browser viewers and PC copy selection unchanged.
+
 ## Save a second video from the PC
 
 If a moving shot freezes in the saved movie, try **Also save a copy from the PC** in Android **Setup**. The option starts off. It requires [secure Android pairing](guide.md#scan-the-qr), build 34 or newer, a matching native relay and a game that sends timed camera pictures.

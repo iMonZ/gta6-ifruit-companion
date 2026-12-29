@@ -2,6 +2,8 @@
 
 **The test relay shortened pauses in recorded video overall. It did not consistently improve the live preview.** The recording spent less time holding pictures beyond 250 ms in all eight adjacent phone comparisons. Both phones had a longer worst pause and saved fewer changing pictures in total. Keep the per-viewer setting in the release build. For an important shot, close the other viewer and consider [saving a PC copy](camera-pro.md#save-a-second-video-from-the-pc).
 
+The [later live game comparison](camera-share-live.md) led to an opt-in native relay setting. The default remains per viewer.
+
 ## Recorded motion and live preview
 
 Each row combines four clips. The age columns average four per-window results. Age measures the latest picture at decoder handoff, including time spent holding an old picture. The starting point is the scheduled replay time. Screen scanout is outside this measurement.

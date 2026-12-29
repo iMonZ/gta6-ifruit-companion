@@ -57,6 +57,9 @@ func startStream(body io.ReadCloser, camera bool, flow *cameraFlow) *videoBody {
 	s := &videoBody{flow: flow, ReadCloser: body, pending: make(chan picture, capacity), done: make(chan struct{})}
 	go func() {
 		defer close(s.done)
+		if flow != nil && flow.pool != nil {
+			defer flow.leavePool()
+		}
 		defer close(s.pending)
 		r := bufio.NewReader(body)
 		var lastRoute string

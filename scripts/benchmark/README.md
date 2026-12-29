@@ -819,7 +819,7 @@ Use `--shift -40` through `--shift 40` in steps of 10 ms to check the effect of 
 
 ### Compare congested viewers sharing a budget
 
-Use two separate relays built from the same checkout and with the same Go build settings. [The builder](build_camera_share.py) uses the Go overlay mechanism and runs the native relay suite with the race detector. The desktop copy observes upstream pictures before network admission. The test relay shares a target only between recently congested, active, secure streams on the same timed route. This is a benchmark-only build.
+Use two separate relays built from the same checkout and with the same Go build settings. [The builder](build_camera_share.py) uses the Go overlay mechanism and runs the native relay suite with the race detector. The desktop copy observes upstream pictures before network admission. The test relay shares a target only between recently congested, active, secure streams on the same timed route. This builder enables sharing without the release relay’s opt-in environment variable.
 
 ```bash
 lab=$(mktemp -d)
@@ -832,3 +832,17 @@ python3 scripts/benchmark/camera_path.py --sharing --summary docs/camera-share.j
 Repeat the [desktop and router controls](#separate-desktop-delivery-from-wi-fi-delays) during all eight windows. Use both phones in every window. Alternate control (A) and shared (B) builds in the order A B B A B A A B. Keep normal pacing enabled and restart the relay, source and preview apps per trial. Use the same movie, 44 Hz source, camera settings and nominal 22-second duration. Collect the entire camera connection log through disconnect. Confirm the executable path before each recording.
 
 In the trace, set `mode` on both the window and phone rows to `default` or `shared`. Store both `paced` counts for the phone streams. The `sharing` array is empty for A. For B, use the two positive counts from `camera shared=` messages, in log order. These count input pictures evaluated while sharing, including pictures later skipped. They cover the full connection including warmup. They do not identify a handset. The local HTTP viewer should produce neither count. The paired CSV repeats the window total on both rows. See [results and limitations](../../docs/camera-share.md).
+
+### Live camera budget comparison
+
+Use [the live measurements](../../docs/camera-share-live.md) to check how the paired replay results carry over to real gameplay. Recalculate the per-clip data with
+
+```bash
+python3 scripts/benchmark/camera_share_live.py docs/camera-share-live.json.gz
+```
+
+For a new run, build the benchmark relay with `python3 scripts/benchmark/build_camera_share.py --switch "$lab/relay"`. Set `BENCH_TMPFS` to an absolute path to a private RAM directory and enable camera tracing. Keep both previews stopped while selecting the next mode. Write exactly `default` or `shared` to `$BENCH_TMPFS/viewer-budget` without a newline. The test binary reads it once per timed secure subscription. Missing or unexpected contents log `camera budget=unset` and use ordinary delivery. Reject that window. Check both budget log entries and both positive sharing counts for shared windows. The local observer stays on a separate HTTP loopback route.
+
+One phone replays the recorded input and fixed pans. Feed the other preview the same scheduled samples with both deltas zero. Check sample indices, completion, successful driver commands and zero observer commands before accepting either clip. Match the camera route and each queue publication against the desktop observer before removing route IDs. Preserve independent MP4 and queue presentation times. Run the [clip checks](clips.py), then track horizontal movement on decoded frames from 12.5 seconds onward using [translation](gyro_picture.py) with top edge 336, retrying at 24 if detail is insufficient. Mark failed steps as missing.
+
+The trace contains ordered windows with one source timeline and two phone logs each. The source triples hold publication time, receipt time and JPEG part size. Phone queue triples hold publication time, local admission time and requested presentation time. All times are relative microseconds. Motion triples hold the ending frame timestamp, horizontal displacement in pixels and count of successfully tracked points. An absent displacement has zero points. The analyzer counts timestamp disagreements over 100 microseconds separately. No absolute wall clock, pairing credentials, raw sensor input or game pictures are needed to reproduce the table.
