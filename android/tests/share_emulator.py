@@ -1,7 +1,6 @@
 """Verify Last stream in the signed app on a new Android 16 AVD, using only a local test grid."""
 import json
 import os
-import shlex
 import subprocess
 import tempfile
 import time
@@ -11,6 +10,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import emulator
+from camera_emulator import require_avd
 from emulator import APP, ROOT, adb, shell, tap, views, wait_for
 
 
@@ -67,14 +67,34 @@ def power(connected):
     wait_for(observed)
 
 
+def paste_link(value):
+    """Exercise Android Paste without putting the value in shell arguments."""
+    require_avd()
+    package = 'com.gta6.ifruit.testgrid'
+    subprocess.run([emulator.ADB, '-s', emulator.SERIAL, 'shell', '-T',
+                    f"run-as {package} sh -c 'mkdir -p files && cat > files/paste'"],
+                   input=value.encode(), check=True, timeout=10)
+    shell('am start -W -n ' + package + '/.PasteActivity')
+    wait_for(lambda: 'hostInput' in views())
+    tap(views()['hostInput'])
+    time.sleep(.5)
+    shell('input keycombination 113 29')  # Ctrl+A
+    shell('input keyevent KEYCODE_PASTE')
+    ui = views()
+    assert ui['hostInput'].get('text') == value, 'Paste did not preserve the full input'
+    assert ui['connectBtn'].get('text') == 'Review pairing link'
+    tap(ui['connectBtn'])
+
+
 def exercise(f, port, code, local, apk):
+    require_avd()
     shell('settings put secure immersive_mode_confirmations confirmed')
     shell('wm size 1080x2520')
     shell('wm dismiss-keyguard')
     with tempfile.TemporaryDirectory() as tmp:
         grid = Path(tmp) / 'grid'
-        subprocess.run(['bash', ROOT / 'android/tests/share-grid/build.sh', grid], check=True)
-        adb('install', '--no-incremental', grid / 'ShareGrid.apk')
+        subprocess.run(['bash', ROOT / 'android/tests/share-grid/build.sh', grid, '--emulator-paste'], check=True)
+        adb('install', '-t', '--no-incremental', grid / 'ShareGrid.apk')
     previous = os.getenv('IFRUIT_UPGRADE_FROM')
     adb('install', '--no-incremental', '-r', previous or apk)
     shell('pm grant', APP, 'android.permission.POST_NOTIFICATIONS')
@@ -157,14 +177,7 @@ def exercise(f, port, code, local, apk):
     tap(views()['manualSetup'])
     assert views()['hostInput'].get('text') == target.geturl()
     for value in ('ifruit://pair?host=invalid', fresh):
-        tap(views()['hostInput'])
-        time.sleep(.5)
-        shell('input keycombination 113 29')  # Ctrl+A
-        subprocess.run([emulator.ADB, '-s', emulator.SERIAL, 'shell'],
-                       input=('input text ' + shlex.quote(value) + '\n').encode(),
-                       stdout=subprocess.DEVNULL, check=True, timeout=12)
-        assert views()['connectBtn'].get('text') == 'Review pairing link'
-        tap(views()['connectBtn'])
+        paste_link(value)
         ui = views()
         assert not accepted()
         if value != fresh:

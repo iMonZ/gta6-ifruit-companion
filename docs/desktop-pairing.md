@@ -17,6 +17,8 @@ Each desktop QR response now carries an independent identifier. Setup sends it b
 - `python3 scripts/test-setup.py --expiry` uses a temporary Chromium profile. Keyboard navigation reached the private link and selected its contents. The text matched the decoded QR image. Copy succeeded. At 320 CSS pixels wide, both link buttons were at least 44 pixels high and the page fit without horizontal scrolling. A second issuance cleared both the field and QR, and the old code failed. A separate 61-second wait verified expiry. The browser ticket remained usable. Browser setup also worked with Android disabled.
 - `python3 android/tests/share_emulator.py` used a disposable Android 16 emulator, the signed build 51 APK and a source-built relay with a simulated game. The test compared the link with the QR pixels, rejected malformed input and checked that the relay waited for confirmation before accepting a pasted link. This loopback fixture uses ADB reverse.
 
+The emulator check now uses Android's Paste action. Typing the link one character at a time can lose input under load. The test compares the full field with the original before tapping **Review pairing link**. Only the grid built with `--emulator-paste` includes the clipboard fixture. That grid is marked test-only and runs on a disposable emulator. The default and loopback builds omit the fixture.
+
 ## Packaged game checks
 
 On December 28, 2026 the local build produced the same nine release files in UTC and Pacific/Honolulu. These checks identify the tested packages by SHA-256.
@@ -39,4 +41,17 @@ We ran this check in isolated profiles with the in-game camera open. The PengVIn
 
 The first Vodka failure did not record input length, so its cause is unresolved. For the successful Vodka run a temporary app placed the desktop text on the emulator clipboard. The automation checked the text twice before tapping **Review pairing link**. The desktop link never appeared in the test report. The emulator and clipboard fixture were discarded after the run. Both isolated game installations were restored, and all 108 live save hashes matched.
 
-These runs checked setup and reconnection. They did not measure physical handset Wi-Fi performance, test a cross-device clipboard service or exercise the new link on the Fold7, REDMAGIC or Bogdy. Browser checks used Chromium. Screen-reader announcements and other browsers still need hands-on checks.
+## Fold7 over router Wi-Fi
+
+The Fold7 paired and reconnected in both games on December 28, 2026. Each run started with an empty preview installation and a new Chromium profile. The PC showed the private link on the packaged relay's setup page. We sent the text to the phone through wireless ADB and checked all 161 characters against the original before tapping **Review pairing link**. The PC still showed an unused code while Android displayed the correct HTTPS address. **Pair this phone** cleared the desktop link and opened the live game viewfinder.
+
+| Runner | First connection | After force-stop and normal launch |
+| --- | --- | --- |
+| PengVIn 0.3.3 on Linux | Live viewfinder over Wi-Fi | Reconnected without another code |
+| Stock Vodka under Proton with VISE 0.9.8 | Live viewfinder over Wi-Fi | Reconnected without another code |
+
+For each connection the phone's route to the PC used `wlan0`, and the PC had an established connection on the Android listener from that Wi-Fi address. ADB forward and reverse lists were empty. We compared the running PengVIn helper and Vodka plugin to the packaged files and checked the plugin was loaded. The two temporary installations were removed after their runs. Package inventories and iFruit movie lists matched afterward. We restored both isolated game profiles and verified the 108 live save hashes.
+
+The [side-by-side preview](development.md#side-by-side-android-checks) used package `com.gta6.ifruit.preview` with its own signing key. The code, resource table and other app assets matched the pinned build 51 byte for byte. The compiled manifest differed only in package name and explicit qualification of relative component names. The APK used on the Fold7 had SHA-256 `4477ebaa3e0c701590863387b52a59694bf77fdef561a01e68b5412415ce0802`. Rebuilding with a fresh test key changes the APK hash.
+
+These are functional checks with one successful pairing per runner on the Fold7. They do not measure latency or reliability over time. The physical runs used simulated text input and left the phone clipboard alone. Android Paste was checked in emulation. The release-signed identity, cross-device clipboard services, other browsers and screen-reader announcements still need physical checks. REDMAGIC was locked during this session. Neither REDMAGIC nor Bogdy has been qualified for this new setup path.

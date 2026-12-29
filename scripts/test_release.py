@@ -11,6 +11,7 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
+import handset_preview
 import release
 
 
@@ -62,6 +63,39 @@ class ReleaseTests(unittest.TestCase):
         Path("SHA256SUMS.txt").write_text("")
         with self.assertRaisesRegex(SystemExit, "checksum"):
             release.verify()
+
+
+class HandsetPreviewTests(unittest.TestCase):
+    def test_payload_requires_matching_bytecode_and_resources(self):
+        def sample(**entries):
+            path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "sample.apk"
+            with zipfile.ZipFile(path, "w") as z:
+                for name, value in entries.items():
+                    z.writestr(name, value)
+            return handset_preview.payload(path)
+
+        files = {"classes.dex": b"code", "resources.arsc": b"table",
+                 "AndroidManifest.xml": b"source", "res/raw/tone.wav": b"asset"}
+        expected = sample(**files)
+        signed = {"AndroidManifest.xml": b"renamed", "META-INF/MANIFEST.MF": b"entries",
+                  "META-INF/ANDROID.SF": b"signature", "META-INF/ANDROID.RSA": b"cert"}
+        self.assertEqual(expected, sample(**(files | signed)))
+        for name in ("classes.dex", "classes2.dex", "resources.arsc", "res/raw/tone.wav",
+                     "META-INF/services/service"):
+            self.assertNotEqual(expected, sample(**(files | {name: b"changed"})))
+        with self.assertRaisesRegex(SystemExit, "Missing Android payload"):
+            sample(**{"AndroidManifest.xml": b"only"})
+
+    def test_only_package_and_relative_names_change(self):
+        original = ('A: package="com.gta6.ifruit" (Raw: "com.gta6.ifruit")\n'
+                    'A: android:name(0x01010003)=".Main" (Raw: ".Main")\n'
+                    'A: android:taskAffinity(0x01)="com.gta6.ifruit.incoming"')
+        expected = ('A: package="com.gta6.ifruit.preview" (Raw: "com.gta6.ifruit.preview")\n'
+                    'A: android:name(0x01010003)="com.gta6.ifruit.Main" (Raw: "com.gta6.ifruit.Main")\n'
+                    'A: android:taskAffinity(0x01)="com.gta6.ifruit.incoming"')
+        self.assertEqual(handset_preview.expected_manifest(original), expected)
+        with self.assertRaisesRegex(SystemExit, "manifest package"):
+            handset_preview.expected_manifest(expected)
 
 
 class SourceArchiveTests(unittest.TestCase):

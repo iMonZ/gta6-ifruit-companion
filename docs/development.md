@@ -74,6 +74,18 @@ The optional Vodka check stages the patch and cross-compiles with `cargo-xwin`. 
 
 For live testing, use a disposable save copy. Connect during loading, watch readiness, request wake at its first eligible transition and decode the stream. Stow, reopen and repeat through pause and resume. Verify that losing focus, disconnecting or stowing does not inject an extra Up.
 
+### Side-by-side Android checks
+
+To check the [private link workflow](desktop-pairing.md#fold7-over-router-wi-fi) without replacing an existing Android installation, build a separate local test APK. Use a new filename outside the release folder.
+
+```sh
+python3 scripts/handset_preview.py /path/to/new-preview.apk
+```
+
+The [builder](../scripts/handset_preview.py) uses the Android SDK and JDK selected for the normal Android build. It works in a temporary directory, ignores `KEYSTORE`, generates a disposable key and never installs anything. It verifies the pinned app's release signer and version. Before writing the output it compares the compiled manifests, allowing the separate package ID and expanded component names, and compares every app entry outside the manifest and signing metadata. If those checks fail, confirm that the pinned APK matches the source and build tools.
+
+Use only a test device where `com.gta6.ifruit.preview` is absent. Remove only the preview created for that test. The preview uses its own preferences and signing identity. Verify in-place upgrades separately on a disposable emulator with the [actual signed APK](camera-signed.md).
+
 ## Source guide
 
 | Directory | Contents |
