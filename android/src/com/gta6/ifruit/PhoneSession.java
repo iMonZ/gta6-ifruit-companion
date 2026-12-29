@@ -58,6 +58,7 @@ final class PhoneSession {
     private volatile long fruitBowlRetryAt;
     private boolean fruitBowlAimActive; // command executor only
     private long stillSince;
+    private long missingViewerSince, previousDriveDeadline;
     private int lastCounter = -1;
     private boolean fruitBowlFramesAdvancing;
 
@@ -306,6 +307,23 @@ final class PhoneSession {
         // latch lastFrame on a hidden phone or on the previous session's stow.
         if (s.batchInput) return s.phoneVisible && !s.stowing;
         return lastFrame != 0 || (s.unlocked && s.phoneVisible && fruitBowlFramesAdvancing);
+    }
+
+    // The host can keep sending fresh vehicle status while never attaching
+    // a video viewer. Give it the normal reconnect interval before handing
+    // its authenticated socket back to standby. Never cancel a sent wake.
+    boolean returnToDashboard(CompanionClient.Status s, long now) {
+        long deadline = s.driveDeadline();
+        if (!active || client.authHeader == null || phoneWasOpen() || wakeSent
+                || s.viewer || s.phoneVisible || s.stowing
+                || !s.followCapable || !s.driveCapable || !s.gameHooked || !s.nativeControls()
+                || s.promptPresent || s.callHandoff || deadline <= now) {
+            previousDriveDeadline = 0;
+            return false;
+        }
+        if (now >= previousDriveDeadline) missingViewerSince = now;
+        previousDriveDeadline = deadline;
+        return now - missingViewerSince >= STATUS_TIMEOUT_MS;
     }
 
     // Called on the UI thread. A video timeout after the first frame is never a wake command.

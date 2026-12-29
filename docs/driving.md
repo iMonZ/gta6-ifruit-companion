@@ -20,9 +20,13 @@ On the cover screen, look beside the speed for the next action. A bent arrow mea
 
 ![Fold7 cover preview showing 29 mph, keep left in 459 ft, 0.76 mi remaining](images/drive-cover.png)
 
-With at least 540 dp of available panel width, speed and guidance sit on opposite sides of a clear centre strip. The standby buttons also split into two pairs on a wide screen. In short windows, the panel shrinks vertically and Share moves beside the other actions when space permits. With large text on a narrow screen, the remaining distance can occupy two lines. The example below shows the inner layout in the emulator. Both examples use test readings.
+With at least 540 dp of available panel width, speed and guidance sit on opposite sides of a clear centre strip. The standby buttons also split into two pairs on a wide screen. In short windows, the panel shrinks vertically. If two rows would crowd the dashboard, **Share to game** shortens to **Share** and sits beside Messages, Gallery and Setup. The screen reader label stays **Share to game**. With large text on a narrow screen, the remaining distance can occupy two lines. The example below shows the inner layout in the emulator. Both examples use test readings.
 
 ![Wide emulator preview showing 45 mph, turn right in 0.31 mi, 1.07 mi remaining](images/drive-inner.png)
+
+### When a call or timed message arrives
+
+The call or message takes the place of the driving panel. In a small window the standby shortcuts and the wake hint may also disappear to leave room for the response buttons. For a long message, scroll its body to read the rest. After the prompt ends, the shortcuts return and the dashboard shows the latest valid reading. If the route has expired, the panel waits for fresh data.
 
 ## How to read the numbers
 
@@ -38,6 +42,8 @@ The [road observer](../pengvin/ifruit-companion/src/gps.rs) uses the GPS layout 
 
 ## Verification
 
+The [physical Fold7 check](drive-fold.md) covers cover-to-inner transitions, a failed video wake and the compact layout. If a wake attempt cannot get a viewer while fresh driving data continues to arrive, leave the app open. The dashboard can resume after about four seconds. To try again, use **Tap to wake**.
+
 [Switching vehicles](vehicle-switch.md) covers a pickup and a semi, interrupted guidance and the speed estimate on both runners. [Build 42 checks](standby-drive.md) cover driving with notifications denied, connection loss, exiting and re-entering a vehicle, and the two handset layouts.
 
 Run `bash scripts/check.sh` from the project root. To exercise the packaged Android build, sync the signed APK and run the following in a disposable Android 16 emulator. Use a Python interpreter with Pillow installed. The examples use the system interpreter on the test host.
@@ -47,7 +53,10 @@ IFRUIT_TEST_BUNDLED_APK=1 /usr/bin/python3 android/tests/dashboard_emulator.py
 IFRUIT_TEST_BUNDLED_APK=1 /usr/bin/python3 android/tests/dashboard_emulator.py --foreground
 IFRUIT_TEST_BUNDLED_APK=1 /usr/bin/python3 android/tests/dashboard_emulator.py --fold
 IFRUIT_TEST_BUNDLED_APK=1 /usr/bin/python3 android/tests/dashboard_emulator.py --large-text
+IFRUIT_TEST_BUNDLED_APK=1 /usr/bin/python3 android/tests/dashboard_emulator.py --compact
 ```
+
+To check a dashboard upgrade, set `IFRUIT_UPGRADE_FROM` to the absolute path of a previous signed APK that supports the foreground dashboard, such as build 46. Run the `--compact` or `--foreground` command. The test pairs the older app, selects miles, installs the newer APK over it and opens it without supplying credentials again.
 
 The emulator uses a local relay with synthetic status. It exercises changes to the usable window, accessibility labels, waypoint replacement, arrival, leaving and re-entering a vehicle, a legacy host, and stale data. Its display sizes simulate narrow and wide windows. It cannot verify a physical hinge, game coordinates or the accuracy of a speed measurement.
 

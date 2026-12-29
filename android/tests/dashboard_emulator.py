@@ -1,5 +1,6 @@
 """Run the dashboard against synthetic vehicle status through a real disposable relay and AVD."""
 import argparse
+import os
 import re
 import socket
 import threading
@@ -284,20 +285,99 @@ def exercise(f, port, code, local, apk, *, fold=False, large_text=False):
     print('Expired driving data cleared on standby and in notifications', flush=True)
 
 
-def foreground(f, port, code, local, apk):
+def check_prompt(ui, actions, image, density):
+    assert 'driveInfo' not in ui
+    scale = density / 160
+    right = 0
+    for key in actions:
+        node = ui[key]
+        assert node.get('clickable') == 'true' and node.get('enabled') == 'true'
+        box = list(map(int, re.findall(r'-?\d+', node.get('bounds'))))
+        x, y, r, b = box
+        assert right <= x < r <= image.width and 0 <= y < b <= image.height, (key, box)
+        assert min(r - x, b - y) >= round(48 * scale), (key, box)
+        # Accept has dark text on lavender. Ignore rounded corners where
+        # the underlying card could otherwise be mistaken for its label.
+        crop = image.crop(box).convert('L')
+        if key == 'offerAccept':
+            margin = crop.width // 4
+            crop = crop.crop((margin, 4, crop.width - margin, crop.height - 4))
+            label = crop.point(lambda x: 255 if x < 90 else 0).getbbox()
+        else:
+            label = crop.point(lambda x: 255 if x > 210 else 0).getbbox()
+        assert label and label[2] - label[0] > 20 * scale and label[3] - label[1] > 7 * scale, (key, label)
+        assert 0 < label[1] < label[3] < crop.height, (key, label)
+        right = r
+
+
+def compact_prompts(f, panel, no_service):
+    """Push call and message interruptions through the one foreground socket."""
+    shell('settings put system font_scale 2.0')
+    for i, size in enumerate(('960x840', '1080x960', '1728x930')):
+        shell(f'wm size {size}; wm density 480')
+        time.sleep(2)
+        panel('Turn right in 494 m')
+        screen = emulator.screenshot()
+        assert screen.size == tuple(map(int, size.split('x')))
+        capture('compact-route-' + size)
+        ui = views()
+        boxes = check_actions(ui, 480, screen, split=i == 2)
+        # Bounds can extend below a clipping parent. Check vertical ink
+        # alignment too, since a partial first line is still visible there.
+        for box in boxes:
+            glyphs = screen.crop(box).convert('L').point(lambda x: 255 if x > 198 else 0).getbbox()
+            assert glyphs and abs(glyphs[1] + glyphs[3] - (box[3] - box[1])) < 36, (box, glyphs)
+        bottom = int(re.findall(r'\d+', ui['driveInfo'].get('bounds'))[-1])
+        assert bottom < min(y for _, y, _, _ in boxes)
+        assert not f.events, f.events
+        f.live_prompt = dict(phone_call=dict(id=311+i, revision=1, phase='ringing',
+                                             name='Harbor', remaining_ms=1600))
+        wait_for(lambda: 'callName' in views())
+        capture('compact-call-' + size)
+        ui = views()
+        check_prompt(ui, ('callDecline', 'callAnswer'), emulator.screenshot(), 480)
+        assert ui['callPhase'].get('text') == 'Incoming call'
+        tap(ui['callDecline'])
+        wait_for(lambda: f.events)
+        assert f.events == [('/api/ws', dict(t='phone_call', call_id=311+i, revision=1, action='decline'))], f.events
+        f.events.clear()
+        f.live_prompt = dict(phone_offer=dict(id=411+i, revision=1, app='TRAP', name='María',
+                                              body='Meet at the marina?', seconds=42, remaining_ms=1300))
+        wait_for(lambda: 'offerName' in views())
+        capture('compact-offer-' + size)
+        ui = views()
+        check_prompt(ui, ('offerDecline', 'offerLater', 'offerAccept'), emulator.screenshot(), 480)
+        assert 'offerBody' in ui and ui['offerTime'].get('text') == '42s left'
+        tap(ui['offerLater'])
+        wait_for(lambda: f.events)
+        f.live_prompt = {}
+        panel('Turn right in 494 m')
+        assert f.events == [('/api/ws', dict(t='phone_offer', offer_id=411+i, revision=1, action='later'))], f.events
+        f.events.clear()
+        print('Route, call, offer and resumed guidance', size, flush=True)
+    shell('wm density 420')
+    posture(True)
+    panel('Turn right in 494 m')
+    check_actions(views(), 420, emulator.screenshot(), split=True)
+    no_service()
+    assert not f.events
+
+
+def foreground(f, port, code, local, apk, *, compact=False):
     """No notification grant, foreground service, second connection or wake input."""
     shell('settings put secure immersive_mode_confirmations confirmed')
     shell('wm density 420')
     posture(False)
     shell('wm dismiss-keyguard')
-    adb('install', '--no-incremental', '-r', apk)
+    previous = os.getenv('IFRUIT_UPGRADE_FROM')
+    adb('install', '--no-incremental', '-r', previous or apk)
     adb('reverse', 'tcp:' + port, 'tcp:' + port)
     permission = 'android.permission.POST_NOTIFICATIONS'
     shell('pm revoke', APP, permission)
     shell('pm set-permission-flags', APP, permission, 'user-fixed')
     launch = ['am', 'start', '-W', '-n', APP + '/.MainActivity']
     f.ws = f.viewer = f.drive_dashboard = True
-    f.standby_notices = False  # Vodka
+    f.standby_notices = compact  # PengVIn prompts or Vodka dashboard only
     shell(*launch, '--es', 'host', 'http://127.0.0.1:' + port,
           '--es', 'token', 'fixture-0123456789', '--es', 'pin', '1234')
 
@@ -335,14 +415,14 @@ def foreground(f, port, code, local, apk):
     streams = f.streams
     route = dict(vehicle=True, distance=560, bearing=168, vehicle_mps=20,
                  road_m=1718, turn='right', turn_m=494, remaining_ms=3000)
-    data = route
+    f.drive = route
     stop = threading.Event()
 
     def send():
         while not stop.wait(.35):
-            if connected() and data is not None:
+            if connected() and f.drive is not None:
                 try:
-                    push_json(f, dict(emulator.Fixture.status(f), t='status', drive=data))
+                    push_json(f, dict(emulator.Fixture.status(f), t='status'))
                 except OSError:
                     pass
 
@@ -357,6 +437,27 @@ def foreground(f, port, code, local, apk):
     worker = threading.Thread(target=send, daemon=True)
     worker.start()
     try:
+        if previous:
+            panel('Turn right in 494 m')
+            tap(views()['driveInfo'])
+            panel('45 miles per hour. Turn right in 0.31 mi')
+            f.drive = None
+            shell('am', 'force-stop', APP)
+            wait_for(lambda: not connected())
+            adb('install', '--no-incremental', '-r', apk)
+            f.visible = f.viewer = True
+            shell(*launch)  # No pairing extras on the upgraded app.
+            stow()
+            f.drive = route
+            panel('45 miles per hour. Turn right in 0.31 mi')
+            assert not f.bad_auth and not f.events, f.events
+            tap(views()['driveInfo'])
+            panel('Turn right in 494 m')
+            streams = f.streams
+            print('Signed upgrade retained pairing, notification denial and miles', flush=True)
+        if compact:
+            compact_prompts(f, panel, no_service)
+            return
         panel('Turn right in 494 m')
         tap(views()['driveInfo'])
         for opened in (True, False):
@@ -364,24 +465,35 @@ def foreground(f, port, code, local, apk):
             panel('45 miles per hour. Turn right in 0.31 mi')
             check_actions(views(), 420, emulator.screenshot(), split=opened)
         print('Vodka standby kept guidance across a simulated fold with notifications denied', flush=True)
+        # Tap to wake with the game phone hidden and no viewer. The host
+        # can still provide live guidance even though it cannot show video.
+        assert not f.visible and not f.viewer
+        tap(views()['status'])
+        wait_for(lambda: f.streams > streams)
+        f.drive = dict(route, turn='keep_right', turn_m=140)
+        panel('Keep right in 459 ft')
+        assert views()['status'].get('text') == 'Tap to wake'
+        assert not f.events, f.events
+        streams = f.streams
+        print('Missing viewer returned to live guidance without a game command', flush=True)
         # Expire in place without disconnecting the socket.
-        data = None
+        f.drive = None
         time.sleep(3.5)
         assert 'driveInfo' not in views() and connected()
-        data = dict(route, turn='left', turn_m=90)
+        f.drive = dict(route, turn='left', turn_m=90)
         panel('Turn left in 295 ft')
-        data = None
+        f.drive = None
         old = f.ws_connection
         old.shutdown(socket.SHUT_RDWR)
         wait_for(lambda: old in f.ws_closed and 'driveInfo' not in views())
         wait_for(connected, timeout=15)
-        data = dict(route, turn='keep_left', turn_m=140)
+        f.drive = dict(route, turn='keep_left', turn_m=140)
         panel('Keep left in 459 ft')
-        data = dict(vehicle=False)
+        f.drive = dict(vehicle=False)
         wait_for(lambda: 'driveInfo' not in views())
         assert f.streams == streams and not f.events
         print('No stale route after silence, disconnect, reroute or exit', flush=True)
-        data = route
+        f.drive = route
         panel('Turn right in 0.31 mi')
         shell('input keyevent KEYCODE_HOME')
         wait_for(lambda: not connected())
@@ -417,8 +529,11 @@ if __name__ == '__main__':
     variant.add_argument('--large-text', action='store_true', help='exercise 200% text and touch bounds')
     variant.add_argument('--fold', action='store_true', help='exercise the disposable foldable AVD')
     variant.add_argument('--foreground', action='store_true', help='test without notification permission')
+    variant.add_argument('--compact', action='store_true', help='test prompts in short, narrow windows')
     args = parser.parse_args()
-    if args.foreground:
+    if args.compact:
+        emulator.main(lambda *params: foreground(*params, compact=True), profile='pixel_9_pro_fold')
+    elif args.foreground:
         emulator.main(foreground, profile='pixel_9_pro_fold')
     elif args.fold:
         emulator.main(lambda *params: exercise(*params, fold=True), profile='pixel_9_pro_fold')

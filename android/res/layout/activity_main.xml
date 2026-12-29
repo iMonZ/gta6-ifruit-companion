@@ -119,7 +119,7 @@
                     android:layout_weight="0" android:layout_width="wrap_content"
                     android:paddingHorizontal="16dp" android:minHeight="48dp"
                     android:text="Share to game" android:maxLines="1"
-                    android:autoSizeTextType="uniform" android:autoSizeMinTextSize="10sp"
+                    android:autoSizeTextType="uniform" android:autoSizeMinTextSize="10dp"
                     android:autoSizeMaxTextSize="15sp" android:autoSizeStepGranularity="1sp"/>
                 <LinearLayout android:id="@+id/standbyLinks" style="@style/Row">
                     <Button android:id="@+id/standbyMessages" style="@style/StandbyLink"

@@ -100,8 +100,19 @@ final class PromptControls {
         for (View button : buttons) cancel(button);
     }
 
-    void resize(int width) {
+    void resize(int width, boolean focusPrompt) {
+        wakeHint.setVisibility(focusPrompt ? View.GONE : hasCall() ? View.INVISIBLE : View.VISIBLE);
         interrupt();
+        // Density changes can retain the activity. The XML height is in
+        // pixels from inflation and can fall below 48dp on the new display.
+        int height = Math.round(52 * root.getResources().getDisplayMetrics().density);
+        for (View button : buttons) {
+            ViewGroup.LayoutParams params = button.getLayoutParams();
+            if (params.height != height) {
+                params.height = height;
+                button.setLayoutParams(params);
+            }
+        }
         for (View card : new View[]{callCard, offerCard}) {
             ViewGroup.LayoutParams params = card.getLayoutParams();
             params.width = width;
@@ -132,7 +143,6 @@ final class PromptControls {
                 decline.setVisibility(prompt.phase == PhonePrompt.Phase.RINGING ? View.VISIBLE : View.GONE);
                 cancelCall.setVisibility(prompt.phase == PhonePrompt.Phase.DIALING ? View.VISIBLE : View.GONE);
                 hangup.setVisibility(prompt.phase == PhonePrompt.Phase.CONNECTED ? View.VISIBLE : View.GONE);
-                wakeHint.setVisibility(View.INVISIBLE);
                 callCard.setVisibility(View.VISIBLE);
             }
             changed.run();
@@ -160,7 +170,6 @@ final class PromptControls {
     private void resetCards() {
         callCard.setVisibility(View.GONE);
         offerCard.setVisibility(View.GONE);
-        wakeHint.setVisibility(View.VISIBLE);
         name.setText("");
         phase.setText("");
         offerApp.setText("");

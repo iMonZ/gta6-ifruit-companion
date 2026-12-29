@@ -16,7 +16,7 @@ final class StandbyNotices implements WsClient.Listener {
     private final View card, date, brand, spacer, column;
     private final TextView name, body, clock;
     private final LinearLayout actions, links;
-    private final View share;
+    private final TextView share;
     private int safeX, safeTop, safeBottom;
     private final ImageView icon;
     private final PhoneAudio audio;
@@ -69,6 +69,11 @@ final class StandbyNotices implements WsClient.Listener {
         date = standby.findViewById(R.id.standbyDate);
         clock = standby.findViewById(R.id.standbyClock);
         brand = standby.findViewById(R.id.standbyBrand);
+        // The foreground window can be shorter than screenHeightDp after a
+        // resize. Re-evaluate against its actual bounds once layout settles.
+        column.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (r - l != or - ol || b - t != ob - ot) resize();
+        });
         card.setOnClickListener(v -> {
             state.dismiss();
             clear();
@@ -118,20 +123,34 @@ final class StandbyNotices implements WsClient.Listener {
         int horizontal = Math.round((config.screenWidthDp < 350 || config.fontScale > 1.3f ? 12 : 26) * density);
         horizontal = Math.max(safeX, horizontal);
         column.setPadding(horizontal, Math.max(safeTop, vertical), horizontal, Math.max(safeBottom, vertical));
-        int available = Math.round(config.screenWidthDp * density) - 2 * horizontal;
-        resizeActions(available, density, config.fontScale > 1.3f, shortWindow);
+        int width = column.getWidth() > 0 ? column.getWidth() : Math.round(config.screenWidthDp * density);
+        int height = column.getHeight() > 0 ? column.getHeight() : Math.round(config.screenHeightDp * density);
+        int available = width - 2 * horizontal;
+        float room = (height - column.getPaddingTop() - column.getPaddingBottom()) / density;
+        boolean largeText = config.fontScale > 1.3f;
+        // Budget for the prompt header, a full row of 52dp buttons and,
+        // for a timed message, at least one scrollable line of body text.
+        boolean singleRow = available >= 540 * density || (shortWindow && available >= 460 * density);
+        int barHeight = (largeText ? 54 : 48) * (singleRow ? 1 : 2) + 8;
+        int promptHeight = (prompts.hasCall() ? 150 : 190) + (largeText ? 45 : 0);
+        boolean focusPrompt = prompts.visible() && room < promptHeight + barHeight + (largeText ? 45 : 30);
+        actions.setVisibility(focusPrompt ? View.GONE : View.VISIBLE);
+        boolean condensed = driving && !singleRow && room < barHeight + (largeText ? 155 : 135);
+        resizeActions(available, density, largeText, singleRow || condensed, condensed);
         ViewGroup.LayoutParams params = card.getLayoutParams();
         params.width = available > 420 * density ? Math.round(420 * density)
                 : ViewGroup.LayoutParams.MATCH_PARENT;
         card.setLayoutParams(params);
-        prompts.resize(params.width);
+        prompts.resize(params.width, focusPrompt);
     }
 
-    private void resizeActions(int available, float density, boolean largeText, boolean shortWindow) {
+    private void resizeActions(int available, float density, boolean largeText, boolean singleRow, boolean condensed) {
         // On the inner display keep the centre clear between the two pairs.
         // A short landscape window can use one row even without the gutter.
         boolean split = available >= 540 * density;
-        boolean singleRow = split || (shortWindow && available >= 460 * density);
+        String label = condensed ? "Share" : "Share to game";
+        if (!label.contentEquals(share.getText())) share.setText(label);
+        share.setContentDescription(condensed ? "Share to game" : null);
         actions.setOrientation(singleRow ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         int maxWidth = singleRow ? 720 : largeText ? 460 : 330;
         ViewGroup.LayoutParams bar = actions.getLayoutParams();
@@ -141,8 +160,8 @@ final class StandbyNotices implements WsClient.Listener {
         int height = Math.round((largeText ? 54 : 48) * density);
         LinearLayout.LayoutParams button = (LinearLayout.LayoutParams) share.getLayoutParams();
         button.width = singleRow ? 0 : ViewGroup.LayoutParams.WRAP_CONTENT;
-        button.weight = split ? 27 : singleRow ? 38 : 0;
-        int padding = Math.round((split ? 6 : 16) * density);
+        button.weight = condensed ? 23 : split ? 27 : singleRow ? 38 : 0;
+        int padding = Math.round((condensed ? 2 : split ? 6 : 16) * density);
         share.setPadding(padding, share.getPaddingTop(), padding, share.getPaddingBottom());
         button.height = height;
         share.setLayoutParams(button);

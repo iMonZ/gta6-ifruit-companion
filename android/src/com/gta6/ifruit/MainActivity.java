@@ -1527,6 +1527,10 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
             sleepPhone(false); // closed from the game, leave it closed
             return;
         }
+        if (current.returnToDashboard(s, now()) && prefs.getBoolean("dashboard", true)) {
+            sleepPhone(false);
+            return;
+        }
         refreshLiveNotice();
         if (current.needsWake(s, now())) {
             current.wakeSent = true;

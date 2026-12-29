@@ -779,8 +779,51 @@ public class SessionTest {
         if (status.driveDeadline() >= status.receivedAt) throw new AssertionError("expired in transit");
     }
 
+    private static CompanionClient.Status driving(long at) {
+        CompanionClient.Status s = new CompanionClient.Status();
+        s.driveCapable = s.followCapable = s.batchInput = s.gameHooked = true;
+        s.viewer = s.phoneVisible = false;
+        s.ws = s.headerAuth = true;
+        s.receivedAt = at;
+        s.drive = new Handset.Drive(300, 30, 15, 3000);
+        return s;
+    }
+
+    private static void missingViewer() {
+        // Case 15 uses a legacy client against a host that also supports headers.
+        for (int i = 0; i < 16; i++) {
+            PhoneSession session = new PhoneSession(new CompanionClient("", "", "", i == 15),
+                    i == 1 ? PhoneSession.Origin.GAME : PhoneSession.Origin.HANDSET);
+            if (session.returnToDashboard(driving(10), 10)
+                    || session.returnToDashboard(driving(2010), 2010)
+                    || session.returnToDashboard(driving(3509), 3509))
+                throw new AssertionError("initial video wait was cut short");
+            CompanionClient.Status s = driving(3510);
+            switch (i) {
+                case 2: session.wakeSent = true; break;
+                case 3: s.viewer = true; break;
+                case 4: s.phoneVisible = true; break;
+                case 5: s.drive = null; break;
+                case 6: s.driveCapable = false; break;
+                case 7: s.followCapable = false; break;
+                case 8: s.stowing = true; break;
+                case 9: s.gameHooked = false; break;
+                case 10: s.deliveryDelay = 3000; break;
+                case 11: s.viewOnly = true; break;
+                case 12: session.lastFrame = 1; break;
+                case 13: session.active = false; break;
+                case 14: s.promptPresent = true; break;
+            }
+            if (session.returnToDashboard(s, 3510) != (i == 0))
+                throw new AssertionError("incorrect return to dashboard " + i);
+            if (session.returnToDashboard(driving(7511), 7511))
+                throw new AssertionError("silence counted as time with a missing viewer");
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         dashboardExpiry();
+        missingViewer();
         previewRequiresNativePicture();
         callHandoff();
         folderToApp();

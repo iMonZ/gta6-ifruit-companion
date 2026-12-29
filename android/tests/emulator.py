@@ -170,6 +170,10 @@ class Fixture(BaseHTTPRequestHandler):
                 status['text_clear'] = True
         if getattr(server, 'drive_dashboard', False):
             status['drive_dashboard'] = True
+            # Opening video also polls HTTP. It must describe the same vehicle
+            # as the status pushes or the poll signals that the driver exited.
+            if getattr(server, 'drive', None) is not None:
+                status['drive'] = server.drive
         if server.standby_notices:
             status['standby_notices'] = True
             status['notice'] = current_notice(server)
