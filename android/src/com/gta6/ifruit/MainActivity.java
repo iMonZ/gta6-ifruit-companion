@@ -33,6 +33,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
+import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -119,6 +120,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     // draws its own buttons; gyro aiming sends rotation deltas to /api/look.
     private LinearLayout cameraBar;
     private final VolumeShutter volumeKeys = new VolumeShutter();
+    private Spinner cameraPacing;
     private CheckBox volumeShutter, volumeRecord, sourceCopy, longCopy;
     private boolean notifiedCopyLimit, notifiedWindow;
     private boolean copying;
@@ -309,6 +311,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         smooth = findViewById(R.id.chkSmooth);
         volumeShutter = findViewById(R.id.chkVolumeShutter);
         volumeRecord = findViewById(R.id.chkVolumeRecord);
+        cameraPacing = findViewById(R.id.cameraPacing);
         sourceCopy = findViewById(R.id.chkSourceCopy);
         longCopy = findViewById(R.id.chkLongCopy);
         sourceCopy.setOnCheckedChangeListener((button, enabled) ->
@@ -839,6 +842,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         smooth.setChecked(prefs.getBoolean("smooth_camera", true));
         volumeShutter.setChecked(prefs.getBoolean("volume_shutter", false));
         volumeRecord.setChecked(prefs.getBoolean("volume_record", false));
+        cameraPacing.setSelection(prefs.getInt("camera_pacing", 0));
         sourceCopy.setChecked(prefs.getBoolean("source_copy", false));
         longCopy.setVisibility(sourceCopy.isChecked() ? View.VISIBLE : View.GONE);
         longCopy.setChecked(prefs.getBoolean("long_copy", false));
@@ -855,6 +859,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
 
     private void setupBusy(boolean busy) {
         connect.setEnabled(!busy);
+        cameraPacing.setEnabled(!busy);
         findViewById(R.id.btnUnpair).setEnabled(!busy);
         findViewById(R.id.btnForget).setEnabled(!busy);
     }
@@ -918,6 +923,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
                     prefs.edit().putBoolean("smooth_camera", smooth.isChecked())
                             .putBoolean("volume_shutter", volumeShutter.isChecked())
                             .putBoolean("volume_record", volumeRecord.isChecked())
+                            .putInt("camera_pacing", cameraPacing.getSelectedItemPosition())
                             .putBoolean("source_copy", sourceCopy.isChecked())
                             .putBoolean("long_copy", sourceCopy.isChecked() && longCopy.isChecked())
                             .putBoolean("follow_game", followGame.isChecked())
@@ -1130,7 +1136,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         session = next;
         commands.execute(() -> main.post(() -> {
             if (next != session) return;
-            MjpegStream reader = new MjpegStream(next.client, this);
+            MjpegStream reader = new MjpegStream(next.client, this, prefs.getInt("camera_pacing", 0));
             stream = reader;
             new Thread(reader, "ifruit-video").start();
             poll();
@@ -2063,6 +2069,12 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         });
         box.addView(value);
         box.addView(slider);
+        MjpegStream current = stream;
+        MjpegStream.Reader reader = current == null ? null : current.recordingSource();
+        TextView pacing = new TextView(this);
+        pacing.setPadding(0, pad / 2, 0, 0);
+        pacing.setText(reader == null ? "Waiting for camera pacing" : reader.pacingLabel);
+        box.addView(pacing);
         new AlertDialog.Builder(this)
                 .setTitle("Gyro aiming")
                 .setView(box)

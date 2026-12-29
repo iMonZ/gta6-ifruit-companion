@@ -221,6 +221,11 @@ func (a *androidRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == "GET" && r.URL.Path == "/stream" && r.Header.Get("X-iFruit-Camera-Timing") == "1" {
+		choice := ""
+		if values := r.Header.Values(cameraPacingHeader); len(values) == 1 {
+			choice = values[0]
+		}
+		r = r.WithContext(context.WithValue(r.Context(), cameraPacingKey{}, choice))
 		var detach func()
 		r, detach = a.copies.subscribe(r)
 		defer detach()

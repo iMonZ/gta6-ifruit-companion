@@ -9,17 +9,17 @@ import (
 func TestGuardScope(t *testing.T) {
 	t.Setenv("IFRUIT_CAMERA_GUARD", "1")
 	var empty *cameraFlow
-	empty.attachGuard(true)
+	empty.attachGuard(true, "")
 	for _, c := range []struct{ adaptive, secure bool }{{false, true}, {true, false}, {true, true}} {
 		f := &cameraFlow{adaptive: c.adaptive}
-		f.attachGuard(c.secure)
+		f.attachGuard(c.secure, "")
 		if (f.guard != nil) != (c.adaptive && c.secure) {
 			t.Fatal("incorrect guard scope")
 		}
 	}
 	t.Setenv("IFRUIT_CAMERA_GUARD", "")
 	f := &cameraFlow{adaptive: true}
-	f.attachGuard(true)
+	f.attachGuard(true, "")
 	if f.guard != nil {
 		t.Fatal("changed baseline")
 	}
@@ -57,7 +57,7 @@ func TestGuardTrace(t *testing.T) {
 	t.Setenv("IFRUIT_CAMERA_TRACE", "1")
 	t.Setenv("IFRUIT_CAMERA_PACING", "")
 	f := newCameraFlow()
-	f.attachGuard(true)
+	f.attachGuard(true, "")
 	f.decisions = new(decisionLog)
 	var reports cameraReports
 	if !f.admit(f.started, 25000, "A", "") || f.admit(f.started.Add(time.Millisecond), 25000, "A", "A") {
@@ -69,7 +69,7 @@ func TestGuardTrace(t *testing.T) {
 	}
 	t.Setenv("IFRUIT_CAMERA_PACING", "0")
 	off := newCameraFlow()
-	off.attachGuard(true)
+	off.attachGuard(true, "")
 	off.decisions = new(decisionLog)
 	reports.finish(off)
 	if reports.recent[1].Guard || reports.recent[1].Guarded != 0 {

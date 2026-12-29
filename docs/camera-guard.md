@@ -47,3 +47,34 @@ We matched every nonzero publication timestamp seen by the desktop during the ei
 We used isolated Linux sessions at 1920 × 1080 on an RX 7900 XTX with copied saves. Stock Vodka ran under Proton Experimental with VISE 0.9.8. PengVIn reported 0.3.3. The staged plugin SHA-256 prefixes were `ead1905ba94138a5` for Vodka and `ee3c18517632aaa2` for PengVIn. We checked the loaded module path and matched PengVIn's managed relay to its packaged executable. We rebuilt all nine package artifacts with matching checksums and the same signed Android APK. We removed the isolated previews and their verified test movies. The original application paths, movie inventories and 108 save hashes matched after cleanup.
 
 Use the [recording verifier](../scripts/benchmark/README.md#exit-during-a-recording) with [these live traces](camera-guard-live.json). The extra subscription object includes the enabled settings, counters and decision totals. The matched field counts nonzero desktop publication timestamps found in that subscription. The videos, connection details and original motion traces remain private.
+
+## Per-phone selection in build 52
+
+In **Setup → Camera pacing**, [choose the mode](camera-pro.md#early-pacing-for-one-phone) for this phone. Follow PC sends no override. On a secure timed camera stream the Android app can request early or standard pacing. The native relay applies the setting to that subscription and confirms the effective mode. The gear beside Gyro shows the response. An older PC can still stream without confirming a mode.
+
+On December 29, 2026 we paired two separate build 52 preview installations to the packaged Linux relay over router Wi-Fi. Both viewed the same 300-picture Vodka loop at 44 Hz simultaneously. We selected Standard on Fold7 and Early on REDMAGIC, then closed and reopened the apps between PC configurations. We checked both gear dialogs and closed the streams one at a time to match them to completed relay reports.
+
+| PC configuration | Fold7 confirmation | REDMAGIC confirmation | Pictures skipped early, Fold7 / REDMAGIC |
+| --- | --- | --- | ---: |
+| Standard default | Standard | Early | 0 / 934 |
+| Early default | Standard | Early | 0 / 67 |
+| Pacing disabled | Off | Off | 0 / 0 |
+| Previous relay from `15ace77` | Unavailable | Unavailable | Unmeasured |
+
+The first two rows had reactive pacing enabled for both phones and early pacing enabled only for REDMAGIC. Disabling pacing on the PC disabled both mechanisms for both viewers. Session lengths and socket stalls varied. These counts verify the selected policy, not its performance. The old relay lacks per-phone confirmation. Its unavailable message does not mean that it ran without pacing.
+
+SHA-256 prefixes were `545153084a31746e` for the new relay, `fd4f7e907e8cc451` for the previous relay and `fc2dd96af9c9c7e4` for the separate Android preview. Debugging used USB on REDMAGIC and wireless ADB on Fold7. No ADB tunnels were active. Both previews were removed and the original package paths and movie lists matched the preflight snapshots. This exercise used prerecorded game pictures. We did not record on either physical phone or launch a new game for this check.
+
+### Signed upgrade and recording
+
+A disposable Android 16 x86-64 emulator upgraded from the [signed build 51](camera-signed.md) to the bundled build 52 APK (`8d1df91181651d6246c3de967cab7a4a940a7c4d76dfab8352a97073fe7cd09f`). The old test connection reopened and the haptics preference survived. Camera pacing started on Follow PC. After secure pairing with Early selected, the gear confirmed early pacing both before and after a forced app restart.
+
+The first run ended before the recovered draft playback check. A fresh run against the same replay completed all three playback and clip detail checks. The volume-down shortcut stopped the first recording. We interrupted a second recording, saved the recovered draft and checked that both previous files retained their SHA-256 digests.
+
+| File | Decoded frames | Seconds | First picture correlation during replay |
+| --- | ---: | ---: | ---: |
+| Phone recording | 123 | 5.81 | 0.9979 |
+| PC copy | 127 | 5.77 | 0.9983 |
+| Recovered draft | 116 | 5.54 | 0.9970 |
+
+The emulator printed decoder warnings during playback. We compared the player's returned first picture with an independent FFmpeg decode. This check does not verify every displayed frame. The [test procedure](../scripts/benchmark/README.md#early-camera-pacing) uses a disposable emulator. Two local packages from the same final sources and pinned APK matched across all nine artifact checksums.

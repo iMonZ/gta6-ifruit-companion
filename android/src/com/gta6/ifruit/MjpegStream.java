@@ -31,6 +31,7 @@ public final class MjpegStream implements Runnable {
 
     private final CompanionClient client;
     private final Listener listener;
+    private final int pacing;
     private volatile boolean running = true;
     private volatile Socket activeSocket;
     private volatile Reader connection;
@@ -41,7 +42,8 @@ public final class MjpegStream implements Runnable {
     private final boolean[] slotInUse = new boolean[SLOT_COUNT];
     private int nextSlot;
 
-    MjpegStream(CompanionClient client, Listener listener) {
+    MjpegStream(CompanionClient client, Listener listener, int pacing) {
+        this.pacing = pacing;
         this.client = client;
         this.listener = listener;
     }
@@ -156,8 +158,10 @@ public final class MjpegStream implements Runnable {
         }
 
         final String viewer;
-        Reader(InputStream input) { this(input, null); }
-        Reader(InputStream input, String viewer) {
+        final String pacingLabel;
+        Reader(InputStream input) { this(input, null, ""); }
+        Reader(InputStream input, String viewer, String pacingLabel) {
+            this.pacingLabel = pacingLabel;
             this.input = input;
             this.viewer = viewer;
         }
@@ -226,7 +230,7 @@ public final class MjpegStream implements Runnable {
                 activeSocket = raw;
                 if (!running) return;
                 String viewer = java.util.UUID.randomUUID().toString().replace("-", "");
-                Reader reader = new Reader(openStream(raw, viewer), viewer);
+                Reader reader = openStream(raw, viewer);
                 connection = reader;
                 // Closing the socket on stop or reconnect unblocks this reader.
                 new Thread(reader, "iFruit-MJPEG").start();
@@ -281,7 +285,23 @@ public final class MjpegStream implements Runnable {
         }
     }
 
-    private InputStream openStream(Socket raw, String viewer) throws IOException {
+    // Positions in camera_pacing_modes. Omission leaves the PC default intact.
+    static String pacingHeader(boolean pinned, int choice) {
+        if (!pinned) return "";
+        if (choice == 1) return "X-iFruit-Camera-Pacing: early\r\n";
+        if (choice == 2) return "X-iFruit-Camera-Pacing: standard\r\n";
+        return "";
+    }
+
+    static String pacingLabel(boolean pinned, HttpWire.Response response) {
+        if (!pinned) return "Camera pacing needs secure pairing";
+        String mode = response.cameraPacing;
+        if ("early".equals(mode) || "standard".equals(mode) || "off".equals(mode))
+            return "Camera pacing · " + mode;
+        return "Camera pacing unavailable on this PC";
+    }
+
+    private Reader openStream(Socket raw, String viewer) throws IOException {
         HttpWire.Endpoint endpoint = new HttpWire.Endpoint(client.streamUrl());
         raw.setReceiveBufferSize(131072);
         Socket connected = endpoint.connect(raw);
@@ -292,6 +312,7 @@ public final class MjpegStream implements Runnable {
                 + (client.authHeader == null ? "" : "Authorization: " + client.authHeader + "\r\n")
                 + (endpoint.pinned() ? "X-iFruit-Viewer: " + viewer + "\r\n" : "")
                 + "X-iFruit-Camera-Timing: 1\r\n"
+                + pacingHeader(endpoint.pinned(), pacing)
                 + "Accept: multipart/x-mixed-replace\r\n"
                 + "Connection: close\r\n\r\n";
         out.write(request.getBytes(StandardCharsets.US_ASCII));
@@ -299,7 +320,7 @@ public final class MjpegStream implements Runnable {
         InputStream in = new BufferedInputStream(connected.getInputStream(), 32768);
         HttpWire.Response response = HttpWire.readResponse(in);
         if (response.code != 200) throw new CompanionClient.HttpException(response.code);
-        return response.content(in);
+        return new Reader(response.content(in), viewer, pacingLabel(endpoint.pinned(), response));
     }
 
     static Bitmap decode(byte[] data, int len, BitmapFactory.Options opts, Bitmap reuse)

@@ -6,18 +6,33 @@ import (
 	"time"
 )
 
+const cameraPacingHeader = "X-iFruit-Camera-Pacing"
+
+// Only the paired Android handler supplies this value. An empty choice
+// inherits the PC setting, including on a pre-negotiation handset.
+type cameraPacingKey struct{}
+
 // Optional early pacing is private to one timed HTTPS subscription.
 type cameraGuard struct {
 	until time.Time
 }
 
-func (f *cameraFlow) attachGuard(secure bool) {
+func (f *cameraFlow) attachGuard(secure bool, choice string) string {
 	if f == nil || !f.adaptive || !secure {
-		return
+		return "off"
 	}
-	if os.Getenv("IFRUIT_CAMERA_GUARD") == "1" {
+	early := os.Getenv("IFRUIT_CAMERA_GUARD") == "1"
+	switch choice {
+	case "early":
+		early = true
+	case "standard":
+		early = false
+	}
+	if early {
 		f.guard = new(cameraGuard)
+		return "early"
 	}
+	return "standard"
 }
 
 // Use the existing single-viewer target even before a write blocks, with

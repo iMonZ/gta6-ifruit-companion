@@ -435,6 +435,7 @@ func (s *relay) connect(network, address string) {
 	s.proxy = &httputil.ReverseProxy{
 		Transport: transport, FlushInterval: -1, ErrorLog: log.New(io.Discard, "", 0),
 		Rewrite: func(p *httputil.ProxyRequest) {
+			p.Out.Header.Del(cameraPacingHeader)
 			host := p.In.Host
 			if host == "" {
 				host = s.public
@@ -444,6 +445,7 @@ func (s *relay) connect(network, address string) {
 			p.Out.Host = host
 		},
 		ModifyResponse: func(resp *http.Response) error {
+			resp.Header.Del(cameraPacingHeader)
 			// WebKit cannot fetch multipart responses as a readable byte stream.
 			if resp.StatusCode == http.StatusOK && resp.Request.URL.Path == "/stream" && resp.Request.Header.Get("Accept") == "application/octet-stream" {
 				resp.Header.Set("Content-Type", "application/octet-stream")
@@ -462,7 +464,11 @@ func (s *relay) connect(network, address string) {
 							flow.capture = capture
 						}
 						flow.attachBudget(&s.cameraPool, c.secure)
-						flow.attachGuard(c.secure)
+						choice, android := resp.Request.Context().Value(cameraPacingKey{}).(string)
+						policy := flow.attachGuard(c.secure, choice)
+						if android && c.secure {
+							resp.Header.Set(cameraPacingHeader, policy)
+						}
 						if flow != nil && flow.trace && c.secure {
 							flow.decisions = new(decisionLog)
 						}

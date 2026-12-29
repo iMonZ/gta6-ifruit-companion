@@ -19,11 +19,15 @@ The [Wi-Fi recording comparison](camera-wifi.md) found pauses longer than 250 ms
 
 ## Early pacing for one phone
 
-If Camera pauses during turns, try this optional setting with the native relay. The [same recorded turn](camera-guard.md) played more smoothly on REDMAGIC. The Fold7 results were mixed. A fast connection may deliver fewer pictures with this setting enabled.
+Keep **Follow PC** if turns already look smooth. If a fast turn freezes the viewfinder, try **Early pacing** on that phone. It skips some pictures before the connection slows down. That helped REDMAGIC in [short tests](camera-guard.md). Fold7 results were mixed, and a fast connection can lose detail in motion from the lower frame rate.
 
-1. Close the game and its relay. Set `IFRUIT_CAMERA_GUARD=1` in the environment that starts the game or, for a separate relay, the relay process. Leave `IFRUIT_CAMERA_PACING` and `IFRUIT_CAMERA_SHARE` unset.
-2. Restart, reconnect the Android app and record a familiar turn. In **Last clip**, select **Details**. Compare the longest gap and how smoothly the live view follows your turn.
-3. To restore standard pacing, remove `IFRUIT_CAMERA_GUARD` and restart. Pairing stays the same.
+1. In the paired Android app, open **Setup → Camera pacing**. **Follow PC** uses the relay default, normally standard. **Standard pacing** waits for a slow write before reducing the rate, even if the PC prefers early pacing.
+2. Select a setting and tap **Save and connect** or **Pair this phone** during first setup. You can change it without restarting the game. Each phone remembers its own choice.
+3. Open Camera and tap the gear beside **Gyro**. Check **Camera pacing** to see what the PC applied. Record the same turn twice with different settings and compare the longest gap in **Last clip → Details** along with how smoothly the live view follows the turn.
+
+**Off** means the PC has disabled pacing. **Unavailable on this PC** means the relay did not confirm a mode. You can still use the camera. For per-phone control, use secure Android pairing and update both the app and the native relay or the plugin that includes it.
+
+For older apps and phones set to **Follow PC**, you can set the PC default by launching the game or separate relay with `IFRUIT_CAMERA_GUARD=1`. Remove it to restore standard pacing. Restart that process after changing its environment. `IFRUIT_CAMERA_PACING=0` disables both modes for every phone.
 
 ## Two phones on the same Wi-Fi
 

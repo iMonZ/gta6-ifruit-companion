@@ -393,6 +393,13 @@
                 <CheckBox android:id="@+id/chkVolumeShutter" style="@style/Preference" android:text="Use volume buttons for photos"/>
                 <CheckBox android:id="@+id/chkVolumeRecord" style="@style/Preference" android:text="Use volume down for video instead"/>
                 <TextView style="@style/Hint" android:layout_width="match_parent" android:text="Record silent game camera clips to Movies/iFruit. Tap Last clip in the camera to play one back."/>
+                <TextView style="@style/Label" android:labelFor="@+id/cameraPacing" android:layout_marginTop="12dp"
+                    android:text="@string/camera_pacing"/>
+                <Spinner android:id="@id/cameraPacing" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:minHeight="48dp" android:spinnerMode="dialog" android:prompt="@string/camera_pacing"
+                    android:entries="@array/camera_pacing_modes"/>
+                <TextView style="@style/Hint" android:layout_marginBottom="8dp"
+                    android:text="Try Early pacing if turns freeze on Wi-Fi. It can skip frames. Standard pacing waits for a slowdown. Requires secure pairing and a compatible PC."/>
                 <CheckBox android:id="@+id/chkSourceCopy" style="@style/Preference" android:text="Also save a copy from the PC"/>
                 <CheckBox android:id="@+id/chkLongCopy" style="@style/Preference" android:visibility="gone" android:text="Extend PC copies to 60 seconds"/>
                 <TextView style="@style/Hint" android:layout_width="match_parent" android:text="Secure pairing required. The PC keeps camera frames in memory for up to 35 seconds, or 65 when extended. Tap Stop within 30 seconds (60 when extended) and stay in the camera while copying. Large clips may save fewer frames."/>

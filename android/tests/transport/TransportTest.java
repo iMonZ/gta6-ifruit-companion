@@ -1503,7 +1503,32 @@ public final class TransportTest {
         } catch (java.net.ConnectException expected) { /* No timeout advice. */ }
     }
 
+    private static void cameraPacing() throws Exception {
+        String header = "X-iFruit-Camera-Pacing: ";
+        assert MjpegStream.pacingHeader(true, 0).isEmpty();
+        assert MjpegStream.pacingHeader(true, 1).equals(header + "early\r\n");
+        assert MjpegStream.pacingHeader(true, 2).equals(header + "standard\r\n");
+        assert MjpegStream.pacingHeader(true, 7).isEmpty();
+        assert MjpegStream.pacingHeader(false, 1).isEmpty();
+        String ok = "HTTP/1.1 200 OK\r\n";
+        for (String mode : new String[]{"standard", "early", "off"}) {
+            String wire = ok + header.toLowerCase(java.util.Locale.ROOT) + mode + "\r\n\r\n";
+            HttpWire.Response reply = HttpWire.readResponse(bytes(wire));
+            assert mode.equals(reply.cameraPacing);
+            assert MjpegStream.pacingLabel(true, reply).endsWith(mode);
+            assert MjpegStream.pacingLabel(false, reply).equals("Camera pacing needs secure pairing");
+        }
+        for (String fields : new String[]{"", header + "invalid\r\n",
+                header + "early\r\n" + header + "standard\r\n"}) {
+            InputStream raw = bytes(ok + fields + "\r\n--frame");
+            HttpWire.Response reply = HttpWire.readResponse(raw);
+            assert MjpegStream.pacingLabel(true, reply).equals("Camera pacing unavailable on this PC");
+            assert reply.content(raw).read() == '-';
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        cameraPacing();
         connectTimeout();
         datagramBackpressure();
         independentRestart();

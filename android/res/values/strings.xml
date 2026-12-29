@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">iFruit Companion</string>
+    <string name="camera_pacing">Camera pacing</string>
+    <string-array name="camera_pacing_modes">
+        <item>Follow PC</item>
+        <item>Early pacing</item>
+        <item>Standard pacing</item>
+    </string-array>
 </resources>

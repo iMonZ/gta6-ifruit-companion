@@ -82,7 +82,7 @@ def upgrade(previous, apk):
         print('Signed upgrade reconnected with saved credentials')
 
 
-def connect(scratch, local, expected, previous=None):
+def connect(scratch, local, expected, previous=None, *, early=False):
     require_avd()
     shell('settings put secure immersive_mode_confirmations confirmed')
     shell('wm dismiss-keyguard')
@@ -121,9 +121,26 @@ def connect(scratch, local, expected, previous=None):
         assert button.get('checked') == 'false', name
         tap(button)
         assert views()[name].get('checked') == 'true', name
+    if early:
+        spinner = scroll('cameraPacing')
+        assert any(n.get('text') == 'Follow PC' for n in spinner.iter('node'))
+        tap(spinner)
+        choose('early pacing')
+        spinner = views()['cameraPacing']
+        assert any(n.get('text') == 'Early pacing' for n in spinner.iter('node'))
     tap(scroll('connectBtn', up=True))
     wait_for(lambda: 'camRecord' in views(), 20)
     print('Paired, game camera visible')
+    if early:
+        for restart in (False, True):
+            if restart:
+                shell('am force-stop ' + APP)
+                shell('am start -W -n ' + APP + '/.MainActivity')
+                wait_for(lambda: 'camRecord' in views(), 20)
+            tap(views()['camGyroGear'])
+            assert 'Camera pacing · early' in dialog()
+            choose('ok')
+        print('Early pacing confirmed before and after reconnect')
 
 
 def scroll(name, up=False):
@@ -241,13 +258,15 @@ if __name__ == '__main__':
     parser.add_argument('--isolated-game', required=True, metavar='HTTPS_ORIGIN',
                         help='Expected secure Android origin of the test game')
     parser.add_argument('--desktop-port', type=int, default=18767)
+    parser.add_argument('--early-pacing', action='store_true',
+                        help='Request early pacing and check the PC response across restart')
     parser.add_argument('--upgrade-from', type=Path,
-                        help='Trusted signed 0.8.0 APK to install before the bundled update')
+                        help='Trusted earlier signed APK to install before the bundled update')
     args = parser.parse_args()
     if not __debug__:
         raise SystemExit('Run with Python checks enabled')
     local = f'http://127.0.0.1:{args.desktop_port}'
     check_target(local, args.isolated_game)
     with emulator.disposable_avd() as directory:
-        connect(directory, local, args.isolated_game, args.upgrade_from)
+        connect(directory, local, args.isolated_game, args.upgrade_from, early=args.early_pacing)
         exercise(directory)
