@@ -78,6 +78,29 @@ def decode(path, label):
         return stamps
 
 
+def check_timing(text, samples):
+    # ffprobe and the Android extractor can round a timestamp differently.
+    spans = re.findall(r'(\d+) frames over ([0-9.]+) seconds', text)
+    assert any(int(count) == len(samples) and abs(float(span) - samples[-1]) <= .0051
+               for count, span in spans), spans
+
+
+def check_details(text, stamps):
+    assert 'Recording details' in text
+    check_timing(text, stamps)
+    gaps = [round((b - a) * 1_000_000) for a, b in zip(stamps, stamps[1:])]
+    pauses = sum(g > 250_000 for g in gaps)
+    if pauses:
+        assert int(re.search(r'Intervals over 250 ms · (\d+)', text)[1]) == pauses
+        excess = int(re.search(r'Extra time beyond 250 ms · (\d+) ms', text)[1])
+        assert abs(excess - sum(max(0, g - 250_000) for g in gaps) / 1000) <= 1
+    else:
+        assert 'No intervals over 250 ms' in text
+    interval = int(re.search(r'Longest frame interval (\d+) ms', text)[1])
+    assert abs(interval - max(gaps) / 1000) <= 1
+    return max(gaps) / 1_000_000
+
+
 def free_bytes(path):
     available, unit = map(int, shell('stat', '-f', '-c', "'%a %S'", path).split())
     return available * unit
@@ -562,17 +585,9 @@ def exercise(f, port, code, local, apk, *, storage=False, interruption=False, de
         button = next(n for n in ET.fromstring(dialog()).iter('node') if n.get('text', '').lower() == 'details')
         tap(button)
         text = dialog()
-        assert f'{len(stamps)} frames over' in text and 'Recording details' in text
-        gaps = [round((b - a) * 1_000_000) for a, b in zip(stamps, stamps[1:])]
-        longest = max(gaps) / 1_000_000
         # Preserve the intentional 400 ms source gap, but do not turn a
         # 1.28 s late burst into a one-second pause in the saved recording.
-        assert .39 <= longest < 1, gaps
-        assert f'Intervals over 250 ms · {sum(g > 250_000 for g in gaps)}' in text
-        excess = int(re.search(r'Extra time beyond 250 ms · (\d+) ms', text)[1])
-        assert abs(excess - sum(max(0, g - 250_000) for g in gaps) / 1000) <= 1
-        interval = int(re.search(r'Longest frame interval (\d+) ms', text)[1])
-        assert abs(interval - longest * 1000) <= 1
+        assert .39 <= check_details(text, stamps) < 1
         capture('details')
         choose('done')
         choose('close')

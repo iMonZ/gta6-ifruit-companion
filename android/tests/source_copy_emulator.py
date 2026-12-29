@@ -12,15 +12,8 @@ import urllib.parse
 import urllib.request
 
 import emulator
-from camera_emulator import choose, decode, dialog, picture, recording, require_avd, saved
+from camera_emulator import check_details, check_timing, choose, decode, dialog, picture, recording, require_avd, saved
 from emulator import adb, shell, tap, views, wait_for
-
-
-def check_timing(text, samples):
-    # ffprobe and the Android extractor can round a timestamp differently.
-    spans = re.findall(r'(\d+) frames over ([0-9.]+) seconds', text)
-    assert any(int(count) == len(samples) and abs(float(span) - samples[-1]) <= .0051
-               for count, span in spans), spans
 
 
 def compare_versions(original, copy, stamps, recovered):
@@ -40,7 +33,7 @@ def compare_versions(original, copy, stamps, recovered):
         emulator.capture('played-' + title.split()[0])
         choose('details')
         details = dialog()
-        check_timing(details, samples)
+        check_details(details, samples)
         choose('done')
         choose('close')
         wait_for(lambda: 'Compare recordings' in dialog())

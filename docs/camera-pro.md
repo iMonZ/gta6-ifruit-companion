@@ -85,6 +85,8 @@ The app stores one draft in its private, backup-excluded directory. Clearing app
 
 ## Reproduction
 
+The [signed app checks in live games](camera-signed.md) cover clean setup, upgrading from 0.8.0, recording, replay and recovery in Android 16 emulation. They use disposable profiles and the running game’s packaged relay.
+
 Run `bash scripts/check.sh` for the JVM and host regression suites. With a signed, synced APK, an Android 36 emulator image, Pillow, FFmpeg and the project test tools available, run the following in the project root.
 
 ```sh

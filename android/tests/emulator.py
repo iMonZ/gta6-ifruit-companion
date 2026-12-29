@@ -1,5 +1,6 @@
 """Run the built APK against a loopback MJPEG fixture in a throwaway AVD."""
 import base64
+from contextlib import contextmanager
 import hashlib
 import io
 import json
@@ -2303,11 +2304,37 @@ def test_app(f, port, code, local, apk):
         shell("setprop log.tag.iFruitAudio ''")
 
 
-def main(exercise=test_app, *, profile='pixel_6', handler=Fixture):
+@contextmanager
+def disposable_avd(profile='pixel_6'):
+    """Yield private scratch storage while a verified, temporary AVD is running."""
     # Never install or send input to an existing emulator or physical phone.
     if SERIAL in subprocess.check_output([ADB, 'devices']).decode():
         raise SystemExit('Test port in use. Set IFRUIT_EMULATOR_PORT to another free even port.')
-    with tempfile.TemporaryDirectory() as avds, ThreadingHTTPServer(('127.0.0.1', 0), handler) as f:
+    with tempfile.TemporaryDirectory() as avds:
+        env = dict(os.environ, ANDROID_HOME=str(SDK), ANDROID_AVD_HOME=avds)
+        subprocess.run([SDK / 'cmdline-tools/latest/bin/avdmanager', 'create', 'avd', '-n', NAME,
+                        '-k', 'system-images;android-36;default;x86_64', '-d', profile],
+                       input=b'no\n', env=env, check=True, stdout=subprocess.DEVNULL)
+        with subprocess.Popen([SDK / 'emulator/emulator', '-avd', NAME, '-no-snapshot', '-no-window',
+                               '-no-audio', '-no-boot-anim', '-gpu', 'swangle', '-port', str(PORT)],
+                              env=env, stdout=subprocess.DEVNULL) as emulator:
+            try:
+                adb('wait-for-device', timeout=90)
+                wait_for(lambda: shell('getprop sys.boot_completed') == '1', timeout=90)
+                if NAME not in adb('emu', 'avd', 'name').decode().splitlines():
+                    raise RuntimeError('Unexpected AVD')
+                yield Path(avds)
+            finally:
+                emulator.terminate()
+                try:
+                    emulator.wait(timeout=12)
+                except subprocess.TimeoutExpired:
+                    emulator.kill()
+
+
+@contextmanager
+def fixture(handler=Fixture):
+    with ThreadingHTTPServer(('127.0.0.1', 0), handler) as f:
         f.events, f.polls, f.image = [], [], HOME
         f.delay = f.delay_press = 0
         f.reject_press = False
@@ -2321,26 +2348,15 @@ def main(exercise=test_app, *, profile='pixel_6', handler=Fixture):
         f.ws_connections = []
         f.ws_closed = []
         threading.Thread(target=f.serve_forever, daemon=True).start()
-        env = dict(os.environ, ANDROID_HOME=str(SDK), ANDROID_AVD_HOME=avds)
-        subprocess.run([SDK / 'cmdline-tools/latest/bin/avdmanager', 'create', 'avd', '-n', NAME,
-                        '-k', 'system-images;android-36;default;x86_64', '-d', profile],
-                       input=b'no\n', env=env, check=True, stdout=subprocess.DEVNULL)
-        with subprocess.Popen([SDK / 'emulator/emulator', '-avd', NAME, '-no-snapshot', '-no-window',
-                               '-no-audio', '-no-boot-anim', '-gpu', 'swangle', '-port', str(PORT)],
-                              env=env, stdout=subprocess.DEVNULL) as emulator:
-            try:
-                adb('wait-for-device', timeout=90)
-                wait_for(lambda: shell('getprop sys.boot_completed') == '1', timeout=90)
-                if NAME not in adb('emu', 'avd', 'name').decode().splitlines():
-                    raise RuntimeError('Unexpected AVD')
-                test_relay(f, Path(avds), exercise)
-            finally:
-                emulator.terminate()
-                try:
-                    emulator.wait(timeout=12)
-                except subprocess.TimeoutExpired:
-                    emulator.kill()
-                f.shutdown()
+        try:
+            yield f
+        finally:
+            f.shutdown()
+
+
+def main(exercise=test_app, *, profile='pixel_6', handler=Fixture):
+    with fixture(handler) as f, disposable_avd(profile) as scratch:
+        test_relay(f, scratch, exercise)
 
 
 if __name__ == '__main__':

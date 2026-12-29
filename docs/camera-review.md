@@ -9,6 +9,8 @@ If a shot freezes on the phone, you may have a smoother copy. If the PC copy mis
 
 If only one video was saved, tapping **Last clip** plays it directly. Upgrading leaves existing shortcuts alone. The app cannot reconstruct a pair from older filenames. It records the association when a new PC copy begins, after the phone recording has been verified and saved. A later successful single save clears the previous comparison.
 
+For the later build 51 results, see [signed app playback and recovery in both games](camera-signed.md).
+
 ## What the numbers mean
 
 The time span runs from the first saved frame to the last. A player may hold the last frame longer. A long interval between frames can make movement look uneven. Two images with different timestamps can still show the same picture, so the numbers alone cannot tell you which shot looks better.
