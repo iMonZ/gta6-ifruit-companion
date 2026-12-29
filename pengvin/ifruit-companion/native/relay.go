@@ -100,6 +100,7 @@ func (t *ticket) invalidate() {
 
 type relay struct {
 	cameraPool    viewerPool
+	cameraReports cameraReports
 	mobile        mobilePorts
 	creds         credentials
 	configPath    string
@@ -193,6 +194,10 @@ func (s *relay) admin(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == "POST" && (r.Header.Get("Origin") != "http://"+s.local || r.Header.Get("X-iFruit-Setup") != "1") {
 		http.Error(w, "invalid origin", 403)
+		return
+	}
+	if r.Method == "POST" && r.URL.Path == "/camera-trace" {
+		s.cameraReports.serve(w, r)
 		return
 	}
 	if r.Method == "POST" && r.URL.Path == "/android-port" {
@@ -369,6 +374,7 @@ func (s *relay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if c, _ := r.Context().Value(clientKey{}).(*client); c != nil {
 				defer func() {
 					if f := c.flow.Swap(nil); f != nil {
+						s.cameraReports.finish(f)
 						f.report()
 					}
 				}()
@@ -433,6 +439,9 @@ func (s *relay) connect(network, address string) {
 							flow.capture = capture
 						}
 						flow.attachBudget(&s.cameraPool, c.secure)
+						if flow != nil && flow.trace && c.secure {
+							flow.decisions = new(decisionLog)
+						}
 						c.flow.Store(flow)
 					}
 					if tcp, ok := c.Conn.(*net.TCPConn); ok && flow.limitBuffer(c.secure) {

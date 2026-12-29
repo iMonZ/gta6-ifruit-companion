@@ -79,6 +79,7 @@ func startStream(body io.ReadCloser, camera bool, flow *cameraFlow) *videoBody {
 				flow.capture.observe(part, route)
 			}
 			if flow != nil && !flow.admit(now, len(part), route, lastRoute) {
+				flow.decision(part, "paced")
 				continue
 			}
 			keep := 0
@@ -89,9 +90,10 @@ func startStream(body io.ReadCloser, camera bool, flow *cameraFlow) *videoBody {
 		discard:
 			for len(s.pending) > keep {
 				select {
-				case <-s.pending:
+				case removed := <-s.pending:
 					if flow != nil {
 						flow.replaced.Add(1)
+						flow.decision(removed.part, "replaced")
 					}
 				default:
 					break discard
@@ -123,11 +125,13 @@ func (s *videoBody) Read(p []byte) (int, error) {
 			if len(s.pending) != 0 && time.Since(part.at) >= cameraWindow {
 				if s.flow != nil {
 					s.flow.stale.Add(1)
+					s.flow.decision(part.part, "stale")
 				}
 				continue
 			}
 			if s.flow != nil {
 				s.flow.selected.Add(1)
+				s.flow.decision(part.part, "selected")
 			}
 			s.current = part.part
 		case <-pulse:

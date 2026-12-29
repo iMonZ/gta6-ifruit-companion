@@ -21,6 +21,7 @@ func streamClient(conn net.Conn) *client {
 }
 
 type cameraFlow struct {
+	decisions       *decisionLog
 	pool            *viewerPool
 	shared          atomic.Int64
 	capture         *captureStream

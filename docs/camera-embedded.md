@@ -2,7 +2,7 @@
 
 Both local 1.0.0 plugins started their own relay and delivered playable recordings to both phones over router Wi-Fi. **All eight recordings had pauses.** The desktop kept publishing camera pictures during every long gap. The other phone recorded at least one of those pictures in 45 of 51 gaps.
 
-For an important take, start with one viewer and review a short pan first. Keep the [shared target](camera-pro.md#two-phones-on-the-same-wi-fi) optional. Both games received the opt-in setting, but neither host log exposed the relay’s sharing counters. This run cannot tell us when sharing activated or how much it helped. See the [separate controlled comparison](camera-share-live.md) for that question.
+For an important take, start with one viewer and review a short pan first. Keep the [shared target](camera-pro.md#two-phones-on-the-same-wi-fi) optional. Both games received the opt-in setting, but neither host log exposed the relay’s sharing counters. This run cannot tell us when sharing activated or how much it helped. A [follow-up with desktop diagnostics](camera-decisions.md) confirmed activation and traced missing pictures in eight new recordings. See the [separate controlled comparison](camera-share-live.md) for that question.
 
 ## What the phones saved
 

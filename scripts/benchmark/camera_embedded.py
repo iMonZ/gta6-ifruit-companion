@@ -31,7 +31,7 @@ def gap_evidence(phone, peer, positions):
                 max_intermediate=max(inside, default=""), gaps_with_peer_picture=seen)
 
 
-def analyze(windows):
+def scheduled(windows):
     schedule = [
         ("PengVIn", 1, "Fold7", "A"),
         ("PengVIn", 2, "REDMAGIC", "B"),
@@ -43,6 +43,11 @@ def analyze(windows):
     for w, key in zip(windows, schedule):
         if tuple(w[k] for k in ("game", "trial", "driver", "order")) != key:
             raise ValueError("Unexpected embedded run or motion schedule")
+        yield w
+
+
+def analyze(windows):
+    for w in scheduled(windows):
         if w["mode"] != "opt-in" or w["sharing"] is not None or w["paced"] is not None:
             raise ValueError("Embedded runs record configuration only")
         rows = list(paired(w, ""))

@@ -858,3 +858,27 @@ python3 scripts/benchmark/camera_embedded.py docs/camera-embedded.json.gz
 Use the [live recording procedure](#live-camera-budget-comparison) with the two packaged plugins and their own relays. Omit the external selector. Set `IFRUIT_CAMERA_SHARE=1` in the launcher, leave normal pacing enabled and verify each loaded plugin against its package. Record Fold7 A then REDMAGIC B on PengVIn and REDMAGIC A then Fold7 B on Vodka. Keep both viewers connected during each window. Store `mode` as `opt-in` and unavailable `sharing` and `paced` counters as JSON null. The CSV leaves `shared_inputs` blank. The analyzer rejects inferred counts.
 
 All other timing and motion fields follow the live comparison format. Reject a queue-to-MP4 error over 100 µs on either device before comparing gaps. `covered_gaps` counts intervals strictly over 250 ms with two timed endpoints inside the peer queue’s publication range. Exclude the opening preview. Count desktop publications strictly between the endpoints for the minimum and maximum intermediate counts. Count a gap once in `gaps_with_peer_picture` if the other phone recorded any of those publications. Never compare handset clock origins.
+
+### Diagnose camera recording gaps in a packaged game
+
+Set `IFRUIT_CAMERA_TRACE=1` in the environment that starts the game or native relay. To test opt-in sharing, also set `IFRUIT_CAMERA_SHARE=1` with normal pacing enabled. Restart the game. Use [the packaged relay procedure](#packaged-camera-relays) and save a report immediately before connecting and again after disconnecting both Android viewers. For the default desktop port, run this on the game PC.
+
+```sh
+curl --fail --silent --show-error --request POST \
+  --header 'Origin: http://127.0.0.1:18767' \
+  --header 'X-iFruit-Setup: 1' \
+  http://127.0.0.1:18767/camera-trace
+```
+
+The desktop setup listener returns up to eight recently completed, timed HTTPS streams in disconnect order. Each report contains at most the last 2,048 decisions on tagged pictures in memory. The reports contain game publication times in microseconds and fixed decision names, without JPEG data, peer addresses, device labels or credentials. The relay also logs summary counters to standard error when tracing is on. Unset the trace variable and restart after diagnosis. This clears the in-memory list. Treat locally saved reports and logs as diagnostic data.
+
+- Check for exactly two new consecutive sequence numbers from the same relay. Reject evictions, restarts and extra reconnects. A selected picture may still be in flight at teardown. Stop recording on both phones before disconnecting.
+- Require `adaptive`, `sharing_enabled` and positive `shared_inputs` on both reports for this test. This counter covers input evaluations across the subscription, including warmup. It does not imply every picture used a shared target. The socket counters also cover the entire connection.
+- For each window in [the relative trace](../../docs/camera-decisions.json.gz), use `mode` equal to `shared`. Replace the old `sharing` and `paced` fields with a `reports` array containing each stream’s `shared_inputs`, `writes_at_least_80ms`, `max_write_us`, `socket_bytes` and `events`. Keep decisions from the earliest queue publication through the latest across both phones, on a single uninterrupted camera route. Store each event as a pair of publication time and action. Subtract the same origin as the desktop source and queues so the earliest publication is 1 µs.
+- The analyzer requires a unique assignment of reports for which every saved queue publication was selected. Each gap must have two timed endpoints within 100 µs of the requested MP4 timestamps. The opening preview and out-of-tolerance endpoints are excluded from attribution. Preserve desktop publications missing from the matching report as unobserved.
+
+```sh
+python3 scripts/benchmark/camera_decisions.py docs/camera-decisions.json.gz
+```
+
+See [the in-game measurements](../../docs/camera-decisions.md) for how to interpret the counters.

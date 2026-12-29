@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http/httptest"
+	"sync"
+	"testing"
+	"time"
+)
+
+func TestCameraTraceAccess(t *testing.T) {
+	s := &relay{local: "127.0.0.1:18767", public: "camera.test"}
+	f := &cameraFlow{adaptive: true, pool: &s.cameraPool, decisions: new(decisionLog)}
+	f.shared.Add(3)
+	f.trace = true
+	f.started = time.Now()
+	f.wrote(529, f.started, f.started.Add(80*time.Millisecond))
+	f.decision(timedPart(81, "DEADBEEF"), "selected")
+	s.cameraReports.finish(f)
+	local := "http://" + s.local
+	for _, tc := range []struct {
+		trace, method, host, origin, setup string
+		status                             int
+	}{
+		{"", "POST", s.local, local, "1", 404},
+		{"1", "GET", s.local, local, "1", 404},
+		{"1", "POST", s.public, local, "1", 403},
+		{"1", "POST", s.local, "", "1", 403},
+		{"1", "POST", s.local, local, "", 403},
+		{"1", "POST", s.local, local, "1", 200},
+	} {
+		t.Setenv("IFRUIT_CAMERA_TRACE", tc.trace)
+		r := httptest.NewRequest(tc.method, "/camera-trace", nil)
+		r.Host = tc.host
+		r.Header.Set("Origin", tc.origin)
+		r.Header.Set("X-iFruit-Setup", tc.setup)
+		w := httptest.NewRecorder()
+		s.admin(w, r)
+		if w.Code != tc.status || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("%+v got %d", tc, w.Code)
+		}
+		if tc.status == 200 {
+			var got []cameraSummary
+			if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || len(got) != 1 {
+				t.Fatal(err)
+			}
+			a := got[0]
+			if !a.Adaptive || !a.Sharing || a.Shared != 3 || a.Blocked != 1 || a.Longest != 80000 || a.Bytes != 529 || a.Sequence != 1 ||
+				len(a.Events) != 1 || a.Events[0] != (cameraDecision{81, "selected"}) || bytes.Contains(w.Body.Bytes(), []byte("DEADBEEF")) {
+				t.Fatal("unexpected trace")
+			}
+		}
+	}
+	t.Setenv("IFRUIT_CAMERA_TRACE", "1")
+	r := httptest.NewRequest("POST", "/camera-trace", nil)
+	r.Host = s.public
+	r.Header.Set("Origin", "http://"+s.public)
+	r.Header.Set("X-iFruit-Setup", "1")
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+	if w.Code != 404 {
+		t.Fatal("public access", w.Code)
+	}
+}
+
+func TestCameraTraceBounded(t *testing.T) {
+	var h cameraReports
+	h.finish(&cameraFlow{})
+	if len(h.recent) != 0 {
+		t.Fatal("untraced stream")
+	}
+	for i := 0; i < traceStreams+1; i++ {
+		h.finish(&cameraFlow{decisions: new(decisionLog)})
+	}
+	f := &cameraFlow{decisions: new(decisionLog)}
+	for i := 1; i <= tracePictures+3; i++ {
+		f.decision(timedPart(i, "00000031"), "paced")
+	}
+	f.decision(testPart(1), "selected")
+	h.finish(f)
+	f.decision(timedPart(99999, "00000031"), "replaced")
+	last := h.recent[traceStreams-1]
+	if len(h.recent) != traceStreams || h.recent[0].Sequence != 3 || last.Omitted != 3 ||
+		len(last.Events) != tracePictures || last.Events[0].Published != 4 || last.Events[tracePictures-1].Published != tracePictures+3 {
+		t.Fatal("incorrect ring snapshot")
+	}
+}
+
+func TestCameraTraceMatchesStream(t *testing.T) {
+	f := &cameraFlow{decisions: new(decisionLog)}
+	data := append(timedPart(101, "00000031"), timedPart(102, "00000032")...)
+	stream := startStream(io.NopCloser(bytes.NewReader(data)), true, f)
+	defer stream.Close()
+	<-stream.done
+	if _, err := io.ReadAll(stream); err != nil {
+		t.Fatal(err)
+	}
+	var h cameraReports
+	h.finish(f)
+	got := h.recent[0].Events
+	if len(got) != 2 || got[0] != (cameraDecision{101, "replaced"}) || got[1] != (cameraDecision{102, "selected"}) {
+		t.Fatal(got)
+	}
+}
+
+func TestCameraTraceConcurrentEnd(t *testing.T) {
+	t.Setenv("IFRUIT_CAMERA_TRACE", "1")
+	var h cameraReports
+	var wg sync.WaitGroup
+	f := &cameraFlow{decisions: new(decisionLog)}
+	part := timedPart(55, "00000031")
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for range 256 {
+			f.decision(part, "selected")
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for range 16 {
+			h.finish(f)
+		}
+	}()
+	for range 5 {
+		h.serve(httptest.NewRecorder(), nil)
+	}
+	wg.Wait()
+}
