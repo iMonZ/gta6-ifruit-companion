@@ -17,6 +17,14 @@ PengVIn now uses the same timing model as Vodka for continuous turns. Try a slow
 
 The [Wi-Fi recording comparison](camera-wifi.md) found pauses longer than 250 ms in seven of eight phone clips. If you see pauses, close other viewers and try the same turn again. In [one Wi-Fi replay](camera-path.md), using a single viewer reduced the time spent on old pictures on both phones. For shots you want to keep, consider enabling the extra PC copy before recording.
 
+## Early pacing for one phone
+
+If Camera pauses during turns, try this optional setting with the native relay. The [same recorded turn](camera-guard.md) played more smoothly on REDMAGIC. The Fold7 results were mixed. A fast connection may deliver fewer pictures with this setting enabled.
+
+1. Close the game and its relay. Set `IFRUIT_CAMERA_GUARD=1` in the environment that starts the game or, for a separate relay, the relay process. Leave `IFRUIT_CAMERA_PACING` and `IFRUIT_CAMERA_SHARE` unset.
+2. Restart, reconnect the Android app and record a familiar turn. In **Last clip**, select **Details**. Compare the longest gap and how smoothly the live view follows your turn.
+3. To restore standard pacing, remove `IFRUIT_CAMERA_GUARD` and restart. Pairing stays the same.
+
 ## Two phones on the same Wi-Fi
 
 For a take you want to keep, try one viewer first. If two Android phones need the camera at once, the native relay now has an experimental shared bandwidth setting. In [live tests](camera-share-live.md), it reduced long holds on Vodka at the cost of some recorded frames. PengVIn had longer worst pauses on both handsets.

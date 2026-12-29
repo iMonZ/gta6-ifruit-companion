@@ -1,0 +1,5 @@
+device,policy,clips,frames,fps,gaps,worst_ms,excess250_pct,motion,mbps,age_p50_ms,age_p95_ms,age_over250_pct
+Fold7,base,2,866,19.39,6,636.37,2.09,301,3.92,33.64,364.56,10.75
+Fold7,guard,2,884,19.95,3,522.73,0.72,272,3.79,42.02,366.56,11.46
+REDMAGIC,base,2,837,18.91,6,727.24,2.57,259,3.76,48.85,479.76,20.34
+REDMAGIC,guard,2,931,21.02,0,68.25,0.0,296,4.03,31.23,68.96,0.0

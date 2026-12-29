@@ -67,6 +67,20 @@ class CameraClassTest(unittest.TestCase):
         self.assertEqual([r["frames"] for r in results], [1401, 1391, 1438, 1341])
         self.assertEqual([r["age_over250_pct"] for r in results], [42.29, 46.58, 43.85, 50.68])
 
+    def test_guard_needs_independent_windows_and_balanced_order(self):
+        for t in self.traces:
+            enabled = bool(t.pop("dscp")) != (t["device"] == "left")
+            t.update(policy="guard" if enabled else "base", guard=enabled,
+                     stop=t["stop"] + t["trial"], input=100, paced=10, selected=85)
+        self.assertEqual(validated(self.traces[::-1], experiment="guard"), self.traces)
+        for bad in [self.traces[2:], self.traces[:4], self.traces + self.traces]:
+            with self.assertRaises(ValueError):
+                validated(bad, experiment="guard")
+        for changes in [dict(guard=False), dict(policy="base", guard=False),
+                        dict(paced=101), dict(selected=0), dict(motion=0)]:
+            with self.assertRaises(ValueError):
+                validated([dict(self.traces[0], **changes)] + self.traces[1:], experiment="guard")
+
     def test_pacing_readback_and_queue_window(self):
         for r in self.traces:
             if r.pop("dscp"):
@@ -100,6 +114,15 @@ class CameraClassTest(unittest.TestCase):
             bad[i] = dict(bad[i], **{field: not bad[i][field]})
             with self.assertRaises(ValueError):
                 validated(bad, experiment="radio")
+
+    def test_published_guard_trials(self):
+        docs = Path(__file__).resolve().parents[2] / "docs"
+        with gzip.open(docs / "camera-guard.json.gz", "rt") as stream:
+            traces = json.load(stream)
+        with (docs / "camera-guard.csv").open() as data:
+            expected = list(csv.DictReader(data))
+        result = [{k: str(v) for k, v in r.items()} for r in compare(traces, experiment="guard")]
+        self.assertEqual(result, expected)
 
     def test_published_pacing_trials(self):
         docs = Path(__file__).resolve().parents[2] / "docs"

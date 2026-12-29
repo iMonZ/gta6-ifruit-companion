@@ -21,6 +21,8 @@ func streamClient(conn net.Conn) *client {
 }
 
 type cameraFlow struct {
+	guard           *cameraGuard
+	guarded         atomic.Int64
 	decisions       *decisionLog
 	pool            *viewerPool
 	shared          atomic.Int64
@@ -69,7 +71,7 @@ func (f *cameraFlow) attachBudget(pool *viewerPool, secure bool) {
 	}
 }
 
-// Back off only after this viewer stalls. Never sleep in the game reader. A new route
+// By default back off only after a stall. Never sleep in the game reader. A new route
 // always gets its first frame. Healthy streams retain the short burst path.
 func (f *cameraFlow) admit(now time.Time, size int, route, lastRoute string) bool {
 	f.input.Add(1)
@@ -77,6 +79,11 @@ func (f *cameraFlow) admit(now time.Time, size int, route, lastRoute string) boo
 	rate := f.viewerRate(now, route, block)
 	if !f.adaptive || route == "" || block == 0 || now.Sub(f.started)-time.Duration(block) >= 3*time.Second {
 		f.next = time.Time{}
+		if f.guard != nil && !f.guard.allow(now, size, route, lastRoute) {
+			f.paced.Add(1)
+			f.guarded.Add(1)
+			return false
+		}
 		return true
 	}
 	if route == lastRoute && now.Before(f.next) {
@@ -95,6 +102,9 @@ func (f *cameraFlow) admit(now time.Time, size int, route, lastRoute string) boo
 
 func (f *cameraFlow) report() {
 	if f.trace {
+		if f.guard != nil {
+			log.Printf("camera guard=true guarded=%d", f.guarded.Load())
+		}
 		if f.pool != nil {
 			log.Printf("camera shared=%d", f.shared.Load())
 		}

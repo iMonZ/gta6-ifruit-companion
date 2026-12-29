@@ -1020,3 +1020,14 @@ Run from the project root. The first command checks the submitted measurements. 
 python3 scripts/benchmark/recording_exit.py docs/camera-exit-recording.json
 python3 scripts/benchmark/recording_exit.py docs/camera-exit-recording.json --clips "$PRIVATE_CLIPS"
 ```
+
+### Early camera pacing
+
+Use [the recording clock procedure](#camera-pro-recording-clock-and-viewfinder-freshness) with the 300 native camera pictures, 44 Hz and `--host-clock`. Use one phone at a time and a second HTTP observer on the desktop. Leave the Android Wi-Fi lock off. Use the same binary for both settings, with `IFRUIT_CAMERA_TRACE=1`, normal pacing and no shared target. The early pacing option is `IFRUIT_CAMERA_GUARD=1`. Unset it for baseline. Restart the relay between trials.
+
+Run baseline, early, early, baseline on REDMAGIC and the reverse sequence on Fold7. Renumber trials from one on each phone. Use 22-second recordings. Keep a single secure subscription throughout each trial. Verify the relay setting and collect the clocks, decoder handoffs, TCP samples and media timestamps. The [replay traces](../../docs/camera-guard.json.gz) include the subscription flag from the A/B relay's log. In a packaged build, use [the completed-stream report](#diagnose-camera-recording-gaps-in-a-packaged-game) to check `guard_enabled` and `guarded_inputs`. The latter counts a subset of paced inputs. The previous policy still handles slow writes. A zero count can mean the stream stayed within budget.
+
+```sh
+python3 scripts/benchmark/camera_class.py --guard docs/camera-guard.json.gz > /tmp/camera-guard.csv
+cmp docs/camera-guard.csv /tmp/camera-guard.csv
+```

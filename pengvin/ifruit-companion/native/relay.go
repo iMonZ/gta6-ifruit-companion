@@ -462,6 +462,7 @@ func (s *relay) connect(network, address string) {
 							flow.capture = capture
 						}
 						flow.attachBudget(&s.cameraPool, c.secure)
+						flow.attachGuard(c.secure)
 						if flow != nil && flow.trace && c.secure {
 							flow.decisions = new(decisionLog)
 						}

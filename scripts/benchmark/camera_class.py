@@ -10,18 +10,25 @@ import sys
 from camera_ack import observations
 
 
-POLICIES = {"class": "video", "pacing": "pace", "radio": "lock"}
+POLICIES = {"class": "video", "pacing": "pace", "radio": "lock", "guard": "guard"}
 
 
 def validated(traces, *, experiment="class"):
-    # Two phones share each window. Never treat missing or reconnected
-    # streams as independent samples or assume the requested setting took effect.
+    # The guard trials run on one handset at a time. All other windows are shared.
+    # Check that the requested setting took effect on each subscription.
     cases = {}
     for trace in traces:
         trial, device = trace["trial"], trace["device"]
         if not isinstance(trial, int) or trial < 1 or not device or (trial, device) in cases:
             raise ValueError("Invalid or duplicated observation")
-        if experiment == "radio":
+        if experiment == "guard":
+            expected = trace["policy"] == "guard"
+            if trace["policy"] not in ("base", "guard") or trace.get("guard") is not expected:
+                raise ValueError("Guard setting differs from the subscription")
+            if (not 0 < trace["selected"] <= trace["input"] - trace["paced"]
+                    or trace["paced"] < 0 or trace["motion"] == 0):
+                raise ValueError("Invalid camera counts or static clip")
+        elif experiment == "radio":
             expected = trace["policy"] == "lock"
             if trace["policy"] not in ("base", "lock") or trace.get("held") is not expected:
                 raise ValueError("Incorrect Wi-Fi lock state")
@@ -41,6 +48,21 @@ def validated(traces, *, experiment="class"):
     devices = sorted({d for _, d in cases})
     if len(devices) != 2 or not cases or len(cases) % 4:
         raise ValueError("Expected two phones and pairs of trials")
+    if experiment == "guard":
+        # One handset at a time. Trial numbers denote positions in each
+        # phone's own four-take block, with opposite order on the other.
+        if len(cases) % 8:
+            raise ValueError("Incomplete guard block")
+        ordered = []
+        for start in range(1, len(cases) // 2 + 1, 4):
+            block = [cases.get((i, d)) for i in range(start, start + 4) for d in devices]
+            if None in block:
+                raise ValueError("Missing guard trial")
+            a, b = block[0]["guard"], block[1]["guard"]
+            if a == b or [t["guard"] for t in block] != [a, b, b, a, b, a, a, b]:
+                raise ValueError("Expected opposite ABBA and BAAB orders")
+            ordered.extend(block)
+        return ordered
     result = []
     for trial in range(1, len(cases) // 2 + 1):
         window = [cases.get((trial, device)) for device in devices]
@@ -100,6 +122,8 @@ if __name__ == "__main__":
                       help="validate kernel rate and unsent byte limits")
     mode.add_argument("--radio", dest="experiment", action="store_const", const="radio",
                       help="validate Android Wi-Fi lock state and release")
+    mode.add_argument("--guard", dest="experiment", action="store_const", const="guard",
+                      help="validate separate pre-stall guard trials on each handset")
     parser.set_defaults(experiment="class")
     args = parser.parse_args()
     with gzip.open(args.trace, "rt") as stream:

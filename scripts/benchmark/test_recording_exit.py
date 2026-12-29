@@ -21,6 +21,34 @@ class RecordingExit(unittest.TestCase):
         for run in self.runs:
             self.assertGreater(summarize(run)["commit_ms"], 0)
 
+    def test_early_pacing_in_packaged_relays(self):
+        path = Path(__file__).resolve().parents[2] / "docs/camera-guard-live.json"
+        runs = json.loads(path.read_text())
+
+        def label(run):
+            return run["runner"], run["handset"], run["take"]
+
+        self.assertCountEqual(map(label, runs), map(label, self.runs))
+        self.assertEqual(sum(run["matched"] for run in runs), 3866)
+        seen = set()
+        for run in runs:
+            self.assertGreater(summarize(run)["commit_ms"], 0)
+            report = run["subscription"]
+            key = run["runner"], report["sequence"]
+            self.assertNotIn(key, seen)
+            seen.add(key)
+            self.assertTrue(report["guard_enabled"] and report["adaptive"])
+            self.assertFalse(report["sharing_enabled"])
+            self.assertEqual(report["evicted"], 0)
+            self.assertLessEqual(report["guarded_inputs"], report.get("paced", 0))
+            decisions = sum(report.get(k, 0) for k in ("paced", "replaced", "stale", "selected"))
+            self.assertLessEqual(run["matched"], decisions)
+            self.assertLessEqual(run["matched"], run["camera"][0])
+            self.assertGreater(run["matched"], run["camera"][0] * .95)
+        for runner in ("Vodka", "PengVIn"):
+            self.assertTrue(any(r["subscription"]["guarded_inputs"] > 0
+                                for r in runs if r["runner"] == runner))
+
     def test_missing_proof(self):
         for key, bad in (("backs", 2), ("red", [0.9, 0.01]), ("camera", [0, 1]),
                          ("portrait", [1, 4]), ("mode", "phone"), ("after", 0)):

@@ -1,6 +1,6 @@
 # Exiting Camera during a recording
 
-**All eight controlled takes saved a playable clip and returned a portrait after one Exit.** Both phones recorded motion on both runners. Vodka had long pauses in every clip, particularly on REDMAGIC. If you want to keep a shot, use **Stop**, let saving finish and review **Last clip**. The [optional PC copy](camera-pro.md#save-a-second-video-from-the-pc) gives you another version to check.
+**All eight controlled takes saved a playable clip and returned a portrait after one Exit.** Both phones recorded motion on both runners. Vodka had long pauses in every clip, particularly on REDMAGIC. The [follow-up with early pacing](camera-guard.md) tested an optional relay change on both phones. If you want to keep a shot, use **Stop**, let saving finish and review **Last clip**. The [optional PC copy](camera-pro.md#save-a-second-video-from-the-pc) gives you another version to check.
 
 ## What happened after Exit
 

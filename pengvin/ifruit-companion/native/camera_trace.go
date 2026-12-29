@@ -44,6 +44,8 @@ func (f *cameraFlow) decision(part []byte, action string) {
 }
 
 type cameraSummary struct {
+	Guard    bool             `json:"guard_enabled"`
+	Guarded  int64            `json:"guarded_inputs"`
 	Sequence int64            `json:"sequence"`
 	Adaptive bool             `json:"adaptive"`
 	Sharing  bool             `json:"sharing_enabled"`
@@ -66,7 +68,7 @@ func (h *cameraReports) finish(f *cameraFlow) {
 	if d == nil {
 		return
 	}
-	report := cameraSummary{Adaptive: f.adaptive, Sharing: f.pool != nil, Shared: f.shared.Load(),
+	report := cameraSummary{Guard: f.guard != nil, Guarded: f.guarded.Load(), Adaptive: f.adaptive, Sharing: f.pool != nil, Shared: f.shared.Load(),
 		Blocked: f.blocked.Load(), Longest: f.maxWriteUs.Load(), Bytes: f.bytes.Load()}
 	d.mu.Lock()
 	report.Omitted = max(0, d.count-tracePictures)
