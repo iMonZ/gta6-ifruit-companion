@@ -2,6 +2,8 @@
 
 Use the in-game phone camera on your Android handset. The app records the moving game picture. It never opens the handset camera or microphone. The preview saves silent H.264 video at 512 × 512. The available detail and motion depend on the game's viewfinder and stream.
 
+**Recording with two phones at once** can leave the saved movie shorter than the timer. In the [six-second tests on stock Vodka and Bogdy](camera-render-gap.md), some paired recordings lost up to 0.8 seconds. For an important shot, use one phone and review the clip after saving.
+
 ## Make your first clip
 
 1. Install the matching preview plugin, relay and Android app. In **Setup**, pair with your game, keep **Stabilize gyro camera** enabled and tap **Save and connect**.

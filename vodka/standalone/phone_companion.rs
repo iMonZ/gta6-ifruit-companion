@@ -164,6 +164,11 @@ pub fn is_phone_visible() -> bool {
     PHONE_VISIBLE.load(Ordering::Relaxed)
 }
 
+// The standalone renderer owns visibility directly.
+pub fn poll_visibility(_: bool, _: bool, _: bool) -> (bool, bool) {
+    (is_phone_visible(), false)
+}
+
 pub fn set_unlocked(v: bool) {
     UNLOCKED.store(v, Ordering::Relaxed);
     if v {

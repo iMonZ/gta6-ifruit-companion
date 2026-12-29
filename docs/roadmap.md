@@ -48,7 +48,7 @@ Repeat the physical fold transition during gameplay, calibrate speed independent
 
 **Still to verify**
 
-Test the updated controller with live hand movement and mechanical volume keys. Check device-specific access restrictions and longer runs on additional drivers. Investigate delivery stalls under Wi-Fi congestion.
+Test the updated controller with live hand movement and mechanical volume keys. Check device-specific access restrictions and longer runs on additional drivers. Investigate delivery stalls under Wi-Fi congestion and the short paired recordings in the [Camera stall tests](camera-render-gap.md).
 
 | Area | Evidence so far |
 | --- | --- |

@@ -180,8 +180,14 @@ pub(crate) fn poll(input_focused: bool, gameplay: bool) -> Input {
     if bridge.has_viewer() {
         bridge.viewer_last_ms.store(now_ms, Relaxed);
     }
-    let visible = capture::is_phone_visible();
-    let camera = visible && capture::is_viewfinder_mode();
+    let viewfinder = capture::is_viewfinder_mode();
+    let (visible, camera_held) = capture::poll_visibility(
+        viewfinder && bridge.camera_active.load(Relaxed),
+        hud_viewfinder,
+        input_focused && bridge.has_viewer() && !bridge.stow_active.load(Relaxed)
+            && !bridge.stopping.load(Relaxed),
+    );
+    let camera = visible && viewfinder;
     let previously_visible = bridge.visible.swap(visible, Relaxed);
     if previously_visible && !visible {
         bridge.latest.send_replace(None);
@@ -196,7 +202,9 @@ pub(crate) fn poll(input_focused: bool, gameplay: bool) -> Input {
         larp_gpu::pipeline::holding_input(),
         larp_gpu::world_drawn_for().is_some(),
     );
-    let focused = input_focused && ready && !bridge.stopping.load(Relaxed);
+    // Preserve the recording route across a short render gap, but stop
+    // publishing and release held input until the target is drawn again.
+    let focused = input_focused && ready && !camera_held && !bridge.stopping.load(Relaxed);
     let interactive = visible && capture::interactive();
     let touch_active = interactive && !camera;
     bridge.ready.store(ready, Relaxed);

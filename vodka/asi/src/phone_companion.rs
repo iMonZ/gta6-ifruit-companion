@@ -63,9 +63,21 @@ pub fn set_viewfinder_mode(v: bool) {
         CADENCE.reset();
     }
 }
-pub fn is_phone_visible() -> bool {
+fn portrait_age() -> u64 {
     let t = LAST.load(Relaxed);
-    t != 0 && mono_ms().saturating_sub(t) < 350
+    if t == 0 {
+        return u64::MAX;
+    }
+    mono_ms().saturating_sub(t)
+}
+pub fn is_phone_visible() -> bool {
+    portrait_age() < super::exit::PORTRAIT_TIMEOUT_MS
+}
+// Sample LAST once so a concurrent render cannot fall between the two checks.
+pub fn poll_visibility(continuing: bool, hud: bool, eligible: bool) -> (bool, bool) {
+    let age = portrait_age();
+    let held = super::exit::hold_camera(age, continuing, hud, eligible);
+    (age < super::exit::PORTRAIT_TIMEOUT_MS || held, held)
 }
 pub fn interactive() -> bool {
     is_viewfinder_mode()

@@ -1,6 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A Back press is intent, never proof that the viewfinder has closed.
 
+pub(crate) const PORTRAIT_TIMEOUT_MS: u64 = 350;
+
+// A pipeline stall can stop the phone render target before the game
+// tick resumes. Keep only the existing screen identity for up to 250 ms
+// more, measured from the last real draw, never from a previous hold.
+pub(crate) fn hold_camera(age_ms: u64, continuing: bool, hud: bool, eligible: bool) -> bool {
+    continuing && hud && eligible && (PORTRAIT_TIMEOUT_MS..600).contains(&age_ms)
+}
+
 #[derive(Default)]
 pub(crate) struct Exit {
     request: Option<(u32, u64)>,
@@ -36,6 +45,21 @@ impl Exit {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stalled_render_can_preserve_an_existing_viewfinder_only() {
+        // A 470 ms tick interval left the phone target 458 ms old, then
+        // it was fresh again 27 ms later. No HUD transition occurred.
+        for age in [350, 458, 599] {
+            assert!(hold_camera(age, true, true, true));
+            assert!(!hold_camera(age, false, true, true));
+            assert!(!hold_camera(age, true, false, true));
+            assert!(!hold_camera(age, true, true, false));
+        }
+        for age in [0, 8, 349, 600, u64::MAX] {
+            assert!(!hold_camera(age, true, true, true));
+        }
+    }
 
     #[test]
     fn only_confirmed_absence_after_back_consumes_the_request() {

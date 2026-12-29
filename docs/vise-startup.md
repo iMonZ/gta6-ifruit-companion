@@ -46,6 +46,8 @@ Each row represents **one launch**. These are observations on one machine. They 
 
 The [measurements in milliseconds](vise-cache.csv) include all four launches. All four reached a moving Camera preview. The first stock run also included a test environment fix before unlock, a rejected pan and a small pan below the movement threshold. Every run then used the same larger pan. The last column of the CSV gives the peak mean absolute change from the starting picture during that larger pan, measured on a 64 × 64 grayscale image from 0 to 255. All exceeded three levels. Picture counts run through the end of that pan. The recording windows differ.
 
+The [follow-up recording tests](camera-render-gap.md) reproduced an unwanted Camera close during a game stall. The updated plugin preserved the screen ID in all four interrupted runs. The measurements above describe the earlier plugin.
+
 ### How to repeat the check
 
 Use separate runner and Proton profile copies. Keep the originals and their caches intact. Start with empty runner and XDG graphics cache directories in each copy. Keep the same game files, settings, copied save, VISE files and packaged ASI for both starts. After the first run, replace any changed **private** save files with that same seed. Keep the cache created during the run. This tests a return launch after one session. The OS file cache and existing Proton setup can still help either launch.

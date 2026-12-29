@@ -1,0 +1,16 @@
+runner,build,phone,trial,pauses,record_route,changed_route,finish_ms,requested_stop,duration_s,frames,movement_pairs,max_gap_ms,over250_ms,received,overflow,source_span_ms,wall_ms
+Bogdy,trace,Fold7,baseline,3,15,1,2428,0,1.970456,39,8,505.13,1,75,0,1933.864,2426.448
+Bogdy,packaged,Fold7,bogfold,3,11,0,6003,1,6.029922,119,32,532.31,3,221,0,5985.924,6002.328
+Bogdy,packaged,Fold7,bogopen,0,3,0,6003,1,5.2068,121,64,457.06,1,230,0,5167.62,6001.715
+Bogdy,packaged,REDMAGIC,bogopen,0,3,0,6003,1,5.225333,121,64,475.59,1,230,0,5186.159,6002.754
+Bogdy,packaged,Fold7,bogrepeatopen,0,18,0,6004,1,5.986844,123,67,392.02,2,179,0,5947.805,6002.553
+Bogdy,packaged,REDMAGIC,bogrepeatopen,0,18,0,6010,1,6.024544,124,67,225.89,0,184,0,5985.495,6009.296
+Bogdy,packaged,REDMAGIC,bogrm,3,7,0,6003,1,6.014378,127,30,475.55,3,234,0,5974.64,6002.06
+Bogdy,trace,Fold7,pause,1,8,0,6003,1,6.037289,144,58,484.06,1,271,0,5994.293,6002.057
+Bogdy,trace,Fold7,ref,0,3,0,6003,1,6.026622,147,74,267.38,1,275,0,5984.956,6002.019
+Vodka,packaged,Fold7,stockfold,3,11,0,6002,1,6.007622,119,31,554.67,3,199,0,5983.431,6001.58
+Vodka,packaged,Fold7,stockopen,0,3,0,6003,1,5.727611,139,75,198.3,0,210,0,5680.887,6002.112
+Vodka,packaged,REDMAGIC,stockopen,0,3,0,6003,1,5.842489,140,75,282.14,1,212,0,5803.611,6002.189
+Vodka,packaged,Fold7,stockrepeatopen,0,15,0,6003,1,5.654833,130,82,114.64,0,199,0,5610.513,6001.804
+Vodka,packaged,REDMAGIC,stockrepeatopen,0,15,0,6003,1,5.563311,127,77,114.64,0,197,0,5520.417,6002.073
+Vodka,packaged,REDMAGIC,stockrm,3,7,0,6008,1,5.9913,120,30,533.74,3,205,0,5966.069,6007.511
