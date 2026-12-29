@@ -55,6 +55,12 @@ func (f *cameraFlow) wrote(n int, begin, end time.Time) {
 	if f.trace {
 		f.bytes.Add(int64(n))
 		us := elapsed.Microseconds()
+		if d := f.decisions; d != nil && elapsed >= cameraWindow {
+			d.mu.Lock()
+			d.writes[d.writeCount%traceWrites] = slowWrite{begin.Sub(f.started).Microseconds(), us, n}
+			d.writeCount++
+			d.mu.Unlock()
+		}
 		for old := f.maxWriteUs.Load(); us > old; old = f.maxWriteUs.Load() {
 			if f.maxWriteUs.CompareAndSwap(old, us) {
 				break

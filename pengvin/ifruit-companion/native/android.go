@@ -225,7 +225,11 @@ func (a *androidRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if values := r.Header.Values(cameraPacingHeader); len(values) == 1 {
 			choice = values[0]
 		}
-		r = r.WithContext(context.WithValue(r.Context(), cameraPacingKey{}, choice))
+		// ReverseProxy clears Close on its upstream request. Remember the
+		// paired Android viewer's dedicated HTTP/1.1 connection here.
+		dedicated := r.Close && r.ProtoMajor == 1 && r.ProtoMinor == 1 &&
+			r.Header.Get("Accept") == "multipart/x-mixed-replace"
+		r = r.WithContext(context.WithValue(r.Context(), cameraPacingKey{}, cameraRequest{choice, dedicated}))
 		var detach func()
 		r, detach = a.copies.subscribe(r)
 		defer detach()

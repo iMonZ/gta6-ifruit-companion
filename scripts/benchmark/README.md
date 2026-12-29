@@ -1059,6 +1059,23 @@ For optional Linux memory measurements, record the monotonic time and the cumula
 
 A phone read interval includes time spent waiting for data and buffering. A relay selection can still wait for a write. Neither measures one-way Wi-Fi latency. The opening picture has no measured source time. For later gaps the analyzer reports the intervening pictures, including those observed only on the desktop. It leaves missing relay decisions unattributed.
 
+### Camera socket writes
+
+Use the Android recording preview and numerical traces described in [Long recordings](#long-recordings-and-frame-delivery). The additional fields are emitted only on a traced, timing-capable secure subscription. Retrieve the loopback report after disconnect as in the earlier camera tests. The ring holds 4,800 decisions and the last 512 socket writes lasting at least 32 ms. Only the last eight completed reports remain. The verifier rejects evictions, unmatched phone pictures and incomplete recording evidence.
+
+```sh
+python3 scripts/benchmark/camera_writes.py docs/camera-writes.json.gz
+python3 scripts/benchmark/camera_writes.py docs/camera-framing.json.gz --replay
+python3 scripts/test-native.py --packaged --slow-reader
+```
+
+Add `--clips "$PRIVATE_CLIPS"` to either measurement command for full hash, motion, packet and decode checks. Live video names use `Vodka-Fold7-4.mp4` through take 5 and the corresponding REDMAGIC names. Replay clips use `Replay-Fold7-1.mp4` through take 4 and their REDMAGIC equivalents. The packaged Linux test also checks the Android QR certificate and request framing. Its optional delayed HTTPS reader pauses for half a second while the test source streams padded multipart records. Both framing modes must retain all 4,500 decisions and detect a socket write of 80 ms or more. This loopback test verifies the probe, not Wi-Fi speed.
+
+* Store the decision's `at_us` and `queued_us` in `decision_us` alongside each existing publication and action pair. Both writer and reader may update the ring. Only selected pictures must follow writer order. The queue interval starts after the relay reads the complete part. Keep the subscription's `slow_writes` and `writes_evicted` fields. Each slow write includes its start relative to subscription start, duration and byte count. These are socket writes under TLS. There is no one-to-one mapping to JPEGs or TCP packets.
+* For a video pause, look up the selected publications bracketing the gap. Intersect the interval between those two relay selections with each slow write on the same subscription clock. The opening frame has no measured selection. Separately measure all consecutive selections over 100 ms apart across the whole camera stream. A video interval can include multiple selection intervals.
+* For a controlled replay use the same 300 consecutive timed Vodka JPEGs with `clip_source.py --host-clock --fps 44`. Connect one phone and one independent desktop observer. Record for 22 seconds. Alternate the two modes in opposite orders on the phones, holding their pacing choices constant. The observer has its own replay origin. Keep the size of every local picture, with scheduled time and arrival relative to the first scheduled time. The verifier checks the repeated 300-picture size sequence and the 44 Hz input schedule through the last phone receipt. It reports the largest interval between relay input completions as `max_input_us` and the independent viewer's longest interval as `max_local_us`. Use the secure subscription's own first publication minus one as the origin for the matching phone samples and relay decisions.
+* To measure extra age at the recording queue, subtract the smallest arrival-minus-source offset within the trial. Every 10 ms from the first through the last arrival, sample the age of the most recently received picture above that floor. A held picture keeps aging during a stall. A constant delay is invisible to this method. It cannot measure one-way latency, display scanout or the delay before the first picture.
+
 ### PengVIn camera readback
 
 The [eight-take comparison](../../docs/camera-readback.md) contains numerical timings only. Verify the two opposite trial orders, stage timings, pressure samples and phone-to-video matches with

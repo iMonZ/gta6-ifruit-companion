@@ -18,7 +18,7 @@ func TestCameraTraceAccess(t *testing.T) {
 	f.trace = true
 	f.started = time.Now()
 	f.wrote(529, f.started, f.started.Add(80*time.Millisecond))
-	f.decision(timedPart(81, "DEADBEEF"), "selected")
+	f.decision(timedPart(81, "DEADBEEF"), "selected", time.Now())
 	s.cameraReports.finish(f)
 	local := "http://" + s.local
 	for _, tc := range []struct {
@@ -49,7 +49,7 @@ func TestCameraTraceAccess(t *testing.T) {
 			}
 			a := got[0]
 			if !a.Adaptive || !a.Sharing || a.Shared != 3 || a.Blocked != 1 || a.Longest != 80000 || a.Bytes != 529 || a.Sequence != 1 ||
-				len(a.Events) != 1 || a.Events[0] != (cameraDecision{81, "selected"}) || bytes.Contains(w.Body.Bytes(), []byte("DEADBEEF")) {
+				len(a.Events) != 1 || a.Events[0].Published != 81 || a.Events[0].Action != "selected" || bytes.Contains(w.Body.Bytes(), []byte("DEADBEEF")) {
 				t.Fatal("unexpected trace")
 			}
 		}
@@ -77,11 +77,11 @@ func TestCameraTraceBounded(t *testing.T) {
 	}
 	f := &cameraFlow{decisions: new(decisionLog)}
 	for i := 1; i <= tracePictures+3; i++ {
-		f.decision(timedPart(i, "00000031"), "paced")
+		f.decision(timedPart(i, "00000031"), "paced", time.Now())
 	}
-	f.decision(testPart(1), "selected")
+	f.decision(testPart(1), "selected", time.Now())
 	h.finish(f)
-	f.decision(timedPart(99999, "00000031"), "replaced")
+	f.decision(timedPart(99999, "00000031"), "replaced", time.Now())
 	last := h.recent[traceStreams-1]
 	if len(h.recent) != traceStreams || h.recent[0].Sequence != 3 || last.Omitted != 3 ||
 		len(last.Events) != tracePictures || last.Events[0].Published != 4 || last.Events[tracePictures-1].Published != tracePictures+3 {
@@ -101,7 +101,7 @@ func TestCameraTraceMatchesStream(t *testing.T) {
 	var h cameraReports
 	h.finish(f)
 	got := h.recent[0].Events
-	if len(got) != 2 || got[0] != (cameraDecision{101, "replaced"}) || got[1] != (cameraDecision{102, "selected"}) {
+	if len(got) != 2 || got[0].Published != 101 || got[0].Action != "replaced" || got[1].Published != 102 || got[1].Action != "selected" {
 		t.Fatal(got)
 	}
 }
@@ -116,7 +116,8 @@ func TestCameraTraceConcurrentEnd(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		for range 256 {
-			f.decision(part, "selected")
+			f.decision(part, "selected", time.Now())
+			f.wrote(100, time.Now().Add(-100*time.Millisecond), time.Now())
 		}
 	}()
 	go func() {
@@ -137,7 +138,7 @@ func TestCameraTraceKeepsMinuteWithSetupAndExit(t *testing.T) {
 	const pictures = (60 + 15) * 60
 	f := &cameraFlow{decisions: new(decisionLog)}
 	for i := 1; i <= pictures; i++ {
-		f.decision(timedPart(i, "00000031"), "selected")
+		f.decision(timedPart(i, "00000031"), "selected", time.Now())
 	}
 	var h cameraReports
 	h.finish(f)
@@ -149,5 +150,32 @@ func TestCameraTraceKeepsMinuteWithSetupAndExit(t *testing.T) {
 		if e.Published != int64(i+1) || e.Action != "selected" {
 			t.Fatalf("decision %d = %+v", i, e)
 		}
+	}
+}
+
+func TestCameraSlowWriteTimeline(t *testing.T) {
+	start := time.Now()
+	f := &cameraFlow{trace: true, started: start, decisions: new(decisionLog)}
+	at := func(us int) time.Time { return start.Add(time.Duration(us) * time.Microsecond) }
+	f.wrote(111, at(100), at(32099))
+	f.wrote(222, at(32100), at(64100))
+	f.wrote(333, at(65555), at(145555))
+	f.decide(timedPart(141, "00000031"), "selected", at(64000), at(149000))
+	var h cameraReports
+	h.finish(f)
+	got := h.recent[0]
+	if got.Blocked != 1 || len(got.Writes) != 2 || got.Writes[0] != (slowWrite{32100, 32000, 222}) || got.Writes[1] != (slowWrite{65555, 80000, 333}) {
+		t.Fatalf("wrong write intervals: %+v", got)
+	}
+	if e := got.Events[0]; e.At != 149000 || e.Queued != 85000 || e.Published != 141 {
+		t.Fatalf("wrong decision time: %+v", e)
+	}
+	for i := 0; i < traceWrites; i++ {
+		f.wrote(444, at(150000+i*40000), at(182000+i*40000))
+	}
+	h.finish(f)
+	latest := h.recent[1]
+	if latest.WritesOmitted != 2 || len(latest.Writes) != traceWrites || latest.Writes[0].Begin != 150000 || got.Writes[0].Bytes != 222 {
+		t.Fatal("write eviction or snapshot aliasing")
 	}
 }

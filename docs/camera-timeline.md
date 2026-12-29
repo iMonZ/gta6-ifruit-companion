@@ -40,6 +40,8 @@ The samples overlap. They establish a timing association and cannot isolate an a
 
 ## Vodka and delivery
 
+The [socket timing follow-up](camera-writes.md) adds individual write times and compares HTTP framing on both phones. The older measurements below only have aggregate write counts.
+
 In REDMAGIC take 1 the local observer saw no interval above 25 ms within either gap. The two recorded pictures bracketing each gap completed their reads just 9.1 ms and 20.9 ms apart. The phone preserved the desktop timing in the saved video. Counting only slow reads would miss these gaps.
 
 - At 13.36 s, the recording held for 297.71 ms. The observer saw 13 intervening pictures. The relay had already overwritten the corresponding decisions. The exact reason they failed to arrive remains unknown.

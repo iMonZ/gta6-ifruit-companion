@@ -12,6 +12,11 @@ const cameraPacingHeader = "X-iFruit-Camera-Pacing"
 // inherits the PC setting, including on a pre-negotiation handset.
 type cameraPacingKey struct{}
 
+type cameraRequest struct {
+	choice    string
+	dedicated bool
+}
+
 // Optional early pacing is private to one timed HTTPS subscription.
 type cameraGuard struct {
 	until time.Time

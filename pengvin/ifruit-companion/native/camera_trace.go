@@ -8,6 +8,7 @@ import (
 	"os"
 	"strconv"
 	"sync"
+	"time"
 )
 
 // Keep only numerical publication stamps and fixed decision names. The
@@ -17,19 +18,39 @@ import (
 // Only opt-in traces on secure connections allocate this ring.
 const tracePictures = 80 * 60
 const traceStreams = 8
+const traceWrites = 512
+
+// Relative to the same subscription clock as the queue decisions. A
+// socket write can cover part of a JPEG or several records. Never infer
+// picture boundaries from TLS write boundaries.
+type slowWrite struct {
+	Begin    int64 `json:"begin_us"`
+	Duration int64 `json:"duration_us"`
+	Bytes    int   `json:"bytes"`
+}
 
 type cameraDecision struct {
+	At        int64  `json:"at_us"`
+	Queued    int64  `json:"queued_us"`
 	Published int64  `json:"published_us"`
 	Action    string `json:"action"`
 }
 
 type decisionLog struct {
-	mu     sync.Mutex
-	count  int
-	events [tracePictures]cameraDecision
+	mu         sync.Mutex
+	count      int
+	events     [tracePictures]cameraDecision
+	writeCount int
+	writes     [traceWrites]slowWrite
 }
 
-func (f *cameraFlow) decision(part []byte, action string) {
+func (f *cameraFlow) decision(part []byte, action string, arrived time.Time) {
+	if f.decisions != nil {
+		f.decide(part, action, arrived, time.Now())
+	}
+}
+
+func (f *cameraFlow) decide(part []byte, action string, arrived, now time.Time) {
 	if f.decisions == nil || cameraRoute(part) == "" {
 		return
 	}
@@ -40,23 +61,27 @@ func (f *cameraFlow) decision(part []byte, action string) {
 	}
 	d := f.decisions
 	d.mu.Lock()
-	d.events[d.count%tracePictures] = cameraDecision{int64(stamp), action}
+	d.events[d.count%tracePictures] = cameraDecision{
+		Published: int64(stamp), Action: action, At: now.Sub(f.started).Microseconds(), Queued: now.Sub(arrived).Microseconds(),
+	}
 	d.count++
 	d.mu.Unlock()
 }
 
 type cameraSummary struct {
-	Guard    bool             `json:"guard_enabled"`
-	Guarded  int64            `json:"guarded_inputs"`
-	Sequence int64            `json:"sequence"`
-	Adaptive bool             `json:"adaptive"`
-	Sharing  bool             `json:"sharing_enabled"`
-	Shared   int64            `json:"shared_inputs"`
-	Blocked  int64            `json:"writes_at_least_80ms"`
-	Longest  int64            `json:"max_write_us"`
-	Bytes    int64            `json:"socket_bytes"`
-	Omitted  int              `json:"evicted"`
-	Events   []cameraDecision `json:"decisions"`
+	Writes        []slowWrite      `json:"slow_writes"`
+	WritesOmitted int              `json:"writes_evicted"`
+	Guard         bool             `json:"guard_enabled"`
+	Guarded       int64            `json:"guarded_inputs"`
+	Sequence      int64            `json:"sequence"`
+	Adaptive      bool             `json:"adaptive"`
+	Sharing       bool             `json:"sharing_enabled"`
+	Shared        int64            `json:"shared_inputs"`
+	Blocked       int64            `json:"writes_at_least_80ms"`
+	Longest       int64            `json:"max_write_us"`
+	Bytes         int64            `json:"socket_bytes"`
+	Omitted       int              `json:"evicted"`
+	Events        []cameraDecision `json:"decisions"`
 }
 
 type cameraReports struct {
@@ -77,6 +102,11 @@ func (h *cameraReports) finish(f *cameraFlow) {
 	report.Events = make([]cameraDecision, d.count-report.Omitted)
 	for i := range report.Events {
 		report.Events[i] = d.events[(report.Omitted+i)%tracePictures]
+	}
+	report.WritesOmitted = max(0, d.writeCount-traceWrites)
+	report.Writes = make([]slowWrite, d.writeCount-report.WritesOmitted)
+	for i := range report.Writes {
+		report.Writes[i] = d.writes[(report.WritesOmitted+i)%traceWrites]
 	}
 	d.mu.Unlock()
 

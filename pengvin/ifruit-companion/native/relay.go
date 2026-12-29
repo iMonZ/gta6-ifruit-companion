@@ -19,6 +19,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -464,10 +465,16 @@ func (s *relay) connect(network, address string) {
 							flow.capture = capture
 						}
 						flow.attachBudget(&s.cameraPool, c.secure)
-						choice, android := resp.Request.Context().Value(cameraPacingKey{}).(string)
-						policy := flow.attachGuard(c.secure, choice)
+						viewer, android := resp.Request.Context().Value(cameraPacingKey{}).(cameraRequest)
+						policy := flow.attachGuard(c.secure, viewer.choice)
 						if android && c.secure {
 							resp.Header.Set(cameraPacingHeader, policy)
+							// Each JPEG already has a length. For a dedicated
+							// response, ask net/http to delimit the body by
+							// close and avoid flushing a separate chunk suffix.
+							if viewer.dedicated && resp.ContentLength < 0 && os.Getenv("IFRUIT_CAMERA_CHUNKED") == "0" {
+								resp.Header.Set("Transfer-Encoding", "identity")
+							}
 						}
 						if flow != nil && flow.trace && c.secure {
 							flow.decisions = new(decisionLog)

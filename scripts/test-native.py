@@ -32,6 +32,11 @@ class Game(BaseHTTPRequestHandler):
             for stamp in range(1, 4501):
                 image = (b'\xff\xd8\xff\xef\x00\x10IFRT1:00000031\xff\xef\x00\x14IFTS1:'
                          + f'{stamp:012X}'.encode() + b'\xff\xd9')
+                if self.server.slow_reader and stamp <= 32:
+                    # Let enough complete pictures through to fill the TCP
+                    # window while the HTTPS reader is deliberately paused.
+                    time.sleep(.010)
+                    image = image[:-2] + b'\xff' * (48 << 10) + image[-2:]
                 self.wfile.write(b'--frame\r\nContent-Type: image/jpeg\r\nContent-Length: '
                                  + str(len(image)).encode() + b'\r\n\r\n' + image + b'\r\n')
             return
@@ -84,7 +89,7 @@ def check_delivery(mobile, digest, credentials):
                        input=f'{digest}\n{auth}\n', text=True, check=True, timeout=15)
 
 
-def check_packaged_pairing(opener, desktop, port, mobile, apk):
+def check_packaged_pairing(opener, desktop, port, mobile, apk, slow_reader=False, chunked=False):
     """Exercise the actual QR pixels and bundled APK on disposable loopback listeners."""
     def issue(path):
         req = urllib.request.Request(desktop + path, data=b'', headers={
@@ -154,10 +159,18 @@ def check_packaged_pairing(opener, desktop, port, mobile, apk):
         conn.connect()
         if hashlib.sha256(conn.sock.getpeercert(binary_form=True)).hexdigest() != query['cert'][0]:
             raise AssertionError('Unexpected stream certificate')
+        if slow_reader:
+            conn.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 64 << 10)
         conn.request('GET', '/stream', headers={
             'Authorization': 'Bearer ' + credentials['token'] + ':' + credentials['pin'],
+            'Accept': 'multipart/x-mixed-replace', 'Connection': 'close',
             'X-iFruit-Camera-Timing': '1'})
         reply = conn.getresponse()
+        assert reply.chunked == chunked
+        assert reply.getheader('Transfer-Encoding') == ('chunked' if chunked else None)
+        assert reply.getheader('Content-Length') is None and reply.will_close
+        if slow_reader:
+            time.sleep(.5)
         assert reply.status == 200 and b'IFTS1:' in reply.read()
     finally:
         conn.close()
@@ -165,7 +178,14 @@ def check_packaged_pairing(opener, desktop, port, mobile, apk):
         'Origin': desktop.rstrip('/'), 'X-iFruit-Setup': '1'})
     with opener.open(request, timeout=5) as response:
         report, = json.load(response)
-    assert report['evicted'] == 0
+    assert report['evicted'] == report['writes_evicted'] == 0
+    assert all(0 <= e['queued_us'] <= e['at_us'] for e in report['decisions'])
+    writes = report['slow_writes']
+    assert sum(w['duration_us'] >= 80000 for w in writes) == report['writes_at_least_80ms']
+    if slow_reader:
+        assert report['writes_at_least_80ms'] > 0
+        assert max(w['duration_us'] for w in writes) == report['max_write_us']
+        print('Delayed HTTPS reader, longest write (us)', report['max_write_us'])
     assert sorted(e['published_us'] for e in report['decisions']) == list(range(1, 4501))
     print('Packaged Linux relay retained all 4,500 synthetic camera decisions')
     check_delivery(mobile, query['cert'][0], credentials)
@@ -184,13 +204,14 @@ def set_android_port(http, url, value, expected=200):
         assert error.code == expected, (error.code, expected)
 
 
-def run(packaged):
+def run(packaged, slow_reader=False):
     with tempfile.TemporaryDirectory() as tmp, HTTPServer(('127.0.0.1', 0), Game) as game, ExitStack() as stack:
         # Android can poll the game while the browser fixture requests status.
         worker = threading.Thread(target=game.serve_forever, args=(.05,), daemon=True)
         worker.start()
         stack.callback(worker.join)
         stack.callback(game.shutdown)
+        game.slow_reader = slow_reader
         folder = Path(tmp)
         config = folder / 'companion.json'
         config.write_text('{"token":"fixture-0123456789","pin":"0123"}')
@@ -221,6 +242,7 @@ def run(packaged):
                 ('rotated', True, False),
                 ('invalid', True, False)):
             env.pop('IFRUIT_ANDROID_PORT', None)
+            env['IFRUIT_CAMERA_CHUNKED'] = '' if endpoint == 'custom' else '0'
             if endpoint == 'custom' and mobile is None:
                 # Change only Android. The existing pairing marker must not hide setup.
                 mobile = int(port)
@@ -272,7 +294,7 @@ def run(packaged):
                         with socket.socket() as probe:
                             assert probe.connect_ex(('127.0.0.1', int(port) + 1000)) != 0
                         if packaged:
-                            check_packaged_pairing(http, url, port, mobile, release / 'iFruitCompanion.apk')
+                            check_packaged_pairing(http, url, port, mobile, release / 'iFruitCompanion.apk', slow_reader)
                         print('Live Android port change, conflict recovery and old listener shutdown passed')
                     if endpoint == 'saved':
                         assert f'id="android-address">127.0.0.1:{mobile}<'.encode() in page
@@ -320,7 +342,8 @@ def run(packaged):
                             assert response.read() == b'{}'
                         assert Path(str(config) + '.paired').is_file()
                         if packaged and endpoint == 'custom':
-                            check_packaged_pairing(http, url, port, mobile, release / 'iFruitCompanion.apk')
+                            check_packaged_pairing(http, url, port, mobile, release / 'iFruitCompanion.apk',
+                                                   slow_reader, chunked=True)
                 finally:
                     proc.stdin.close()
                     try:
@@ -342,4 +365,9 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--packaged', action='store_true',
                         help='run the built Linux release and decode all three QR codes with zbarimg')
-    run(parser.parse_args().packaged)
+    parser.add_argument('--slow-reader', action='store_true',
+                        help='pause the packaged HTTPS viewer to check socket backpressure tracing')
+    args = parser.parse_args()
+    if args.slow_reader and not args.packaged:
+        parser.error('--slow-reader requires --packaged')
+    run(args.packaged, args.slow_reader)

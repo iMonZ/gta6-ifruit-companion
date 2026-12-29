@@ -82,3 +82,53 @@ func checkAndroidPacing(t *testing.T, trace bool) {
 		}
 	}
 }
+
+func TestDedicatedCameraFraming(t *testing.T) {
+	part := timedPart(1, "00000031")
+	game := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-iFruit-Framing", "jpeg-v1")
+		w.(http.Flusher).Flush()
+		w.Write(part)
+	}))
+	defer game.Close()
+	s := &relay{public: "127.0.0.1:8768"}
+	s.connect("tcp4", game.Listener.Addr().String())
+	a := &androidRelay{parent: s, public: "127.0.0.1:53317", creds: credentials{"sample", "test"}}
+	for _, tc := range []struct {
+		mode                                           string
+		keepAlive, untimed, otherAccept, web, identity bool
+	}{
+		{mode: "0", identity: true},
+		{mode: "0", keepAlive: true},
+		{mode: "0", untimed: true},
+		{mode: "0", otherAccept: true},
+		{mode: "0", web: true},
+		{mode: "1"},
+		{mode: ""},
+		{mode: "invalid"},
+	} {
+		t.Setenv("IFRUIT_CAMERA_CHUNKED", tc.mode)
+		req := httptest.NewRequest("GET", "/stream", nil)
+		req.Host = a.public
+		req.TLS = new(tls.ConnectionState)
+		req.Close = !tc.keepAlive
+		req.Header.Set("Authorization", a.bearer())
+		if !tc.untimed {
+			req.Header.Set("X-iFruit-Camera-Timing", "1")
+		}
+		if !tc.otherAccept {
+			req.Header.Set("Accept", "multipart/x-mixed-replace")
+		}
+		req = req.WithContext(context.WithValue(req.Context(), clientKey{}, &client{secure: true}))
+		w := httptest.NewRecorder()
+		if tc.web {
+			req.Host = s.public
+			s.ServeHTTP(w, req)
+		} else {
+			a.ServeHTTP(w, req)
+		}
+		if w.Code != 200 || w.Body.String() != string(part) || (w.Header().Get("Transfer-Encoding") == "identity") != tc.identity {
+			t.Fatalf("wrong stream or framing for %+v, code %d", tc, w.Code)
+		}
+	}
+}
