@@ -40,7 +40,7 @@ def markers(remote, count):
             for i in range(0, len(data), size)]
 
 
-def review_match(original, copy, stamps, recovered, replay):
+def review_match(original, copy, stamps, recovered, replay, area):
     # Withhold only live pictures. The unbroken copy has one picture every
     # 80 ms. Endpoints belong to the phone recording and must not count.
     gap, at = max((round((b - a) * 1e6), a) for a, b in zip(stamps, stamps[1:]))
@@ -52,7 +52,15 @@ def review_match(original, copy, stamps, recovered, replay):
     tap(ui['playMatch'])
     # The positive button occupies the same location as Replay in the PC
     # player. Reading the hierarchy during playback can block until the end.
-    time.sleep(.55)
+    # A fixed delay can expire before the decoder is ready. Tap as soon
+    # as the blue background and yellow marker are visible in the player.
+    def playing():
+        image = emulator.screenshot().crop(area).resize((128, 128))
+        row = [image.getpixel((x, 52)) for x in range(128)]
+        yellow = sum(r > 165 and g > 150 and b < 100 for r, g, b in row)
+        return yellow >= 12 and sum(b > 130 and r < 65 for r, g, b in row) > 80
+
+    wait_for(playing, timeout=4)
     tap(replay)
     text = dialog()
     emulator.capture('match-paused')
@@ -98,7 +106,10 @@ def compare_versions(original, copy, stamps, recovered, *, match=False, interrup
         assert title in dialog()
         check_player(samples)
         if match and title == 'PC copy':
-            replay = next(n for n in ET.fromstring(dialog()).iter('node')
+            tree = ET.fromstring(dialog())
+            player = next(n for n in tree.iter('node') if n.get('class') == 'android.widget.VideoView')
+            area = tuple(map(int, re.findall(r'\d+', player.get('bounds'))))
+            replay = next(n for n in tree.iter('node')
                           if n.get('text', '').lower() == 'replay')
         emulator.capture('played-' + title.split()[0])
         choose('details')
@@ -108,7 +119,7 @@ def compare_versions(original, copy, stamps, recovered, *, match=False, interrup
         choose('close')
         wait_for(lambda: 'Compare recordings' in dialog())
     if match:
-        review_match(original, copy, stamps, recovered, replay)
+        review_match(original, copy, stamps, recovered, replay, area)
     choose('done')
     assert {original, copy} <= saved()
     print('Compared both saved tracks, played both versions and checked their own details')
@@ -337,6 +348,10 @@ def exercise(f, port, code, local, apk, *, slow=False, extended=False, expired=F
             recover_pair(before)
             return
         if hold:
+            # Android can still accept a final picture after input tap returns.
+            # Keep delivery interrupted until the original is saved. The PC
+            # capture continues upstream of this test-only delivery gate.
+            wait_for(lambda: bool(saved() - before), timeout=20)
             hold.unlink()
         if slow:
             # The original has been sealed. Dropping control permission on this
