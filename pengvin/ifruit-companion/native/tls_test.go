@@ -138,7 +138,7 @@ func TestPWARoutesGalleryAndUnpair(t *testing.T) {
 		case "/api/quick/messages":
 			w.WriteHeader(200)
 		case "/api/unpair":
-			w.WriteHeader(200)
+			io.WriteString(w, `{"ok":true,"unpaired":true}`)
 		default:
 			w.WriteHeader(404)
 		}
@@ -153,7 +153,7 @@ func TestPWARoutesGalleryAndUnpair(t *testing.T) {
 		},
 	}
 	s.connect("tcp4", game.Listener.Addr().String())
-	if _, err := s.qr.issue(time.Now()); err != nil {
+	if _, _, err := s.qr.issue(time.Now(), lifetime); err != nil {
 		t.Fatal(err)
 	}
 
@@ -170,7 +170,7 @@ func TestPWARoutesGalleryAndUnpair(t *testing.T) {
 		{"GET", "/api/gallery", 200, `"photos"`},
 		{"GET", "/api/gallery/photo?name=GA8_1", 200, "jpg"},
 		{"POST", "/api/quick/messages", 200, ""},
-		{"POST", "/api/unpair", 200, ""},
+		{"POST", "/api/unpair", 200, `"unpaired":true`},
 	} {
 		r := httptest.NewRequest(tc.method, tc.path, nil)
 		r.Host = s.public
@@ -218,5 +218,68 @@ func TestTailscaleHostForwardedOnOriginMatch(t *testing.T) {
 	s.ServeHTTP(w, r)
 	if w.Code != 200 || gotHost != tsHost || gotOrigin != "https://"+tsHost {
 		t.Fatalf("unexpected forward: code=%d host=%q origin=%q", w.Code, gotHost, gotOrigin)
+	}
+}
+
+func TestUnconfirmedUnpairKeepsTicketAndRelay(t *testing.T) {
+	for _, body := range []string{"", "bad JSON", `{"ok":true}`, `{"ok":true,"unpaired":false}`, `{"ok":"true","unpaired":true}`, `{"ok":true,"unpaired":true}{}`, strings.Repeat(" ", 4096) + `{"ok":true,"unpaired":true}`} {
+		game := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, body) }))
+		var restarted atomic.Bool
+		s := &relay{public: "127.0.0.1:8768", local: "127.0.0.1:18767", onUnpair: func() { restarted.Store(true) }}
+		s.connect("tcp4", game.Listener.Addr().String())
+		if _, _, err := s.qr.issue(time.Now(), lifetime); err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest("POST", "/api/unpair", nil)
+		r.Host = s.public
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		game.Close()
+		if w.Code != http.StatusServiceUnavailable || s.qr.code == "" || restarted.Load() {
+			t.Fatalf("unconfirmed reply (%d bytes) accepted: HTTP %d", len(body), w.Code)
+		}
+	}
+}
+
+func TestOutstandingCodesCannotReturnRetiredCredentials(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "companion.json")
+	original := `{"token":"fixture-0123456789","pin":"1234"}`
+	for _, next := range []string{
+		original, "{", `{"token":"fixture-0123456789","pin":"4567"}`,
+		`{"token":"changed-0123456789","pin":"1234"}`,
+	} {
+		write := func(data string) {
+			t.Helper()
+			if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		write(original)
+		creds, err := readCredentials(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := &relay{configPath: path, creds: creds, public: "127.0.0.1:8768"}
+		a := &androidRelay{parent: s, public: "127.0.0.1:9768"}
+		if _, _, err = a.issue("0"); err != nil {
+			t.Fatal(err)
+		}
+		web, _, err := s.qr.issue(time.Now(), lifetime)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(next)
+		r := httptest.NewRequest("POST", "/pair", nil)
+		r.Host = s.public
+		r.Header.Set("Authorization", "Pair "+web)
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		want := next == original
+		if (w.Code == 200) != want || (!want && w.Code != 403) {
+			t.Fatalf("web status %d, valid=%t", w.Code, want)
+		}
+		if a.redeem(r.Context(), "Pair "+a.ticket.code) != want {
+			t.Fatalf("unexpected Android redemption, valid=%t", want)
+		}
 	}
 }

@@ -5,6 +5,8 @@ import java.net.DatagramPacket;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.channels.DatagramChannel;
+import java.nio.channels.WritableByteChannel;
+import java.util.concurrent.locks.LockSupport;
 import java.security.GeneralSecurityException;
 import java.util.Arrays;
 import javax.crypto.Cipher;
@@ -26,6 +28,46 @@ final class ShareDatagram implements AutoCloseable {
     // ring can still drive recovery but must never time a different picture.
     private final long[] starts = new long[64];
     private final Recovery recovery = new Recovery();
+    private final WriteBudget writes = new WriteBudget();
+
+    static final class QueueFull extends IOException {}
+
+    /** Only a zero-byte write can be retried. One shared allowance per picture. */
+    static class WriteBudget {
+        private int retries;
+        private long spent;
+
+        void reset() { retries = 0; spent = 0; }
+
+        long pause(long nanos) {
+            long start = System.nanoTime();
+            LockSupport.parkNanos(nanos);
+            return System.nanoTime() - start;
+        }
+
+        void write(WritableByteChannel socket, ByteBuffer sealed, ShareStats stats) throws IOException {
+            int length = sealed.remaining();
+            int written = socket.write(sealed);
+            if (written == length) return;
+            // Retry the original sealed bytes only. Never split, rewind or
+            // reseal a datagram, and never retry an ambiguous I/O error.
+            while (written == 0 && sealed.remaining() == length) {
+                long wait = 200_000L << retries;
+                if (retries >= 3 || spent + wait > 2_000_000L
+                        || Thread.currentThread().isInterrupted()) break;
+                retries++;
+                spent += pause(wait);
+                if (spent > 2_000_000L || Thread.currentThread().isInterrupted()) break;
+                written = socket.write(sealed);
+                if (written == length) {
+                    stats.queueRecovered();
+                    return;
+                }
+            }
+            if (written == 0) throw new QueueFull();
+            throw new IOException("Incomplete datagram");
+        }
+    }
 
     // A single delayed batch can contain many 205s. Give the encoder time
     // to produce an IDR, but bound both feedback loss and failed recovery.
@@ -111,7 +153,7 @@ final class ShareDatagram implements AutoCloseable {
         int length = 12 + seal.doFinal(body.array(), 0, body.position(), packet.array(), 12);
         packet.position(0);
         packet.limit(length);
-        if (channel.write(packet) != length) throw new IOException("UDP send queue full");
+        writes.write(channel, packet, stats);
     }
 
     private int feedback(long number) throws GeneralSecurityException {
@@ -162,6 +204,7 @@ final class ShareDatagram implements AutoCloseable {
         if (sent == Long.MAX_VALUE || frame.length == 0 || frame.length > ShareWire.LIMIT)
             throw new IOException("Invalid video picture");
         if (sent == acknowledged) lastReply = now;
+        writes.reset();
         ++sent;
         long start = System.nanoTime();
         for (int i = 0; i * FRAGMENT < frame.length; i++) {

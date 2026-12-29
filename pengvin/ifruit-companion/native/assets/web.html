@@ -51,11 +51,12 @@ button.close{flex:0 0 42px;min-height:42px;background:transparent;font-size:22px
 #lightbox{background:rgba(5,5,12,.96);z-index:45;padding:12px;justify-content:space-between}
 #lb-img{max-width:100%;max-height:74vh;object-fit:contain;border-radius:10px;transition:transform .12s ease}
 #lb-bar{width:min(520px,100%);display:flex;gap:8px;flex-wrap:wrap}
-#setup{background:var(--bg);padding:24px;z-index:40}
-#setup form{width:min(420px,100%);display:flex;flex-direction:column;gap:10px}
+#setup{background:var(--bg);padding:24px;z-index:40;justify-content:flex-start;overflow-y:auto;touch-action:pan-y;overscroll-behavior:contain}
+#setup form{flex:none;margin-block:auto;width:min(420px,100%);display:flex;flex-direction:column;gap:10px}
 #setup h2{margin:0 0 4px;font-size:26px}
 input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--border);background:var(--card);color:var(--fg);padding:0 14px;font-size:15px}
-.msg{color:#ffb8ac;font-size:13px;min-height:18px}
+#setup input{user-select:text;font-size:16px}
+.msg{color:var(--fg);font-size:14px;min-height:18px;scroll-margin-block:12px}
 </style>
 </head>
 <body>
@@ -143,8 +144,9 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
     <p class="stats" style="margin:0 0 8px">Enter your pairing token and PIN (or scan the relay QR code).</p>
     <input id="in-token" placeholder="Token" autocomplete="off" required>
     <input id="in-pin" placeholder="PIN" inputmode="numeric" autocomplete="off">
-    <div class="msg" id="setup-msg"></div>
-    <button class="primary" type="submit">Save and connect</button>
+    <div class="msg" id="setup-msg" role="status"></div>
+    <button class="primary" id="save-pairing" type="submit">Save and connect</button>
+    <button type="button" id="btn-forget">Forget this browser</button>
     <button class="danger" type="button" id="btn-unpair">Unpair all devices</button>
   </form>
 </div>
@@ -207,8 +209,9 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
     }
     history.replaceState(null, '', '/');
   }
-  let ws = null, wsTimer = null, pollTimer = null, pollGeneration = 0;
-  let streamLive = false, streaming = false, retryTimer = null, retryDelay = 350;
+  let suspended = !!document.hidden, awaitingStatus = suspended, rejected = false;
+  let ws = null, wsTimer = null, heartbeat = null, pollTimer = null, pollGeneration = 0;
+  let streamLive = false, video = null, retryTimer = null, retryDelay = 350;
   let noticeTimer;
   function declined(reason) {
     const messages = new Map([
@@ -256,6 +259,7 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
     } finally { sendingTouch = false; }
   }
   function allowed(type, btn) {
+    if (suspended || awaitingStatus || rejected) return false;
     if (type === 'config') return true;
     if (st.view_only) return false;
     if (type === 'look' || type === 'camera') {
@@ -315,40 +319,156 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
       }
     });
   };
-  function ensureStream() {
-    if (!creds.t || streaming || retryTimer !== null) return;
-    streaming = true;
-    const owner = creds;
-    screen.onload = () => {
-      if (owner !== creds) return;
-      retryDelay = 350;
-      if (!streamLive) {
-        streamLive = true;
-        renderStatus();
+  // Both relays normalize jpeg-v1. Consume each exact length immediately,
+  // including a final static frame with no following boundary.
+  function jpegReader(publish) {
+    let header = '', jpeg = null, used = 0;
+    return bytes => {
+      let i = 0;
+      while (i < bytes.length) {
+        if (!jpeg) {
+          header += String.fromCharCode(bytes[i++]);
+          if (header === '\r\n') header = '';
+          if (header.length > 256) throw Error('Oversized frame header');
+          if (!header.endsWith('\r\n\r\n')) continue;
+          const match = /^--frame\r\nContent-Type: image\/jpeg\r\nContent-Length: ([0-9]+)\r\n\r\n$/i.exec(header);
+          const size = Number(match?.[1]);
+          if (!size || size > 4 * 1024 * 1024) throw Error('Invalid frame');
+          header = '';
+          jpeg = new Uint8Array(size);
+          used = 0;
+        }
+        const count = Math.min(bytes.length - i, jpeg.length - used);
+        jpeg.set(bytes.subarray(i, i + count), used);
+        used += count;
+        i += count;
+        if (used === jpeg.length) {
+          publish(jpeg);
+          jpeg = null;
+        }
       }
     };
-    screen.onerror = () => {
-      if (owner !== creds || retryTimer !== null) return;
+  }
+  async function readVideo(signal, publish) {
+    // WebKit rejects multipart fetches. Ask for the same bytes as binary.
+    const r = await fetch('/stream', {headers:{...authHeaders(), Accept:'application/octet-stream'}, signal});
+    if (signal.aborted || checkRejection(r)) return;
+    if (!r.ok) throw Error('Video unavailable');
+    const reader = r.body.getReader(), consume = jpegReader(publish);
+    for (;;) {
+      const {done, value} = await reader.read();
+      if (done || signal.aborted) return;
+      consume(value);
+    }
+  }
+  function stopVideo() {
+    const old = video;
+    video = null;
+    streamLive = false;
+    screen.onload = screen.onerror = null;
+    if (old) {
+      clearTimeout(old.timer);
+      old.controller?.abort();
+      screen.removeAttribute('src');
+      if (old.url) URL.revokeObjectURL(old.url);
+    }
+  }
+  function ensureStream() {
+    if (suspended || rejected || !creds.t || video || retryTimer !== null) return;
+    const owner = creds, session = video = {last:performance.now()};
+    function lost() {
+      if (session !== video) return;
       cancelTouches();
-      streaming = streamLive = false;
+      stopVideo();
       retryTimer = setTimeout(() => {
         retryTimer = null;
         if (owner === creds) ensureStream();
       }, retryDelay);
       retryDelay = Math.min(5000, retryDelay * 2);
       renderStatus();
+    }
+    // Keep only the latest waiting frame while the browser decodes one.
+    function display(bytes) {
+      if (session !== video) return;
+      if (session.url) { session.next = bytes; return; }
+      session.url = URL.createObjectURL(new Blob([bytes], {type:'image/jpeg'}));
+      screen.src = session.url;
+    }
+    screen.onload = () => {
+      if (session !== video) return;
+      if (session.url) URL.revokeObjectURL(session.url);
+      session.url = null;
+      session.last = performance.now();
+      retryDelay = 350;
+      if (!streamLive) {
+        streamLive = true;
+        renderStatus();
+      }
+      const next = session.next;
+      session.next = null;
+      if (next) display(next);
     };
-    screen.src = `/stream?${qs()}&r=${Date.now()}`;
+    screen.onerror = lost;
+    if (typeof ReadableStream === 'undefined' || typeof AbortController === 'undefined') {
+      screen.src = '/stream?' + qs() + '&r=' + Date.now();
+      return;
+    }
+    session.controller = new AbortController();
+    // An <img> multipart stream can finish without firing error or load.
+    readVideo(session.controller.signal, display).then(lost, lost);
+    // During a silent half-open connection only restart if the game is
+    // publishing new pictures. A static phone can be silent indefinitely.
+    async function checkVideo() {
+      const stamp = session.last;
+      if (st.phone_visible && !document.hidden && performance.now() - stamp >= 3500) {
+        try {
+          const r = await fetch('/api/status', {headers:authHeaders(), signal:AbortSignal.timeout?.(3000)});
+          if (session !== video || checkRejection(r)) return;
+          const sample = r.ok && await r.json();
+          if (session !== video) return;
+          if (st.phone_visible && sample.phone_visible && stamp === session.last && Number.isFinite(sample.frames)) {
+            if (session.probe === stamp && sample.frames > session.frames) return lost();
+            session.probe = stamp;
+            session.frames = sample.frames;
+          }
+        } catch {}
+      }
+      if (session === video) session.timer = setTimeout(checkVideo, 1500);
+    }
+    session.timer = setTimeout(checkVideo, 3500);
   }
-  function changePairing(t, pin) {
+  function disconnect() {
+    // Finish a held contact on its original route before retiring the socket.
     cancelTouches();
+    clearPillTimer();
+    pillStartY = null;
     stopPoll();
     clearTimeout(wsTimer);
+    clearTimeout(heartbeat);
     clearTimeout(retryTimer);
     retryTimer = null;
     retryDelay = 350;
-    streaming = streamLive = false;
+    stopVideo();
+    if (ws) { ws.onopen = ws.onmessage = ws.onclose = null; ws.close(); ws = null; }
+    lastFrameCount = liveFps = lastRttMs = null;
     st = {phone_visible:false, camera:false, stream_fps:60, jpeg_quality:62};
+  }
+  function checkRejection(response) {
+    if (response.status !== 401 && response.status !== 403) return false;
+    // Keep the saved pairing for the user to manage. Only an acknowledged
+    // unpair or an explicit local Forget removes it.
+    disconnect();
+    closeGallery();
+    rejected = true;
+    awaitingStatus = false;
+    renderStatus();
+    setup.classList.remove('hidden');
+    if (!unpairing) setupMessage('The PC rejected this pairing. Check the address or scan a new browser code from the PC.');
+    return true;
+  }
+  function changePairing(t, pin) {
+    disconnect();
+    rejected = false;
     renderStatus();
     creds = {t, pin};
     localStorage.setItem('ifruit_t', t);
@@ -356,9 +476,9 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
     $('setup-msg').textContent = '';
     setup.classList.add('hidden');
     applyPrefs();
-  registerSW();
-  if (wallpaperName && creds.t) loadWallpaper(wallpaperName);
-  connect();
+    registerSW();
+    if (wallpaperName && creds.t) loadWallpaper(wallpaperName);
+    connect();
   }
   function updateConfigUI() {
     const f = st.stream_fps || 60, q = st.jpeg_quality || 62;
@@ -382,7 +502,9 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
       lastFrameAt = now;
     }
   }
-  function applyStatus(s) {
+  function applyStatus(s, deliveryDelay = 0) {
+    if (suspended) return;
+    awaitingStatus = false;
     // During a handover a camera flag from the outgoing app can linger.
     const route = inputRoute(s);
     if (!Number.isInteger(route) || route < 0 || route > 0xffffffff
@@ -415,6 +537,8 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
   }
   function renderStatus() {
     const vis = !!st.phone_visible && streamLive, cam = !!st.camera;
+    const notice = st.native_waiting ? 'Waiting for phone controls…' : 'View only · Use in-game controls';
+    if ($('view-only').textContent !== notice) $('view-only').textContent = notice;
     $('view-only').classList.toggle('hidden', !(vis && st.view_only));
     $('btn-stow').disabled = !allowed('lock');
     const directional = st.managed_app || (st.menu_touch && st.tap_select && !st.back_only);
@@ -433,8 +557,10 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
     if (!(vis && cam)) hideCaptureToast();
     syncWakeLock(vis);
     if (!vis) {
-      statusText.textContent = st.phone_visible ? 'Reconnecting video…' :
-        st.stowing ? 'Putting phone away…' : (!st.game_hooked ? 'Waiting for the game…' : 'Tap to wake');
+      statusText.disabled = $('standby-messages').disabled = awaitingStatus;
+      statusText.textContent = awaitingStatus ? 'Reconnecting…' : st.phone_visible ? 'Reconnecting video…' :
+        st.stowing ? 'Putting phone away…' : st.game_hooked ? 'Tap to wake' :
+        'Waiting for the game…';
       sheetBg.classList.add('hidden');
     }
   }
@@ -445,12 +571,13 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
   }
   function schedulePoll() {
     // Keep the scheduled tick (including its in-flight fetch) across socket retries.
-    if (pollTimer !== null || !creds.t || ws?.readyState === 1) return;
+    if (suspended || rejected || pollTimer !== null || !creds.t || ws?.readyState === 1) return;
     const generation = pollGeneration;
     pollTimer = setTimeout(async () => {
       try {
         const t0 = performance.now();
         const r = await fetch('/api/status', {headers:authHeaders(), signal:AbortSignal.timeout?.(5000)});
+        if (generation !== pollGeneration || checkRejection(r)) return;
         const data = r.ok ? await r.json() : null;
         if (generation !== pollGeneration) return;
         if (r.ok) lastRttMs = Math.max(0, Math.round(performance.now() - t0));
@@ -463,10 +590,13 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
       }
     }, 1500);
   }
-  function connect() {
+  function connect(retrying = false) {
+    $('btn-unpair').disabled = $('btn-forget').disabled = !creds.t || unpairing;
     if (!creds.t) { setup.classList.remove('hidden'); return; }
-    setup.classList.add('hidden');
+    if (!retrying) setup.classList.add('hidden');
+    if (suspended || rejected) return;
     ensureStream();
+    clearTimeout(heartbeat);
     if (ws) {
       ws.onopen = ws.onmessage = ws.onclose = null;
       ws.close();
@@ -475,26 +605,49 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
     const retry = () => {
       schedulePoll();
       clearTimeout(wsTimer);
-      wsTimer = setTimeout(connect, 1000);
+      wsTimer = setTimeout(() => connect(true), 1000);
     };
     try { ws = new WebSocket(`${proto}//${location.host}/api/ws?${qs()}`); }
     catch { ws = null; retry(); return; }
-    ws.onopen = () => { stopPoll(); ensureStream(); };
+    // The game sends changes, not periodic snapshots. A quiet socket
+    // deserves a ping before we switch to HTTP and retry the upgrade.
+    let opened = false;
+    const socket = ws;
+    function armHeartbeat() {
+      clearTimeout(heartbeat);
+      heartbeat = setTimeout(() => {
+        if (ws !== socket || socket.readyState !== 1) return;
+        heartbeat = setTimeout(() => {
+          if (ws !== socket) return;
+          // Closing a half-open TCP socket can itself take many seconds.
+          socket.onopen = socket.onmessage = socket.onclose = null;
+          ws = null;
+          disconnected();
+          socket.close();
+        }, 2000);
+        send({t:'ping'});
+      }, 4000);
+    }
+    ws.onopen = () => { opened = true; stopPoll(); ensureStream(); armHeartbeat(); };
     ws.onmessage = ev => {
+      armHeartbeat();
       try {
         const msg = JSON.parse(ev.data);
-        if (msg.t === 'status') applyStatus(msg);
+        if (msg.t === 'status') applyStatus(msg, ev.timeStamp > 0 ? Math.max(0, performance.now() - ev.timeStamp) : 0);
         else if (msg.t === 'error') declined(msg.error);
       } catch {}
     };
-    ws.onclose = () => {
+    ws.onclose = disconnected;
+    function disconnected() {
+      clearTimeout(heartbeat);
+      // A failed upgrade must not discard a fresh HTTP fallback reading.
       if (!httpContact) {
         // The server cancels this socket's contact on disconnect.
         pointerDown = false;
         cancelTouches();
       }
       retry();
-    };
+    }
     schedulePoll();
   }
   function norm(ev) {
@@ -681,6 +834,7 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
   $('standby-messages').addEventListener('click', ev => {
     ev.stopPropagation();
     if (!creds.t) { setup.classList.remove('hidden'); return; }
+    if (suspended || awaitingStatus || rejected) return;
     if (!send({t:'quick_messages'})) api('/api/quick/messages');
     statusText.textContent = 'Opening Messages…';
   });
@@ -891,27 +1045,52 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
     lbSwipeX = null;
     if (Math.abs(dx) > 48) showLightbox(galleryIndex + (dx < 0 ? 1 : -1));
   });
-  $('btn-unpair').addEventListener('click', async () => {
-    $('setup-msg').textContent = 'Unpairing…';
-    try {
-      await fetch('/api/unpair', {method:'POST', headers:authHeaders()});
-    } catch {}
-    cancelTouches();
-    stopPoll();
-    clearTimeout(wsTimer);
-    clearTimeout(retryTimer);
-    retryTimer = null;
-    streaming = streamLive = false;
-    if (ws) { ws.onopen = ws.onmessage = ws.onclose = null; ws.close(); ws = null; }
+  function setupMessage(message) {
+    const status = $('setup-msg');
+    status.textContent = message;
+    status.scrollIntoView?.({block:'nearest'});
+  }
+  let unpairing = false, pairingAttempt = 0;
+  function forgetPairing(message) {
+    pairingAttempt++;
+    // Another tab may have paired with new credentials while this request ran.
+    if (localStorage.getItem('ifruit_t') === creds.t && (localStorage.getItem('ifruit_pin') || '') === creds.pin) {
+      localStorage.setItem('ifruit_t', '');
+      localStorage.setItem('ifruit_pin', '');
+    }
+    disconnect();
+    awaitingStatus = rejected = false;
     creds = {t:'', pin:''};
-    localStorage.setItem('ifruit_t', '');
-    localStorage.setItem('ifruit_pin', '');
+    $('btn-unpair').disabled = $('btn-forget').disabled = true;
     $('in-token').value = '';
     $('in-pin').value = '';
-    $('setup-msg').textContent = 'All devices unpaired. Pair again to reconnect.';
-    st = {phone_visible:false, camera:false, stream_fps:60, jpeg_quality:62};
     renderStatus();
     setup.classList.remove('hidden');
+    setupMessage(message);
+  }
+  $('btn-forget').addEventListener('click', () => {
+    if (!creds.t || unpairing || !window.confirm('Forget this pairing in this browser only? Other devices keep their access.')) return;
+    forgetPairing('Forgot this pairing in this browser only.');
+  });
+  $('btn-unpair').addEventListener('click', async () => {
+    if (!creds.t || unpairing || !window.confirm('Unpair all devices from this PC? Every device will need to pair again.')) return;
+    unpairing = true;
+    pairingAttempt++;
+    $('save-pairing').disabled = $('btn-unpair').disabled = $('btn-forget').disabled = true;
+    setupMessage('Waiting for the PC to confirm…');
+    try {
+      const response = await fetch('/api/unpair', {method:'POST', headers:authHeaders(),
+        redirect:'error', signal:AbortSignal.timeout?.(6000)});
+      const reply = response.status === 200 && await response.json();
+      if (reply.ok !== true || reply.unpaired !== true) throw Error();
+      forgetPairing('All devices unpaired. Pair again to reconnect.');
+    } catch {
+      setupMessage('Could not confirm unpairing. Other devices may still have access. Check the game and network, then try again or unpair from the PC.');
+    } finally {
+      unpairing = false;
+      $('save-pairing').disabled = false;
+      $('btn-unpair').disabled = $('btn-forget').disabled = !creds.t;
+    }
   });
   btnFps.addEventListener('click', () => {
     const next = FPS_STEPS[(FPS_STEPS.indexOf(st.stream_fps || 60) + 1) % FPS_STEPS.length];
@@ -945,17 +1124,48 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
   });
   $('setup-form').addEventListener('submit', async ev => {
     ev.preventDefault();
+    if (unpairing) return;
+    const attempt = ++pairingAttempt;
     const t = $('in-token').value.trim(), pin = $('in-pin').value.trim();
     if (!t) return;
-    $('setup-msg').textContent = 'Connecting…';
+    setupMessage('Connecting…');
     try {
       const r = await fetch('/api/status', {headers:{'Authorization':`Bearer ${t}:${pin}`}});
-      if (r.status === 401 || r.status === 403) { $('setup-msg').textContent = 'Invalid token or PIN.'; return; }
-      if (!r.ok && r.status !== 503) { $('setup-msg').textContent = `HTTP ${r.status}`; return; }
+      if (attempt !== pairingAttempt) return;
+      if (r.status === 401 || r.status === 403) { setupMessage('Invalid token or PIN.'); return; }
+      if (!r.ok && r.status !== 503) { setupMessage(`HTTP ${r.status}`); return; }
       const next = r.ok ? await r.json() : {phone_visible:false, game_hooked:false};
+      if (attempt !== pairingAttempt) return;
       changePairing(t, pin);
       applyStatus(next);
-    } catch { $('setup-msg').textContent = 'Cannot reach PC relay.'; }
+    } catch { if (attempt === pairingAttempt) setupMessage('Cannot reach PC relay.'); }
+  });
+  function suspendPage() {
+    if (suspended) return;
+    disconnect();
+    suspended = true;
+    awaitingStatus = !!creds.t && !rejected;
+    renderStatus();
+  }
+  function resumePage() {
+    if (!suspended || document.hidden) return;
+    suspended = false;
+    if (!creds.t) return;
+    if (localStorage.getItem('ifruit_t') !== creds.t ||
+        (localStorage.getItem('ifruit_pin') || '') !== creds.pin) {
+      forgetPairing('Pairing changed in another tab. Reload or enter the current pairing.');
+      return;
+    }
+    if (rejected) return;
+    // Status is change-driven. Reopen even a quiet socket for a fresh
+    // snapshot, without closing setup or waking the game phone.
+    connect(true);
+  }
+  window.addEventListener('pagehide', suspendPage);
+  window.addEventListener('pageshow', resumePage);
+  document.addEventListener?.('visibilitychange', () => {
+    if (document.hidden) suspendPage();
+    else resumePage();
   });
   applyPrefs();
   registerSW();

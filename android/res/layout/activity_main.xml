@@ -340,8 +340,8 @@
                 <TextView style="@style/Label" android:text="Connect your phone" android:textSize="22sp"
                     android:layout_marginTop="38dp" android:fontFamily="sans-serif-medium"/>
                 <TextView android:id="@+id/manualHint" style="@style/Hint" android:layout_marginTop="6dp" android:layout_marginBottom="8dp"
-                    android:text="Scan the QR on your PC with your camera, or enter the details below on a trusted network."/>
-                <EditText android:id="@+id/hostInput" style="@style/Field" android:hint="PC address or pairing link"
+                    android:text="On your PC choose Pair Android securely. Scan the code or paste its link below. Check the PC address before pairing."/>
+                <EditText android:id="@+id/hostInput" style="@style/Field" android:saveEnabled="false" android:hint="PC address or pairing link"
                     android:inputType="textUri|textNoSuggestions" android:imeOptions="actionNext"/>
                 <LinearLayout android:id="@+id/credentials" style="@style/Row">
                     <EditText android:id="@+id/tokenInput" style="@style/Field" android:layout_width="0dp"
@@ -351,7 +351,7 @@
                         android:inputType="numberPassword" android:imeOptions="actionDone"/>
                 </LinearLayout>
                 <TextView android:id="@+id/portHint" style="@style/Hint" android:layout_marginTop="10dp" android:textSize="13sp"
-                    android:text="Relay 8768   ·   Direct FruitBowl 8765"/>
+                    android:text="Manual connection · Relay 8768 or FruitBowl 8765"/>
                 <CheckBox android:id="@+id/chkLegacy" style="@style/Preference"
                     android:text="Legacy FruitBowl only · Send credentials in URLs"/>
                 <TextView android:id="@+id/setupMsg" style="@style/Hint" android:visibility="gone"
@@ -379,6 +379,8 @@
                 <CheckBox android:id="@+id/chkPhoneWeapon" style="@style/Preference" android:text="Phone weapon gyro/swing"/>
                 <Button android:id="@+id/btnResetWallpaper" style="@style/Action" android:layout_width="match_parent"
                     android:layout_weight="0" android:layout_marginTop="10dp" android:text="Reset standby wallpaper"/>
+                <Button android:id="@+id/btnForget" style="@style/Action" android:layout_width="match_parent"
+                    android:layout_weight="0" android:layout_marginTop="8dp" android:text="Forget this PC"/>
                 <Button android:id="@+id/btnUnpair" style="@style/Action" android:layout_width="match_parent"
                     android:layout_weight="0" android:layout_marginTop="8dp" android:textColor="#FFFFB8AC"
                     android:backgroundTint="#FF4D2028" android:text="Unpair all devices"/>

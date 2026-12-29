@@ -9,7 +9,7 @@ Streams the title’s native `512×1024` in-game iFruit phone screen to the pair
 3. Keep **Android** open in-game. Tap **Share to game** in the app. Allow notifications for the Stop action. Choose one app in Android's sharing prompt when available. Earlier Android versions may offer only the entire display, including notifications. The in-game display is visible to anyone watching or recording the game.
 4. Control the app on Android. Press **Back** in the game or tap **Stop** in Android's notification to end sharing. Locking the phone, hiding a shared app, or losing the connection also ends it. A dropped connection can leave the last frame on the tile for up to three seconds. Each session requires fresh Android consent and ends after 30 minutes.
 
-The desktop relay listens on the selected private IPv4 address. The Android port is the normal phone port plus 1000 (usually **9768/TCP**). Allow it only on the trusted network. The QR binds the connection to the relay certificate. If the certificate or address changes, request a fresh QR. The legacy web installation page and HTTP relay remain available for compatibility. They cannot start screen sharing.
+The desktop relay listens on the selected private IPv4 address. The default Android port is **9768** for TCP and optional UDP. Choose **Android connection help** in desktop setup to change it. Allow it only on the trusted network. The QR binds the connection to the relay certificate. If the certificate or address changes, request a fresh QR. The legacy web installation page and HTTP relay remain available for compatibility. They cannot start screen sharing.
 
 ## Requirements
 
@@ -157,8 +157,8 @@ Keep pairing credentials private. A paired device can operate the viewfinder whi
 
 1. Enable the mod and start the game. Keep the package’s `network = true` declaration.
 2. Scan the QR in the PC browser, or open [desktop setup](http://127.0.0.1:18767/) while playing to get a new one. Verify the displayed network.
-3. Download the signed APK if needed and confirm installation on Android. Return to the scanned page, select **Open & pair**, then confirm the address in the app. Alternatively, choose **Use the web companion**.
-4. Focus the game. The relay restarts with it. Codes expire after five minutes or one use.
+3. Download the signed APK if needed and confirm installation on Android. Select **Pair Android securely** on the PC, scan the new code and confirm the address in the app. Alternatively, choose **Pair a browser**.
+4. Focus the game. The relay restarts with it. Codes work once. Android codes expire after 60 seconds and browser codes after five minutes.
 
 A fresh QR replaces the previous one. Never share screenshots containing a live code. For a specific adapter set `IFRUIT_ADDRESS` to its private IPv4 address. To suppress browser launch set `IFRUIT_NO_BROWSER=1`. To use your own service exclusively set `IFRUIT_AUTO_RELAY=0`.
 

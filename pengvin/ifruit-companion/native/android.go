@@ -60,25 +60,40 @@ func newAndroid(s *relay, addr string, cfg *tls.Config) (*androidRelay, error) {
 
 func (a *androidRelay) bearer() string { return "Bearer " + a.creds.Token + ":" + a.creds.PIN }
 
-func (a *androidRelay) issue(generation string) (string, error) {
+func (a *androidRelay) issue(generation string) (link, id string, err error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	code, err := a.ticket.issue(time.Now())
+	code, id, err := a.ticket.issue(time.Now(), time.Minute)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	a.generation = generation
-	a.ticket.mu.Lock()
-	a.ticket.expires = time.Now().Add(time.Minute)
-	a.ticket.mu.Unlock()
+	return a.pairLink(code), id, nil
+}
+
+// Reveal only the pending desktop QR. A second tab or the in-game tile
+// can replace it between the last status poll and an explicit reveal.
+func (a *androidRelay) desktopLink(id string) (string, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	t := &a.ticket
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if a.generation != "0" || id == "" || id != t.id || t.code == "" || !time.Now().Before(t.expires) {
+		return "", false
+	}
+	return a.pairLink(t.code), true
+}
+
+func (a *androidRelay) pairLink(code string) string {
 	q := url.Values{"host": {"https://" + a.public}, "cert": {a.cert}, "code": {code}}
-	return "ifruit://pair?" + q.Encode(), nil
+	return "ifruit://pair?" + q.Encode()
 }
 
 func (a *androidRelay) redeem(ctx context.Context, auth string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if !a.ticket.consume(auth, time.Now()) {
+	if !a.ticket.consume(auth, time.Now()) || !a.parent.pairingCurrent() {
 		return false
 	}
 	// Closing the tile, starting a share or rotating the QR revokes the offer.
@@ -132,10 +147,10 @@ func (a *androidRelay) poll(ctx context.Context) {
 			return
 		case <-ticker.C:
 			id := a.pending(ctx)
-			if id == "" || id == "0" || id == last {
+			if id == "" || id == "0" || id == last || !a.parent.pairingCurrent() {
 				continue
 			}
-			link, err := a.issue(id)
+			link, _, err := a.issue(id)
 			if err != nil {
 				continue
 			}
@@ -182,9 +197,7 @@ func (a *androidRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid pairing", 403)
 			return
 		}
-		if a.parent.paired != nil {
-			a.parent.paired()
-		}
+		a.parent.paired()
 		_, p, _ := net.SplitHostPort(a.public)
 		port, _ := strconv.Atoi(p)
 		w.Header().Set("Content-Type", "application/json")
@@ -200,9 +213,10 @@ func (a *androidRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if companionRoute(r.Method, r.URL.Path) {
 		// Reuse normal allowlisting, stream framing, WS handling and unpair.
-		r.Host = a.parent.public
+		b := a.parent.webBinding()
+		r.Host = b.address
 		r.Header.Set("Authorization", "Bearer "+a.parent.creds.Token+":"+a.parent.creds.PIN)
-		a.parent.ServeHTTP(w, r)
+		a.parent.serveAt(b, w, r)
 		return
 	}
 	video := r.URL.Path == "/api/share/avc"
@@ -283,27 +297,18 @@ func (a *androidRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(resp.StatusCode)
 }
 
-func (s *relay) startAndroid(ctx context.Context, ip, dir string, port int) (net.Listener, error) {
-	if port > 64535 {
-		return nil, errors.New("Android port outside range")
+// Keep the web and desktop listeners independent of the Android HTTPS and
+// video port. An invalid override must not silently open a different port.
+func androidPort(base int, override string) (int, error) {
+	if override == "" {
+		if base < 1 || base > 64535 {
+			return 0, errors.New("Android port outside range")
+		}
+		return base + 1000, nil
 	}
-	listener, err := net.Listen("tcp4", endpoint(ip, port+1000))
-	if err != nil {
-		return nil, err
+	port, err := strconv.ParseUint(override, 10, 16)
+	if err != nil || port < 1024 || int(port) == base {
+		return 0, errors.New("IFRUIT_ANDROID_PORT must be 1024–65535 and different from the web port")
 	}
-	cfg, err := ensureSelfSignedTLS(dir, []string{ip})
-	if err != nil {
-		listener.Close()
-		return nil, err
-	}
-	a, err := newAndroid(s, listener.Addr().String(), cfg)
-	if err != nil {
-		listener.Close()
-		return nil, err
-	}
-	a.videoContext = ctx
-	s.android = a
-	go serveWithTLS(listener, cfg, a)
-	go a.poll(ctx)
-	return listener, nil
+	return int(port), nil
 }

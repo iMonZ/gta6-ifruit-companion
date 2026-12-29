@@ -617,8 +617,13 @@ public final class CompanionClient {
         return GALLERY_CONN.requestBytes(url("/api/gallery/photo", "name=" + enc(name)), "GET", authHeader, MAX_PHOTO_BYTES);
     }
 
-    String unpair() throws Exception {
-        return execute(CONTROL_CONN, url("/api/unpair", null), "POST", false);
+    boolean unpair() throws Exception {
+        // A generic successful status reply does not confirm credential rotation.
+        byte[] body = CONTROL_CONN.requestBytes(url("/api/unpair", null), "POST", authHeader, 4096, true);
+        org.json.JSONTokener input = new org.json.JSONTokener(new String(body, StandardCharsets.UTF_8));
+        JSONObject reply = new JSONObject(input);
+        return input.nextClean() == 0 && Boolean.TRUE.equals(reply.opt("ok"))
+                && Boolean.TRUE.equals(reply.opt("unpaired"));
     }
 
     String quickMessages() throws Exception {
@@ -663,6 +668,11 @@ public final class CompanionClient {
         }
 
         synchronized byte[] requestBytes(String urlStr, String method, String authHeader, int maxBytes) throws IOException {
+            return requestBytes(urlStr, method, authHeader, maxBytes, false);
+        }
+
+        synchronized byte[] requestBytes(String urlStr, String method, String authHeader, int maxBytes,
+                                         boolean requireOK) throws IOException {
             HttpWire.Endpoint endpoint = new HttpWire.Endpoint(urlStr);
             String request = method + " " + endpoint.path + " HTTP/1.1\r\n"
                     + "Host: " + endpoint.authority + "\r\n"
@@ -685,7 +695,7 @@ public final class CompanionClient {
                     out.write(request.getBytes(StandardCharsets.US_ASCII));
                     out.flush();
                     HttpWire.Response response = HttpWire.readResponse(in);
-                    if (response.code < 200 || response.code >= 300) {
+                    if (response.code < 200 || response.code >= 300 || (requireOK && response.code != 200)) {
                         throw new HttpException(response.code);
                     }
                     byte[] body = response.readBytes(in, maxBytes);

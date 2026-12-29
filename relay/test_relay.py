@@ -104,6 +104,13 @@ class RelayTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(b"boundary=frame", reply)
         self.assertTrue(reply.endswith(JPEG + b"\r\n"))
 
+    async def test_fetch_stream_keeps_frame_bytes_with_binary_media_type(self):
+        self.replies = [chunked(PART + JPEG + b"\r\n")]
+        reply = await self.request(b"GET /stream HTTP/1.1\r\nAccept: application/octet-stream\r\n\r\n")
+        self.assertIn(b"Content-Type: application/octet-stream\r\n", reply)
+        self.assertNotIn(b"multipart/", reply)
+        self.assertTrue(reply.endswith(JPEG + b"\r\n"))
+
     async def test_stow_needs_live_authenticated_status(self):
         self.replies = [b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n"]
         self.assertIn(b"401", await self.request(LOCK))

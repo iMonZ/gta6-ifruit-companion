@@ -7,7 +7,8 @@ const vm = require('node:vm');
 const html = readFileSync(__dirname + '/ifruit-relay.py', 'utf8');
 const source = html.split('<script>')[1].split('</script>')[0];
 
-function page(onRequest) {
+function page(onRequest, browser = {}) {
+  const storage = new Map([['ifruit_t','fixture'],['ifruit_pin','fixture']]);
   const ids = {}, timers = new Map(), sent = [], requests = [], streams = [];
   let ws, now = 0, seq = 0;
   function element() {
@@ -22,6 +23,7 @@ function page(onRequest) {
       set src(value) { streams.push(value); },
       addEventListener(type, fn) { this[type] = fn; },
       setPointerCapture() {},
+      removeAttribute(name) { if (name === "src") streams.push(null); },
       getBoundingClientRect() { return {left:0, top:0, width:360, height:720}; }
     };
   }
@@ -41,18 +43,19 @@ function page(onRequest) {
     now = end;
   }
   const buttons = {}, cameras = {}, window = element();
+  window.confirm = () => true;
   for (const [, btn] of html.matchAll(/<button data-btn="([A-Z]+)">/g)) {
     buttons[btn] = {...element(), dataset:{btn}};
   }
   for (const [, cam] of html.matchAll(/data-cam="([a-z_]+)"/g)) {
     cameras[cam] = {...element(), dataset:{cam}};
   }
-  vm.runInNewContext(source, {
-    document:{getElementById:id => ids[id] ??= element(),
+  const document = {...element(), hidden:false, getElementById:id => ids[id] ??= element(),
       querySelectorAll:selector => selector === '[data-btn]' ? Object.values(buttons)
-        : selector === '[data-cam]' ? Object.values(cameras) : []},
-    window, location:{hash:'', protocol:'http:', host:'localhost'},
-    localStorage:{getItem:() => 'fixture', setItem() {}},
+        : selector === '[data-cam]' ? Object.values(cameras) : []};
+  vm.runInNewContext(source, {
+    document, window, location:{hash:'', protocol:'http:', host:'localhost'},
+    localStorage:{getItem:key => storage.get(key) ?? 'fixture', setItem:(key,value) => storage.set(key,value)},
     WebSocket:class {
       constructor() { ws = this; }
       close() { this.readyState = 3; this.onclose?.(); }
@@ -64,7 +67,7 @@ function page(onRequest) {
       if (response) return response;
       return {ok:true, json:async () => ({phone_visible:true})};
     },
-    AbortSignal, performance:{now:() => now}, setTimeout:schedule,
+    ...browser, AbortSignal, performance:{now:() => now}, setTimeout:schedule,
     clearTimeout:id => timers.delete(id), requestAnimationFrame:cb => schedule(cb, 16)
   });
   function message(value) { ws.onmessage({data:JSON.stringify(value)}); }
@@ -74,7 +77,8 @@ function page(onRequest) {
     message({t:'status', phone_visible:true});
     ids.screen.onload();
   }
-  return {ids, buttons, cameras, window, advance, open, close:() => ws.close(), message, sent, requests, streams};
+  function hide(hidden) { document.hidden = hidden; document.visibilitychange(); }
+  return {ids, storage, buttons, cameras, window, hide, socket:()=>ws, advance, open, close:() => ws.close(), message, sent, requests, streams};
 }
 
 test('fast socket failures cannot postpone HTTP polling or churn a pending stream', async () => {
@@ -95,12 +99,12 @@ test('video recovers with a live socket, backs off and drops old retries on re-p
   screen.onerror();
   assert.ok(screen.hidden && p.ids.handle.hidden && p.ids['cam-bar'].hidden);
   await p.advance(350);
-  assert.equal(p.streams.length, 2);
+  assert.equal(p.streams.filter(Boolean).length, 2);
   screen.onerror();
   await p.advance(699);
-  assert.equal(p.streams.length, 2);
+  assert.equal(p.streams.filter(Boolean).length, 2);
   await p.advance(1);
-  assert.equal(p.streams.length, 3);
+  assert.equal(p.streams.filter(Boolean).length, 3);
   screen.onload();
   assert.ok(!screen.hidden && !p.ids.handle.hidden);
   const oldError = screen.onerror;
@@ -111,7 +115,7 @@ test('video recovers with a live socket, backs off and drops old retries on re-p
   await p.ids['setup-form'].submit({preventDefault() {}});
   oldError();
   await p.advance(1000);
-  assert.equal(p.streams.length, 4);
+  assert.equal(p.streams.filter(Boolean).length, 4);
   assert.match(p.streams.at(-1), /replacement/);
 });
 
@@ -203,19 +207,37 @@ test('socket loss never transfers a held pointer to HTTP', () => {
 
 function mobileSetup(hash, ok) {
   const setup = readFileSync(__dirname + '/../pengvin/ifruit-companion/native/assets/setup.html', 'utf8');
-  const fields = {'#actions': {hidden: true}}, requests = [], storage = new Map();
+  const window = {}, fields = {'#actions': {hidden: true}}, requests = [], storage = new Map();
   const location = {hash, host: '192.168.1.5:8768', origin: 'http://192.168.1.5:8768',
     replace(url) { this.next = url; }};
   vm.runInNewContext(setup.split('<script>')[1].split('</script>')[0], {
-    document: {querySelector: id => fields[id] ??= {}}, location,
+    document: {querySelector: id => fields[id] ??= {}}, location, window,
     localStorage: {setItem: (key, value) => storage.set(key, value)},
     fetch: async (url, options) => {
       requests.push([url, options.method, options.headers.Authorization]);
       return {ok, json: async () => ({token: 'test-token', pin: '0123'})};
     }
   });
-  return {fields, requests, storage, location};
+  return {fields, requests, storage, location, window};
 }
+
+test('reusing an install tab updates the browser offer and ignores an obsolete response', async () => {
+  const {fields, requests, storage, location, window} = mobileSetup('', true);
+  assert.equal(fields['#actions'].hidden,true);
+  location.hash = '#' + 'a'.repeat(32);
+  window.onhashchange();
+  assert.equal(fields['#actions'].hidden,false);
+  const pending = fields['#web'].onclick();
+  location.hash = '';
+  window.onhashchange();
+  await pending;
+  assert.equal(fields['#actions'].hidden,true);
+  assert.equal(fields['#open'].href,'');
+  assert.equal(fields['#web'].onclick,null);
+  assert.equal(requests.length,1);
+  assert.equal(storage.size,0);
+  assert.equal(location.next,undefined);
+});
 
 test('one scan offers the app link without consuming the code, or pairs this browser', async () => {
   const code = 'a1'.repeat(16);
@@ -258,6 +280,34 @@ test('browser menu navigates VISE without direct touch', () => {
     assert.equal(p.ids['sheet-bg'].hidden, btn === 'A' || btn === 'B');
   }
   assert.deepEqual(p.sent, sequence.map(btn => ({t:'input', btn})));
+});
+
+test('opening a native phone shows temporary feedback and discards early taps', () => {
+  const p = page(); p.open();
+  const wait = p.ids['view-only'];
+  p.message({t:'status', phone_visible:true, native_waiting:true, view_only:true});
+  assert.ok(!wait.hidden && wait.textContent.includes('Waiting for phone controls'));
+  p.ids.screen.pointerdown(first);
+  p.message({t:'status', phone_visible:true, touch:true});
+  assert.ok(wait.hidden);
+  p.ids.screen.pointerup(first);
+  assert.deepEqual(p.sent, []);
+  p.message({t:'status', phone_visible:true, view_only:true});
+  assert.ok(!wait.hidden && wait.textContent.includes('Use in-game controls'));
+});
+
+test('opening a native phone shows temporary feedback and discards early taps', () => {
+  const p = page(); p.open();
+  const wait = p.ids['view-only'];
+  p.message({t:'status', phone_visible:true, native_waiting:true, view_only:true});
+  assert.ok(!wait.hidden && wait.textContent.includes('Waiting for phone controls'));
+  p.ids.screen.pointerdown(first);
+  p.message({t:'status', phone_visible:true, touch:true});
+  assert.ok(wait.hidden);
+  p.ids.screen.pointerup(first);
+  assert.deepEqual(p.sent, []);
+  p.message({t:'status', phone_visible:true, view_only:true});
+  assert.ok(!wait.hidden && wait.textContent.includes('Use in-game controls'));
 });
 
 test('view-only apps keep video and settings but never forward controls', async () => {
@@ -885,7 +935,7 @@ test('capture toast appears on photo, dispatches Save/Retake, and hides on camer
 test('quick messages, live FPS/RTT stats, gallery auth, unpair, and pill nav', async () => {
   const p = page(async url => {
     if (url === '/api/gallery') return {ok:true, json:async () => ({photos:[{name:'GA8_12'}, {name:'../bad'}]})};
-    if (url === '/api/unpair') return {ok:true, json:async () => ({ok:true})};
+    if (url === '/api/unpair') return {ok:true,status:200,json:async () => ({ok:true,unpaired:true})};
     return null;
   });
   p.open();
@@ -925,4 +975,480 @@ test('quick messages, live FPS/RTT stats, gallery auth, unpair, and pill nav', a
   await p.ids['btn-unpair'].click();
   assert.ok(p.requests.some(r => r.url === '/api/unpair' && r.options.method === 'POST'));
   assert.ok(!p.ids.setup.hidden);
+});
+
+test('unpair needs an affirmative rotation reply and remains retryable', async () => {
+  for (const bad of [
+    () => { throw Error('offline'); },
+    () => ({ok:false,status:503}),
+    () => ({ok:true,status:202,json:async () => ({ok:true,unpaired:true})}),
+    () => ({ok:true,status:200,json:async () => { throw Error('invalid JSON'); }}),
+    ...[{ok:true},{ok:true,unpaired:false},{ok:'true',unpaired:true}].map(body =>
+      () => ({ok:true,status:200,json:async () => body}))
+  ]) {
+    let attempt = 0;
+    const p = page(url => {
+      if (url === '/api/unpair') return ++attempt === 1 ? bad()
+        : {ok:true,status:200,json:async () => ({ok:true,unpaired:true})};
+    });
+    p.open();
+    await p.ids['btn-unpair'].click();
+    assert.equal(p.storage.get('ifruit_t'), 'fixture');
+    assert.match(p.ids['setup-msg'].textContent, /could not confirm/i);
+    await p.ids['btn-unpair'].click();
+    assert.equal(attempt, 2);
+    assert.equal(p.storage.get('ifruit_t'), '');
+    assert.equal(p.storage.get('ifruit_pin'), '');
+    assert.match(p.ids['setup-msg'].textContent, /All devices unpaired/);
+  }
+});
+
+test('reconnecting keeps setup open and forgetting is local and cancellable', async () => {
+  const p = page();
+  p.open();
+  p.ids['btn-setup'].click();
+  p.close();
+  await p.advance(1000);
+  assert.equal(p.ids.setup.hidden, false);
+  p.window.confirm = () => false;
+  await p.ids['btn-unpair'].click();
+  p.ids['btn-forget'].click();
+  assert.equal(p.storage.get('ifruit_t'), 'fixture');
+  p.window.confirm = () => true;
+  p.ids['btn-forget'].click();
+  const count = p.requests.length;
+  await p.advance(5000);
+  assert.equal(p.requests.length, count);
+  assert.ok(!p.requests.some(r => r.url === '/api/unpair'));
+  assert.equal(p.storage.get('ifruit_t'), '');
+  assert.equal(p.storage.get('ifruit_pin'), '');
+  assert.equal(p.streams.at(-1), null);
+  assert.equal(p.ids.setup.hidden, false);
+});
+
+test('only one unpair can run and late replies preserve another tab’s new credentials', async () => {
+  let finish;
+  const p = page(url => url === '/api/unpair' ? new Promise(resolve => { finish = resolve; }) : null);
+  p.open();
+  const pending = p.ids['btn-unpair'].click();
+  await p.ids['btn-unpair'].click();
+  p.ids['btn-forget'].click();
+  assert.equal(p.storage.get('ifruit_t'), 'fixture');
+  assert.equal(p.requests.filter(r => r.url === '/api/unpair').length, 1);
+  p.storage.set('ifruit_t', 'new');
+  finish({status:200,json:async () => ({ok:true,unpaired:true})});
+  await pending;
+  assert.equal(p.storage.get('ifruit_t'), 'new');
+  assert.equal(p.storage.get('ifruit_pin'), 'fixture');
+  assert.equal(p.streams.at(-1), null);
+});
+
+test('install never requests access and switching QR types discards stale pairing state', async () => {
+  const desktop = readFileSync(__dirname + '/../pengvin/ifruit-companion/native/assets/desktop.html','utf8');
+  const fields = {}, calls = [];
+  let tick, delayed, seconds = 59;
+  vm.runInNewContext(desktop.split('<script>')[1].split('</script>')[0], {
+    document:{querySelector:key => fields[key] ??= {}},
+    URL:{revokeObjectURL(){},createObjectURL:blob => blob},
+    setInterval(fn){ tick=fn; },
+    fetch:async (url, opts) => {
+      calls.push(url);
+      if (url === '/interfaces' || url === '/network') return {ok:true,json:async () => null};
+      if (url === '/state') return new Promise(resolve => { delayed=resolve; });
+      if (url === '/state?android=1') return {ok:true,json:async () => ({seconds})};
+      assert.equal(opts.method,'POST');
+      assert.equal(opts.headers['X-iFruit-Setup'],'1');
+      return {ok:true,headers:{get:()=>url},blob:async () => url};
+    }
+  });
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  await settle();
+  await tick();
+  assert.deepEqual(calls,['/interfaces','/network','/install-qr']);
+  assert.equal(fields['#qr'].src,'/install-qr');
+  assert.equal(fields['#timer'].textContent,'');
+  const web = fields['#new'].onclick();
+  await settle();
+  assert.equal(fields['#qr'].src,'/qr');
+  await fields['#secure'].onclick();
+  delayed({ok:true,json:async () => ({paired:true})});
+  await web;
+  assert.equal(fields['#secure'].ariaPressed,'true');
+  assert.equal(fields['#qr'].src,'/secure-qr');
+  assert.equal(fields['#qr'].hidden,false);
+  assert.match(fields['#timer'].textContent,/0:59/);
+  seconds=0;
+  await tick();
+  assert.equal(fields['#qr'].hidden,true);
+  assert.match(fields['#status'].textContent,/expired/);
+  await fields['#install'].onclick();
+  await tick();
+  assert.equal(calls.at(-1),'/install-qr');
+  assert.equal(fields['#timer'].textContent,'');
+});
+
+test('desktop unpair confirms the action and ignores stale QR responses', async () => {
+  const desktop = readFileSync(__dirname + '/../pengvin/ifruit-companion/native/assets/desktop.html','utf8');
+  const fields = {}, calls = [];
+  let allow = false, finishQR, response;
+  vm.runInNewContext(desktop.split('<script>')[1].split('</script>')[0], {
+    document:{querySelector:key => fields[key] ??= {}},
+    window:{confirm:() => allow},
+    URL:{revokeObjectURL(){},createObjectURL:() => 'qr'},
+    setInterval(){},
+    fetch: async url => {
+      calls.push(url);
+      if (url === '/install-qr') return new Promise(resolve => { finishQR = resolve; });
+      if (url === '/unpair') return response;
+      return {ok:true,json:async () => null};
+    }
+  });
+  const click = fields['#unpair'].onclick;
+  await click();
+  assert.ok(!calls.includes('/unpair'));
+  allow = true;
+  response = {ok:true,status:200,json:async () => ({})};
+  const pending = click();
+  await click();
+  await pending;
+  assert.equal(calls.filter(c => c === '/unpair').length, 1);
+  assert.match(fields['#status'].textContent, /could not confirm/i);
+  finishQR({ok:true,blob:async () => ({})});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(fields['#qr'].hidden);
+  response = {ok:true,status:200,json:async () => ({ok:true})};
+  await click();
+  assert.match(fields['#status'].textContent, /all devices unpaired/i);
+  for (const key of ['#install','#new','#secure']) assert.equal(fields[key].disabled,true);
+});
+
+test('forget invalidates a pending save even while its status body is being read', async () => {
+  let finish, ready;
+  const reading = new Promise(resolve => { ready = resolve; });
+  const p = page(url => url === '/api/status' ? {
+    ok:true, status:200, json:() => new Promise(resolve => { finish = resolve; ready(); })
+  } : null);
+  p.open();
+  p.ids['btn-setup'].click();
+  p.ids['in-token'].value = 'replacement';
+  p.ids['in-pin'].value = '1234';
+  const pending = p.ids['setup-form'].submit({preventDefault() {}});
+  await reading;
+  p.ids['btn-forget'].click();
+  finish({phone_visible:true});
+  await pending;
+  assert.equal(p.storage.get('ifruit_t'), '');
+  assert.equal(p.storage.get('ifruit_pin'), '');
+  assert.equal(p.ids.setup.hidden, false);
+  assert.equal(p.streams.at(-1), null);
+});
+
+test('desktop port edit respects launcher settings and issues a fresh encrypted code only on success', async () => {
+  const desktop = readFileSync(__dirname + '/../pengvin/ifruit-companion/native/assets/desktop.html','utf8')
+    .replaceAll('PUBLIC_ADDRESS','192.168.1.8:8768');
+  for (const locked of [true, false]) {
+    const fields = {}, calls = [];
+    let allow = false, busy = true;
+    const state = port => ({address:'192.168.1.8:'+port,port,default:9768,locked});
+    vm.runInNewContext(desktop.split('<script>')[1].split('</script>')[0], {
+      document:{querySelector:key => fields[key] ??= {}},
+      window:{confirm:() => allow},
+      URL:{revokeObjectURL(){},createObjectURL:() => 'qr'},
+      setInterval(){},
+      fetch:async (url, options) => {
+        calls.push(url);
+        if (url === '/interfaces') return {ok:true,json:async () => []};
+        if (url === '/network') return {ok:true,json:async () => ({android:state(9768)})};
+        if (url.startsWith('/android-port?')) {
+          assert.equal(options.method,'POST');
+          assert.equal(options.headers['X-iFruit-Setup'],'1');
+          return busy ? {ok:false,status:409} : {
+            ok:true,json:async () => state(url.endsWith('default') ? 9768 : 50123)
+          };
+        }
+        if (url === '/install-qr' || url === '/qr' || url === '/secure-qr') return {ok:true,headers:{get:()=>url},blob:async () => ({})};
+        return {ok:true,json:async () => ({seconds:60})};
+      }
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    const apply = fields['#apply-port'].onclick;
+    const port = fields['#android-port'];
+    assert.equal(port.value,9768);
+    port.value='50123';
+    await apply();
+    assert.ok(!calls.some(url => url.startsWith('/android-port?')));
+    allow=true;
+    if (locked) {
+      assert.ok(port.disabled && fields['#reset-port'].disabled);
+      await apply();
+      assert.ok(!calls.some(url => url.startsWith('/android-port?')));
+      continue;
+    }
+    for (const bad of ['','80','8768','65536','1e4','hello']) {
+      port.value=bad;
+      await apply();
+    }
+    assert.ok(!calls.some(url => url.startsWith('/android-port?')));
+    port.value='50123';
+    await apply();
+    assert.ok(!calls.includes('/secure-qr'));
+    assert.match(fields['#port-result'].textContent,/unavailable/);
+    busy=false;
+    await apply();
+    assert.equal(fields['#android-address'].textContent,state(50123).address);
+    assert.match(fields['#status'].textContent,/Encrypted/);
+    assert.equal(fields['#qr'].hidden,false);
+    await fields['#reset-port'].onclick();
+    assert.equal(fields['#android-address'].textContent,state(9768).address);
+    assert.equal(calls.filter(url => url === '/secure-qr').length,2);
+  }
+});
+
+test('desktop private links require explicit reveal and reject late responses and stale clipboard feedback', async () => {
+  const html=readFileSync(__dirname+'/../pengvin/ifruit-companion/native/assets/desktop.html','utf8');
+  const fields={}, document={querySelector:key=>fields[key]??={}};
+  const link='ifruit://pair?fixture';
+  let tick, finish, writes=0, pendingCopy, replaced=false;
+  vm.runInNewContext(html.split('<script>')[1].split('</script>')[0],{
+    document,setInterval:fn=>{tick=fn;},
+    navigator:{clipboard:{writeText:value=>{
+      assert.equal(value,link);
+      if(++writes===1)throw Error('denied');
+      return new Promise(resolve=>{pendingCopy=resolve;});
+    }}},
+    URL:{revokeObjectURL(){},createObjectURL:()=> 'blob:test'},
+    fetch:async(url,opts)=>{
+      if(url==='/interfaces'||url==='/network')return {ok:true,json:async()=>null};
+      if(url==='/state?android=1'){
+        assert.equal(opts.headers['X-iFruit-Ticket'],'desktop-id');
+        return {ok:true,json:async()=>({seconds:55,replaced})};
+      }
+      if(url==='/android-link'){
+        assert.equal(opts.method,'POST');
+        assert.equal(opts.headers['X-iFruit-Setup'],'1');
+        assert.equal(opts.headers['X-iFruit-Ticket'],'desktop-id');
+        return new Promise(resolve=>{finish=()=>resolve({ok:true,text:async()=>link});});
+      }
+      return {ok:true,headers:{get:()=> 'desktop-id'},blob:async()=>url};
+    }
+  });
+  const input=fields['#pair-url'], result=fields['#link-result'];
+  input.focus=()=>{}; input.select=()=>{};
+  await fields['#secure'].onclick();
+  assert.equal(finish,undefined);
+  const late=fields['#reveal'].onclick();
+  await fields['#install'].onclick();
+  finish();await late;
+  assert.equal(input.value,'');
+  assert.equal(fields['#pair-link'].hidden,true);
+  await fields['#secure'].onclick();
+  const show=async()=>{
+    const p=fields['#reveal'].onclick();
+    finish();await p;
+    assert.equal(input.value,link);
+  };
+  await show();
+  assert.equal(writes,0);
+  await fields['#copy-link'].onclick();
+  assert.match(result.textContent,/Copy blocked/);
+  document.hidden=true;document.onvisibilitychange();
+  assert.equal(input.value,'');
+  document.hidden=false;
+  await show();
+  const copy=fields['#copy-link'].onclick();
+  replaced=true;await tick();
+  pendingCopy();await copy;
+  assert.equal(result.textContent,'');
+  assert.equal(input.value,'');
+  assert.equal(fields['#qr'].hidden,true);
+  assert.match(fields['#status'].textContent,/replaced/);
+});
+
+test('socket idle checks accept pong, recover from silence and stop on forget', async () => {
+  const p = page();
+  p.open();
+  await p.advance(4000);
+  assert.deepEqual(p.sent, [{t:'ping'}]);
+  p.message({t:'pong'});
+  await p.advance(3999);
+  assert.equal(p.sent.length, 1);
+  await p.advance(2001);
+  await p.advance(1500);
+  assert.equal(p.requests.length, 1);
+  assert.equal(p.requests[0].url, '/api/status');
+  p.open();
+  p.ids['btn-forget'].click();
+  await p.advance(10000);
+  assert.equal(p.requests.length, 1);
+  assert.equal(p.sent.length, 2);
+});
+
+function part(bytes) {
+  return Buffer.concat([Buffer.from('--frame\r\nContent-Type: image/jpeg\r\nContent-Length: '+bytes.length+'\r\n\r\n'),
+    bytes, Buffer.from('\r\n')]);
+}
+
+test('jpeg-v1 handles every split, multiple frames, and a stationary last frame', () => {
+  const makeReader = vm.runInNewContext(source.slice(source.indexOf('function jpegReader('),
+    source.indexOf('async function readVideo(')) + '\njpegReader');
+  const first = Buffer.from([255,216,13,10,45,45,255,217]), last = Buffer.from([42]);
+  const bytes = Buffer.concat([Buffer.from('\r\n'), part(first), part(last).subarray(0,-2)]);
+  for (let i = 0; i <= bytes.length; ++i) {
+    const seen = [];
+    const read = makeReader(b => seen.push(Buffer.from(b)));
+    read(bytes.subarray(0,i));
+    read(bytes.subarray(i));
+    assert.deepEqual(seen,[first,last]);
+  }
+  for (const length of ['0','-1','4194305','1.2','1\r\nContent-Length: 2']) {
+    assert.throws(() => makeReader(()=>{})(Buffer.from(
+      '--frame\r\nContent-Type: image/jpeg\r\nContent-Length: '+length+'\r\n\r\n')), /Invalid frame/);
+  }
+  assert.throws(() => makeReader(()=>{})(Buffer.alloc(257)), /Oversized/);
+});
+
+test('slow browser decodes skip superseded pictures and revoke all blob URLs on EOF and forget', async () => {
+  const revoked=[], signals=[], bodies=[];
+  const p = page(null, {
+    AbortController, ReadableStream, Blob,
+    URL:{createObjectURL:blob=>'blob:'+blob.size,revokeObjectURL:url=>revoked.push(url)},
+    fetch:async (url, {signal,headers})=>{
+      assert.equal(url,'/stream');
+      assert.equal(headers.Accept,'application/octet-stream');
+      assert.equal(headers.Authorization,'Bearer fixture:fixture');
+      signals.push(signal);
+      return {ok:true,body:new ReadableStream({start(controller){bodies.push(controller)}})};
+    }
+  });
+  const tick = () => new Promise(setImmediate);
+  bodies[0].enqueue(Buffer.concat([1,2,3].map(n=>part(Buffer.alloc(n)))));
+  await tick();
+  assert.deepEqual(p.streams,['blob:1']);
+  p.open();
+  assert.deepEqual(p.streams,['blob:1','blob:3']);
+  p.ids.screen.pointerdown(first);
+  bodies[0].close();
+  await tick();
+  p.ids.screen.pointerup(first);
+  assert.deepEqual(p.sent, [
+    {t:'touch', x:.25, y:.25, down:1},
+    {t:'touch', x:.25, y:.25, down:0, cancel:1}
+  ]);
+  assert(signals[0].aborted && p.ids.screen.hidden);
+  assert.deepEqual(revoked,['blob:1','blob:3']);
+  await p.advance(350);
+  bodies[1].enqueue(part(Buffer.alloc(4)));
+  await tick();
+  const stale = p.ids.screen.onload;
+  p.ids['btn-forget'].click();
+  stale();
+  bodies[1].close();
+  await tick();
+  await p.advance(8000);
+  assert(signals[1].aborted && p.ids.screen.hidden);
+  assert.deepEqual(revoked,['blob:1','blob:3','blob:4']);
+  assert.equal(signals.length,2);
+});
+
+test('hidden pages drop both connections and cancel the old drag before a single fresh resume', async () => {
+  const p = page(); p.open();
+  const socket = p.socket(), oldLoad = p.ids.screen.onload;
+  p.ids.screen.pointerdown(first);
+  p.hide(true);
+  p.window.pagehide();
+  p.window.pageshow(); // The restored page may still be in the background.
+  oldLoad();
+  await p.advance(10000);
+  assert.equal(socket.readyState,3);
+  assert.equal(p.streams.at(-1),null);
+  assert(p.ids.screen.hidden);
+  assert.deepEqual(p.sent,[{t:'touch',x:.25,y:.25,down:1},{t:'touch',x:.25,y:.25,down:0,cancel:1}]);
+  p.hide(false);
+  p.window.pageshow();
+  p.ids.standby.click();
+  p.ids['standby-messages'].click({stopPropagation(){}});
+  assert.equal(p.requests.length,0);
+  assert.equal(p.streams.filter(Boolean).length,2);
+  assert.notEqual(socket,p.socket());
+  p.ids.screen.onload();
+  assert(p.ids.screen.hidden,'a frame alone cannot restore the previous control state');
+  p.open();
+  assert(!p.ids.screen.hidden);
+  p.ids.screen.pointerup(first);
+  assert.equal(p.sent.length,2);
+});
+
+test('hidden retry, in-flight HTTP status and a pairing forgotten elsewhere cannot restart a page', async () => {
+  let finish;
+  const p=page(()=>new Promise(resolve=>{finish=resolve}));
+  const pending=p.advance(1500);
+  p.ids.screen.onerror();
+  p.close();
+  p.hide(true);
+  finish({ok:true,json:async()=>({phone_visible:true})});
+  await pending;
+  await p.advance(9000);
+  assert(p.ids.screen.hidden);
+  assert.equal(p.requests.length,1);
+  p.storage.set('ifruit_t','');
+  p.storage.set('ifruit_pin','');
+  p.hide(false);
+  await p.advance(6000);
+  assert(!p.ids.setup.hidden);
+  assert.equal(p.requests.length,1);
+  assert.equal(p.streams.filter(Boolean).length,1);
+});
+
+test('return to a backgrounded setup preserves edits', () => {
+  const p=page(); p.open();
+  p.ids['standby-setup'].click({stopPropagation(){}});
+  p.ids['in-token'].value='unsaved';
+  p.hide(true);
+  p.hide(false);
+  assert(!p.ids.setup.hidden);
+  assert.equal(p.ids['in-token'].value,'unsaved');
+});
+
+for (const status of [401,403]) {
+  test('status '+status+' stops background retries and preserves pairing until a replacement is accepted', async () => {
+    let blocked=true;
+    const p=page(()=>blocked?{ok:false,status}:{ok:true,json:async()=>({game_hooked:true})});
+    p.close();
+    await p.advance(1500);
+    assert.match(p.ids['setup-msg'].textContent,/rejected/i);
+    assert(!p.ids.setup.hidden && p.ids.screen.hidden);
+    assert.equal(p.storage.get('ifruit_t'),'fixture');
+    assert.equal(p.streams.at(-1),null);
+    p.hide(true);p.hide(false);
+    await p.advance(9000);
+    assert.equal(p.requests.length,1);
+    assert.equal(p.streams.filter(Boolean).length,1);
+    blocked=false;
+    p.ids['standby-setup'].click({stopPropagation(){}});
+    p.ids['in-token'].value='replacement';
+    p.ids['in-pin'].value='1234';
+    await p.ids['setup-form'].submit({preventDefault() {}});
+    p.open();
+    assert(p.ids.setup.hidden && !p.ids.screen.hidden);
+    assert.equal(p.storage.get('ifruit_t'),'replacement');
+  });
+}
+
+test('a video rejection closes the live control socket but a late rejection cannot retire its replacement', async () => {
+  let rejectOld;
+  const p=page(null,{AbortController, ReadableStream,
+    fetch:async url=>url==='/stream'?new Promise(resolve=>{rejectOld=resolve}):
+      {ok:true,json:async()=>({game_hooked:true})}});
+  p.open();
+  const old=rejectOld;
+  p.hide(true);p.hide(false);
+  p.open();
+  old({ok:false,status:401});
+  await new Promise(setImmediate);
+  assert(p.ids.setup.hidden && !p.ids.screen.hidden);
+  rejectOld({ok:false,status:403});
+  await new Promise(setImmediate);
+  assert(p.ids.screen.hidden && !p.ids.setup.hidden);
+  assert.equal(p.socket().readyState,3);
+  assert.match(p.ids['setup-msg'].textContent,/rejected/i);
 });

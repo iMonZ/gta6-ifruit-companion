@@ -356,6 +356,53 @@ struct EditorRequest {
     at: Instant,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct WakeSelection {
+    // Opaque UI identities for equality only. Never expose these on the wire.
+    pub identity: [u64; 4],
+    pub centre: [i32; 2],
+    pub painted_us: u64,
+}
+
+struct HomeWait {
+    started: Instant,
+    selection: Option<(WakeSelection, u64)>,
+    confirmed: bool,
+}
+
+impl HomeWait {
+    fn ready(&mut self, now: Instant, live: bool, sample: Option<WakeSelection>) -> bool {
+        // Distinct paints of one selection, not repeated reads of one sample.
+        // A focus change, missing view or stalled paint clock loses that proof.
+        let sample = sample.filter(|_| live);
+        self.selection = sample.map(|current| {
+            let since = match self.selection {
+                Some((last, since))
+                    if current.identity == last.identity
+                        && current.centre == last.centre
+                        && current.painted_us >= last.painted_us
+                        && current.painted_us - last.painted_us <= 80_000 =>
+                {
+                    since
+                }
+                _ => current.painted_us,
+            };
+            (current, since)
+        });
+        let stable = self
+            .selection
+            .is_some_and(|(last, since)| last.painted_us - since >= 120_000);
+        let elapsed = now.saturating_duration_since(self.started);
+        // Keep the conservative path for button-only pages and absent hooks.
+        let eligible = live
+            && (elapsed >= Duration::from_millis(900)
+                || (stable && elapsed >= Duration::from_millis(450)));
+        let ready = eligible && self.confirmed;
+        self.confirmed = eligible;
+        ready
+    }
+}
+
 pub struct PendingControls {
     #[cfg(unix)]
     editor: Option<Route>,
@@ -379,13 +426,28 @@ pub struct PendingControls {
     #[cfg(unix)]
     list_back: Option<Instant>,
     pub queue: VecDeque<Control>,
+    pub(crate) camera_exit_until: Option<Instant>,
     pub ready: bool,
     pub opening_until: Option<Instant>,
+    // VISE can paint the home screen while its opening animation still
+    // dispatches Select to the previously focused widget.
+    home_wait: Option<HomeWait>,
     pub quick_messages_until: Option<Instant>,
     pub quick_messages_select_at: Option<Instant>,
 }
 
 impl PendingControls {
+    // A single camera Exit and a single controller Back target the same
+    // key. Preserve deliberate sequences and the separate lock/stow path.
+    fn pending_camera_exit(&self) -> Option<Json<Value>> {
+        (self.camera_exit_until.is_some()
+            || self
+                .queue
+                .iter()
+                .any(|c| matches!(c, Control::Button(0x1b, _))))
+        .then(|| Json(json!({"ok": true, "queued": self.queue.len(), "coalesced": true})))
+    }
+
     pub(crate) fn route(&self) -> u32 {
         self.route_id.load(Ordering::Acquire)
     }
@@ -396,6 +458,42 @@ impl PendingControls {
         self.app_action = None;
         self.insertion = None;
         self.editor_feedback = None;
+        self.advance_route();
+    }
+
+    #[cfg(any(windows, test))]
+    pub(crate) fn begin_home_wait(&mut self, now: Instant) {
+        #[cfg(windows)]
+        crate::phone_touch::CHECK_WAKE.store(true, Ordering::Relaxed);
+        self.home_wait = Some(HomeWait {
+            started: now,
+            selection: None,
+            confirmed: false,
+        });
+    }
+
+    pub(crate) fn poll_home_wait(&mut self, now: Instant, interactive: bool) {
+        let Some(wait) = &mut self.home_wait else {
+            return;
+        };
+        #[cfg(windows)]
+        let sample = crate::phone_touch::wake_selection();
+        #[cfg(unix)]
+        let sample = None;
+        if wait.ready(now, interactive, sample) {
+            self.end_home_wait();
+        }
+    }
+
+    fn end_home_wait(&mut self) {
+        #[cfg(windows)]
+        crate::phone_touch::CHECK_WAKE.store(false, Ordering::Relaxed);
+        self.home_wait = None;
+    }
+
+    pub(crate) fn advance_route(&mut self) {
+        self.end_home_wait();
+        self.camera_exit_until = None;
         // Writers hold commands. The capture callbacks only need the ID.
         self.route_id
             .store(self.route().wrapping_add(1).max(1), Ordering::Release);
@@ -489,6 +587,9 @@ pub struct Bridge {
     config_path: Option<PathBuf>,
     pub(crate) auth_epoch: AtomicU64,
     pub(crate) auth_tx: watch::Sender<u64>,
+    // Enable both capabilities only for capture backends which stamp every
+    // picture at capture time. The standalone Windows source kit does not.
+    pub(crate) frame_routes: bool,
     pub commands: Mutex<PendingControls>,
     // The HTTP fallback can take over a gesture before the old socket closes.
     pointer: Mutex<Pointer>,
@@ -542,7 +643,6 @@ pub struct Bridge {
     frames: AtomicU64,
     pub back_presses: AtomicU64,
     pub latest: watch::Sender<Option<Bytes>>,
-    #[cfg(unix)]
     published_route: AtomicU32,
     #[cfg(unix)]
     pub(crate) preview: crate::preview::Preview,
@@ -620,6 +720,7 @@ impl Bridge {
             grid: Mutex::default(),
             #[cfg(unix)]
             gallery: Mutex::default(),
+            frame_routes: cfg!(unix),
             commands: Mutex::new(PendingControls {
                 route_id: Arc::new(AtomicU32::new(1)),
                 #[cfg(unix)]
@@ -642,13 +743,14 @@ impl Bridge {
                 #[cfg(unix)]
                 list_back: None,
                 queue: VecDeque::with_capacity(MAX_QUEUE_LEN),
+                camera_exit_until: None,
                 ready: false,
                 opening_until: None,
+                home_wait: None,
                 quick_messages_until: None,
                 quick_messages_select_at: None,
             }),
             latest,
-            #[cfg(unix)]
             published_route: AtomicU32::new(0),
             status_tx,
             sounds: cues::Sounds::default(),
@@ -736,8 +838,8 @@ impl Bridge {
             return Err(CommandError(StatusCode::CONFLICT, "stale_route"));
         }
         self.camera_mouse_allowed().map_err(camera_error)?;
-        #[cfg(unix)]
-        if route_id.is_some()
+        if self.frame_routes
+            && route_id.is_some()
             && (!self.has_viewer() || self.picture_current(pending.route()) != Some(true))
         {
             return Err(CommandError(StatusCode::CONFLICT, "stale_route"));
@@ -745,7 +847,6 @@ impl Bridge {
         Ok(pending)
     }
 
-    #[cfg(unix)]
     pub(crate) fn capture_route(&self) -> Arc<AtomicU32> {
         Arc::clone(
             &self
@@ -842,16 +943,19 @@ impl Bridge {
         // Before streaming, touch advertises the installed hooks. On a live
         // native screen Android needs the current input gate instead. A
         // missing touch flag alone would enable legacy button navigation.
-        let native_waiting = !pending.call_only
-            && visible
-            && viewer
-            && !app
-            && !camera
-            && !cell_cam
-            && !stowing
-            && !self.accepts_native_touch();
+        let native_waiting = pending.home_wait.is_some()
+            || !pending.call_only
+                && visible
+                && viewer
+                && !app
+                && !camera
+                && !cell_cam
+                && !stowing
+                && !self.accepts_native_touch();
         #[cfg(unix)]
         let text_input = self.editor_available(&pending);
+        #[cfg(windows)]
+        let native_waiting = pending.home_wait.is_some();
         #[cfg(windows)]
         let text_input = false;
         StatusSnapshot {
@@ -932,15 +1036,12 @@ impl Bridge {
                     || menu_touch
                     || (!native_waiting && crate::phone_touch::available() && !app)),
             #[cfg(windows)]
-            touch: menu_touch || (crate::phone_touch::available() && !app),
-            #[cfg(unix)]
+            touch: !native_waiting && (menu_touch || (crate::phone_touch::available() && !app)),
             native_waiting,
-            #[cfg(windows)]
-            native_waiting: false,
             #[cfg(unix)]
             view_only: pending.call_only || native_waiting || (app && !menu_touch && !managed_app),
             #[cfg(windows)]
-            view_only: false,
+            view_only: native_waiting,
             stream_fps: self.stream_fps.load(Ordering::Relaxed),
             jpeg_quality: self.jpeg_quality.load(Ordering::Relaxed),
             has_frames: self.frames.load(Ordering::Relaxed) > 0,
@@ -1038,8 +1139,8 @@ impl Bridge {
             "swipe_pages": snap.swipe_pages,
             "back_only": snap.back_only,
             "key_capture": snap.key_capture,
-            "scoped_input": cfg!(unix),
-            "frame_routes": cfg!(unix),
+            "scoped_input": self.frame_routes,
+            "frame_routes": self.frame_routes,
             "managed_app": snap.managed_app,
             "landscape": snap.landscape,
             "app_controls": snap.app_controls,
@@ -1110,6 +1211,29 @@ impl Bridge {
             || now_ms < self.suppress_until_ms.load(Ordering::Relaxed)
     }
 
+    // The generation travels with the pixels, never sampled from a newer
+    // screen at delivery. Check again inside the same watch lock as stow.
+    #[cfg(any(windows, test))]
+    pub(crate) fn publish_captured(&self, jpeg: &[u8], route: u32, active: &AtomicU32) -> bool {
+        if route == 0 || active.load(Ordering::Acquire) != route || !jpeg.starts_with(&[0xff, 0xd8])
+        {
+            return false;
+        }
+        self.publish_if(jpeg, route, || active.load(Ordering::Acquire) == route)
+    }
+
+    #[cfg(any(windows, test))]
+    pub(crate) fn retire_capture(&self, pending: &mut PendingControls) {
+        let retired = pending.route();
+        pending.advance_route();
+        pending.queue.retain(|control| !control.is_button());
+        let mut pointer = self.pointer.lock().unwrap_or_else(|e| e.into_inner());
+        if pointer.interrupt(Some(retired)) {
+            self.cancel_touch();
+        }
+        self.latest.send_replace(None);
+    }
+
     #[cfg(any(windows, test))]
     pub fn publish(&self, jpeg: &[u8]) -> bool {
         #[cfg(unix)]
@@ -1153,7 +1277,6 @@ impl Bridge {
                 return false;
             }
             *frame = Some(Bytes::from(part));
-            #[cfg(unix)]
             self.published_route.store(route, Ordering::Release);
             self.frames.fetch_add(1, Ordering::Relaxed);
             true
@@ -1493,8 +1616,15 @@ impl Bridge {
         // must always match, even when the new target is the stock grid.
         if route_id.is_some_and(|id| id != pending.route() || !self.visible.load(Ordering::Relaxed))
             || (managed && route_id.is_none())
+            || (cfg!(windows)
+                && self.frame_routes
+                && route_id.is_some()
+                && self.picture_current(pending.route()) != Some(true))
         {
             return Err(CommandError(StatusCode::CONFLICT, "stale_route"));
+        }
+        if pending.home_wait.is_some() && controls.iter().any(|control| control.is_button()) {
+            return Err(CommandError(StatusCode::CONFLICT, "phone_app_view_only"));
         }
         #[cfg(unix)]
         if managed && self.picture_current(pending.route()) != Some(true) {
@@ -1575,6 +1705,12 @@ impl Bridge {
             return Ok(Json(
                 json!({"ok": true, "stowing": true, "phone_visible": visible}),
             ));
+        }
+        if manual_back
+            && self.camera_active.load(Ordering::Acquire)
+            && let Some(result) = pending.pending_camera_exit()
+        {
+            return Ok(result);
         }
         // New actions cancel both a pending first Esc and subsequent retries.
         pending.queue.retain(|c| *c != Control::Stow);
@@ -1734,6 +1870,12 @@ impl Drop for ViewerStream {
         let mut pending = bridge.commands.lock().unwrap_or_else(|e| e.into_inner());
         drop(self.frames.take());
         if !bridge.has_viewer() {
+            #[cfg(windows)]
+            if bridge.frame_routes {
+                bridge.retire_capture(&mut pending);
+                crate::ifruit::PORTRAIT_ROUTE.store(0, Ordering::Release);
+                crate::ifruit::VIEWFINDER_ROUTE.store(0, Ordering::Release);
+            }
             #[cfg(unix)]
             {
                 // A new viewer can connect before the next game tick.
@@ -2171,10 +2313,19 @@ pub(crate) fn apply_camera_action(
     if !pending.ready {
         return Err(camera_error("unfocused"));
     }
+    if vk == 0x1b
+        && let Some(result) = pending.pending_camera_exit()
+    {
+        return Ok(result);
+    }
+    // PengVIn can miss a short pulse on first opening the viewfinder.
+    // Hold a single press across more input polls. A camera change releases
+    // it early in the game tick. Keep explicit controller durations intact.
+    let hold_ms = if cfg!(unix) && vk == 0x1b { 130 } else { 55 };
     // Never send an old camera Exit through the general menu Back handler.
     if !enqueue_controls(
         &mut pending.queue,
-        &[Control::Button(vk, Duration::from_millis(55))],
+        &[Control::Button(vk, Duration::from_millis(hold_ms))],
         false,
     ) {
         return Err(CommandError(StatusCode::TOO_MANY_REQUESTS, "busy"));
@@ -2210,7 +2361,6 @@ impl Bridge {
             && self.has_viewer()
     }
 
-    #[cfg(unix)]
     pub(crate) fn picture_current(&self, route: u32) -> Option<bool> {
         self.latest
             .borrow()
@@ -2350,7 +2500,6 @@ pub(crate) struct TouchSession<'a> {
     id: u64,
     // The socket reader processes one frame at a time. A rejected contact
     // belongs to this connection, even when another client owns the pointer.
-    #[cfg(unix)]
     rejected_route: std::cell::Cell<Option<u32>>,
 }
 
@@ -2360,7 +2509,6 @@ impl<'a> TouchSession<'a> {
         Self {
             bridge,
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
-            #[cfg(unix)]
             rejected_route: Default::default(),
         }
     }
@@ -2589,7 +2737,10 @@ fn apply_touch(
     // Hold the route lock through dispatch, including cancellation. Lock
     // order is the same as switch_route (commands, pointer, handset).
     let mut pending = bridge.commands.lock().unwrap_or_else(|e| e.into_inner());
-    if route_id.is_some_and(|sent| sent != pending.route()) {
+    if route_id.is_some_and(|sent| {
+        sent != pending.route()
+            || (cfg!(windows) && bridge.frame_routes && bridge.picture_current(sent) != Some(true))
+    }) {
         // The switch already cancelled this contact. Acknowledge its
         // cleanup without touching the new owner's pointer.
         if cancel == Some(1) && down == Some(0) {
@@ -2603,7 +2754,6 @@ fn apply_touch(
         if down != Some(0) {
             return Err(CommandError(StatusCode::BAD_REQUEST, "invalid_cancel"));
         }
-        #[cfg(unix)]
         if let Some(socket) = socket {
             socket.rejected_route.set(None);
         }
@@ -2624,7 +2774,6 @@ fn apply_touch(
     // Serialize the entire event (including wheel-only input) with route
     // changes. A request may have waited here while the phone lost focus.
     let mut pointer = bridge.pointer.lock().unwrap_or_else(|e| e.into_inner());
-    #[cfg(unix)]
     if pointer.interrupted(id)
         && route_id.is_some()
         && pointer.interrupted != Some((id, route_id))
@@ -2642,7 +2791,6 @@ fn apply_touch(
         }
         return Ok(Json(json!({"ok":true,"touch":false})));
     }
-    #[cfg(unix)]
     // WS drops successful replies, including touch:false. A native screen
     // or renewed menu lease can retain the rejected DOWN's route. Ignore
     // MOVE until lift so a swipe cannot turn into a tap at its endpoint.
@@ -2654,6 +2802,18 @@ fn apply_touch(
         if rejected {
             return Ok(Json(json!({"ok":true,"touch":false})));
         }
+    }
+    if pending.home_wait.is_some() {
+        // Never turn a movement after the wait into a new tap. A later
+        // release or cancellation clears this contact without activation.
+        if matches!(point, Some((_, _, true))) {
+            if let (Some(socket), Some(route)) = (socket, route_id) {
+                socket.rejected_route.set(Some(route));
+            } else {
+                pointer.interrupted = Some((id, route_id));
+            }
+        }
+        return Ok(Json(json!({"ok":true,"touch":false})));
     }
     let owner = &mut pointer.owner;
     #[cfg(unix)]
@@ -2978,6 +3138,49 @@ mod tests {
         bridge.ready.store(true, Ordering::Relaxed);
         bridge.commands.lock().unwrap().ready = true;
         (bridge, query)
+    }
+
+    #[test]
+    fn capture_generation_follows_pixels_and_retires_input() {
+        let (bridge, _) = paired();
+        let viewer = bridge.latest.subscribe();
+        bridge.visible.store(true, Ordering::Release);
+        let active = bridge.capture_route();
+        let original = active.load(Ordering::Acquire);
+        let image = &[0xff, 0xd8, 0xff, 0xd9];
+        assert!(!bridge.publish_captured(image, 0, &active));
+        assert!(!bridge.publish_captured(b"truncated", original, &active));
+        assert!(bridge.publish_captured(image, original, &active));
+        let part = viewer.borrow().clone().unwrap();
+        assert!(part.windows(6).any(|b| b == b"IFRT1:"));
+        {
+            let mut pending = bridge.commands.lock().unwrap();
+            pending
+                .queue
+                .push_back(Control::Button(0x0d, Duration::from_millis(65)));
+            pending.queue.push_back(Control::Stow);
+            bridge.pointer.lock().unwrap().owner = Some(HTTP_TOUCH);
+            bridge.retire_capture(&mut pending);
+            assert_eq!(pending.queue.len(), 1);
+            assert_eq!(pending.queue.front(), Some(&Control::Stow));
+            assert!(bridge.pointer.lock().unwrap().owner.is_none());
+        }
+        let next = active.load(Ordering::Acquire);
+        assert_ne!(original, next);
+        assert!(viewer.borrow().is_none());
+        assert!(!bridge.publish_captured(image, original, &active));
+        assert!(
+            bridge
+                .try_routed(&[Control::Open], false, Some(original))
+                .is_err()
+        );
+        bridge.camera_active.store(true, Ordering::Release);
+        assert!(bridge.publish_captured(image, next, &active));
+        assert_eq!(bridge.picture_current(next), Some(true));
+        let part = viewer.borrow().clone().unwrap();
+        assert_eq!(part.windows(6).filter(|b| *b == b"IFRT1:").count(), 1);
+        assert!(!bridge.publish_captured(image, original, &active));
+        assert_eq!(*viewer.borrow(), Some(part));
     }
 
     #[test]
@@ -3708,6 +3911,140 @@ mod tests {
         bridge.switch_route(Route::Protected);
         bridge.set_visible(true);
         assert!(!bridge.status_snapshot().landscape);
+    }
+
+    #[test]
+    fn vise_wake_fast_path_requires_recent_paints_of_the_same_item() {
+        let start = Instant::now();
+        let init = || HomeWait {
+            started: start,
+            selection: None,
+            confirmed: false,
+        };
+        let at = |ms| start + Duration::from_millis(ms);
+        let paint = |id, us| {
+            Some(WakeSelection {
+                identity: [1, 2, 3, id],
+                centre: [100, 150],
+                painted_us: us,
+            })
+        };
+        let mut wait = init();
+        for ms in [280, 340, 400, 449, 450] {
+            assert!(!wait.ready(at(ms), true, paint(4, ms * 1000)));
+        }
+        assert!(wait.ready(at(470), true, paint(4, 470_000)));
+
+        for (live, changed) in [
+            (false, paint(4, 460_000)),
+            (true, None),
+            (true, paint(5, 460_000)),
+            (
+                true,
+                Some(WakeSelection {
+                    centre: [100, 151],
+                    ..paint(4, 460_000).unwrap()
+                }),
+            ),
+            (true, paint(4, 200_000)),
+            (true, paint(4, 531_000)),
+        ] {
+            let mut wait = init();
+            for ms in [330, 390, 450] {
+                assert!(!wait.ready(at(ms), true, paint(4, ms * 1000)));
+            }
+            assert!(!wait.ready(at(532), live, changed));
+            assert!(!wait.ready(at(550), true, paint(4, 550_000)));
+        }
+        let mut frozen = init();
+        for ms in [300, 465, 510, 670, 899, 900] {
+            assert!(!frozen.ready(at(ms), true, paint(4, 300_000)));
+        }
+        assert!(frozen.ready(at(920), true, None));
+    }
+
+    #[test]
+    fn vise_home_wait_needs_a_live_tick_and_discards_early_contacts() {
+        let bridge = native_phone();
+        let _viewer = bridge.latest.subscribe();
+        let route_id = Some(bridge.status_snapshot().route_id);
+        let start = Instant::now();
+        let mut queue = crate::input_queue::InputQueue::new(start);
+        bridge.commands.lock().unwrap().begin_home_wait(start);
+        let socket = TouchSession::new(&bridge);
+        let touch = |session: Option<&TouchSession<'_>>, down| {
+            apply_touch(
+                &bridge,
+                session,
+                TouchEvent {
+                    route_id,
+                    x: Some(0.19),
+                    y: Some(0.477),
+                    down: Some(down),
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+            .0["touch"]
+                .clone()
+        };
+        let mut tick = |ms, focused, interactive| {
+            queue.tick(
+                start + Duration::from_millis(ms),
+                |_, _| panic!("unexpected input"),
+                &bridge,
+                true,
+                interactive,
+                focused,
+            )
+        };
+        tick(899, true, true);
+        let waiting = bridge.status_snapshot();
+        assert!(waiting.native_waiting && waiting.view_only && !waiting.touch);
+        let select = [Control::Button(13, Duration::from_millis(55))];
+        assert_eq!(
+            bridge.try_routed(&select, false, route_id).unwrap_err().1,
+            "phone_app_view_only"
+        );
+        assert!(bridge.try_sequence(&select, true, route_id).is_err());
+        assert_eq!(touch(None, 1), false);
+        assert_eq!(touch(Some(&socket), 1), false);
+        tick(900, true, true);
+        assert!(bridge.status_snapshot().native_waiting);
+        tick(940, false, true);
+        tick(955, true, true);
+        assert!(bridge.status_snapshot().native_waiting);
+        tick(970, true, false);
+        tick(1000, true, true);
+        assert!(bridge.status_snapshot().native_waiting);
+        tick(1020, true, true);
+        assert!(!bridge.status_snapshot().view_only);
+        for session in [None, Some(&socket)] {
+            assert_eq!(touch(session, 1), false);
+            assert_eq!(touch(session, 0), false);
+            assert!(bridge.pointer.lock().unwrap().owner.is_none());
+            touch(session, 1);
+            assert!(bridge.pointer.lock().unwrap().owner.is_some());
+            touch(session, 0);
+        }
+        assert!(bridge.try_routed(&select, false, route_id).is_ok());
+    }
+
+    #[test]
+    fn vise_home_wait_preserves_stow_and_ends_on_new_route() {
+        let bridge = native_phone();
+        let _viewer = bridge.latest.subscribe();
+        let route_id = Some(bridge.status_snapshot().route_id);
+        {
+            let mut pending = bridge.commands.lock().unwrap();
+            pending.ready = true;
+            pending.begin_home_wait(Instant::now());
+        }
+        assert!(bridge.try_routed(&[Control::Stow], false, route_id).is_ok());
+        let mut pending = bridge.commands.lock().unwrap();
+        bridge.retire_capture(&mut pending);
+        assert!(pending.home_wait.is_none());
+        assert_eq!(pending.queue.front(), Some(&Control::Stow));
     }
 
     #[cfg(unix)]
@@ -5168,11 +5505,16 @@ mod tests {
         let first = bridge.status_snapshot().route_id;
         assert_eq!(request("exit", Some(first)).await, StatusCode::CONFLICT);
         bridge.publish(&[0xff, 0xd8, 0xff, 0xd9]);
-        for (action, key) in [("selfie", 0x43), ("light", 0x51), ("exit", 0x1b)] {
+        for (action, key, ms) in [
+            ("selfie", 0x43, 55),
+            ("light", 0x51, 55),
+            ("exit", 0x1b, 130),
+            ("back", 0x1b, 130),
+        ] {
             assert_eq!(request(action, Some(first)).await, StatusCode::OK);
             assert_eq!(
                 bridge.pop_command(),
-                Some(Control::Button(key, Duration::from_millis(55)))
+                Some(Control::Button(key, Duration::from_millis(ms)))
             );
         }
         // An unstamped legacy client still works while the camera is active.
@@ -5207,6 +5549,85 @@ mod tests {
         assert_eq!(request("exit", None).await, StatusCode::CONFLICT);
         assert_eq!(request("take", None).await, StatusCode::CONFLICT);
         assert!(bridge.pop_command().is_none());
+    }
+
+    #[test]
+    fn camera_exit_shares_manual_back_without_suppressing_other_controls() {
+        let bridge = native_phone();
+        let latest = crate::LatestRgba::with_route(bridge.capture_route());
+        let _viewer = bridge.latest.subscribe();
+        bridge.set_camera_mode(true, &latest);
+        let id = bridge.status_snapshot().route_id;
+        bridge.publish(&[0xff, 0xd8, 0xff, 0xd9]);
+        let back = Control::Button(0x1b, Duration::from_millis(70));
+        assert!(bridge.try_routed(&[back], false, Some(id)).is_ok());
+        let reply = apply_camera_action(&bridge, "exit", None, Some(id)).unwrap();
+        assert_eq!(reply.0["coalesced"], true);
+        assert!(apply_camera_action(&bridge, "light", None, Some(id)).is_ok());
+        assert!(apply_camera_action(&bridge, "exit", None, Some(id + 1)).is_err());
+        assert_eq!(bridge.pop_command(), Some(back));
+        assert_eq!(
+            bridge.pop_command(),
+            Some(Control::Button(b'Q', Duration::from_millis(55)))
+        );
+        assert_eq!(bridge.pop_command(), None);
+        bridge.set_camera_mode(false, &latest);
+        assert!(bridge.try_sequence(&[back, back], false, None).is_ok());
+        assert_eq!(bridge.pop_command(), Some(back));
+        assert_eq!(bridge.pop_command(), Some(back));
+    }
+
+    #[test]
+    fn camera_exit_burst_dispatches_one_back_until_retry_or_route_change() {
+        let bridge = native_phone();
+        let latest = crate::LatestRgba::with_route(bridge.capture_route());
+        let _viewer = bridge.latest.subscribe();
+        bridge.set_camera_mode(true, &latest);
+        let id = bridge.status_snapshot().route_id;
+        bridge.publish(&[0xff, 0xd8, 0xff, 0xd9]);
+        let exit = |name| {
+            apply_camera_action(&bridge, name, None, Some(id))
+                .unwrap()
+                .0
+        };
+        let start = Instant::now();
+        let mut input = crate::input_queue::InputQueue::new(start);
+        let mut tick = |ms, inject| {
+            input.tick(
+                start + Duration::from_millis(ms),
+                |_, _| inject,
+                &bridge,
+                true,
+                true,
+                true,
+            );
+        };
+        assert_eq!(exit("exit")["queued"], 1);
+        tick(0, false);
+        assert_eq!(exit("back")["queued"], 1);
+        tick(10, true);
+        assert_eq!(bridge.back_presses.load(Ordering::Relaxed), 1);
+        tick(80, true);
+        assert_eq!(exit("exit")["queued"], 0);
+        let manual = bridge
+            .try_button("B", Duration::from_millis(60), false, Some(id))
+            .unwrap();
+        assert_eq!(manual.0["queued"], 0);
+        tick(140, true);
+        assert_eq!(bridge.back_presses.load(Ordering::Relaxed), 1);
+        // A fresh request can retry if the game stayed in Camera.
+        tick(400, true);
+        assert_eq!(bridge.back_presses.load(Ordering::Relaxed), 1);
+        assert_eq!(exit("exit")["queued"], 1);
+        tick(420, true);
+        assert_eq!(bridge.back_presses.load(Ordering::Relaxed), 2);
+        bridge.set_camera_mode(false, &latest);
+        assert!(apply_camera_action(&bridge, "exit", None, Some(id)).is_err());
+        bridge.set_camera_mode(true, &latest);
+        let next = bridge.status_snapshot().route_id;
+        bridge.publish(&[0xff, 0xd8, 0xff, 0xd9]);
+        let fresh = apply_camera_action(&bridge, "exit", None, Some(next)).unwrap();
+        assert_eq!(fresh.0["queued"], 1);
     }
 
     #[test]

@@ -35,6 +35,9 @@ pub(crate) mod observer;
 static BRIDGE: OnceLock<Arc<Bridge>> = OnceLock::new();
 /// The title image's base address (`host.title_base()`).
 static TITLE_BASE: AtomicUsize = AtomicUsize::new(0);
+// Only collect the extra UI sample while the VISE wake gate is armed.
+#[cfg(windows)]
+pub(crate) static CHECK_WAKE: AtomicBool = AtomicBool::new(false);
 /// Whether the touch hooks are staged.
 static INSTALLED: AtomicBool = AtomicBool::new(false);
 /// Host hook gate: remains 0 until all 6 touch hooks succeed, and returns to 0 on shutdown.
@@ -329,6 +332,8 @@ struct View {
     widget: u64,
     #[cfg(unix)]
     audio_widget: u64,
+    #[cfg(windows)]
+    active_selection: bool,
     /// The widget all of the phone's are in.
     root: u64,
     list: u64,
@@ -1050,6 +1055,20 @@ fn look(base: usize, screens: u64) {
     } else {
         view
     };
+    // A list can remember its selection while a different list has input.
+    // Confirm ownership here on the UI thread, never on the polling thread.
+    #[cfg(windows)]
+    let view = View {
+        active_selection: CHECK_WAKE.load(Ordering::Relaxed)
+            && view.list != 0
+            && focus.iter().any(|&(controller, widget)| {
+                widget == view.widget
+                    && alive(base, controller)
+                    && u8_at(controller + 0x1b1) != 0
+                    && present(base, (controller, widget))
+            }),
+        ..view
+    };
     let middle = view.middle();
     let mut st = state();
     st.looked = now;
@@ -1095,6 +1114,8 @@ fn view_from(base: usize, w: u64, now: u64) -> Option<View> {
         widget: w,
         #[cfg(unix)]
         audio_widget: w,
+        #[cfg(windows)]
+        active_selection: false,
         root,
         list: u64_at(w + 0x70),
         at: now,
@@ -2720,6 +2741,24 @@ pub(super) fn capture_input() -> bool {
         || PENDING
             .try_lock()
             .map_or(true, |p| p.down || p.wheel != 0 || !p.samples.is_empty())
+}
+
+/// VISE wake readiness uses only the UI thread's last painted selection.
+/// Never wait for the paint lock or dereference a title pointer on a game tick.
+#[cfg(windows)]
+pub(crate) fn wake_selection() -> Option<server::WakeSelection> {
+    if !available() || !OUT.load(Ordering::Acquire) {
+        return None;
+    }
+    let view = STATE.try_lock().ok()?.view?;
+    // A retained layer with no live selection (kept) cannot prove readiness.
+    (view.active_selection && now_us().saturating_sub(view.at) < 80_000).then_some(
+        server::WakeSelection {
+            identity: [view.root, view.layer, view.list, view.widget],
+            centre: view.centre.map(|v| v.round() as i32),
+            painted_us: view.at,
+        },
+    )
 }
 
 /// Copy an already inspected widget identity. Never read title memory on

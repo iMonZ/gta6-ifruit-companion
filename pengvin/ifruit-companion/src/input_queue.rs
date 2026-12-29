@@ -64,6 +64,12 @@ impl InputQueue {
         #[cfg(unix)]
         let ready = ready && !pending.call_only;
         pending.ready = ready;
+        if pending.camera_exit_until.is_some_and(|end| now >= end) {
+            pending.camera_exit_until = None;
+        }
+        // Only a live, focused game tick can end the opening wait. UI
+        // updates continue to observe focus while input is withheld.
+        pending.poll_home_wait(now, ready && visible && interactive_open);
         // Discard late requests even if the next tick has room. Never let
         // an Up meant for the list enter the normal wake/retry path.
         #[cfg(unix)]
@@ -269,5 +275,10 @@ impl InputQueue {
             bridge.stow_active.store(false, Ordering::Relaxed);
         }
         queue.pop_front();
+        if camera_active && matches!(control, Control::Button(0x1b, _)) {
+            // Start only after successful injection. Keep the guard until a
+            // new screen or a game tick past VISE's Exit confirmation window.
+            pending.camera_exit_until = Some(now + Duration::from_millis(350));
+        }
     }
 }

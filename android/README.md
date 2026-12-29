@@ -13,16 +13,24 @@ Pure Java Android app (`minSdk 29`, `targetSdk 34`) built with Android SDK build
 
 In **Share to game**, enable hardware H.264 to choose a transport. **Auto** tries encrypted UDP for motion and switches to TLS over TCP after sustained feedback gaps or repeated keyframe requests. It retries after 30 seconds, then 60 and at most 120 seconds between attempts. **Prefer encrypted UDP** keeps trying to recover on UDP until a hard failure, then stays on TCP for that share. **TCP only** skips UDP entirely. New installs use Auto. If an earlier version saved the UDP checkbox, checked maps to Prefer and unchecked to TCP only. Stills, pairing, control and heartbeats always use pinned TLS. UDP and TCP use the same port number. See the [policy and in-game measurements](../docs/adaptive-video.md).
 
-The desktop relay listens on the selected private IPv4 address. The Android port is the normal phone port plus 1000 (usually **9768/TCP**). Allow it only on the trusted network. The QR binds the connection to the relay certificate. If the certificate or address changes, request a fresh QR. The legacy web installation page and HTTP relay remain available for compatibility. They cannot start screen sharing.
+The game-managed relay uses **9768** for encrypted Android by default. TCP carries pairing and streaming. UDP is optional for video. Allow access only on a trusted network. In [desktop setup](http://127.0.0.1:18767/), open **Android connection help** to change the secure port or **Browser and download connection help** to move the web page and APK download. Use different free ports from 1024 through 65535. Changing the web port disconnects web clients and leaves secure Android on its own port. Firewall rules stay unchanged.
+
+A manual relay defaults to its launch port plus 1000 for Android. Set `IFRUIT_ANDROID_PORT` before launch to override the secure port. Check the Android address in desktop setup and pair again after changing it. The QR binds the connection to the relay certificate. If the certificate or address changes, request a fresh QR. The legacy web installation page and HTTP relay remain available for compatibility. They cannot start screen sharing.
 
 ### Measure a sharing session
 
 Tap **Stream details** on the sharing screen for a snapshot. Switching back to iFruit can end single-app sharing when Android hides the selected app. After sharing, open **Share to game → Last stream** to review the report without starting another capture. It is kept only in this app process until another share starts or the pairing is saved or removed.
 
 - **Last picture** identifies the most recent upload. After motion stops, the final still can be JPEG even if video used H.264.
+- **UDP packets sent after a brief wait** counts packets the phone sent after the socket temporarily accepted no data. A brief wait can keep motion on UDP.
+- **UDP to TCP switches** counts changes away from an active UDP stream. **Last reason** describes the most recent switch. A full send queue means the phone ran out of time to submit the packet. This alone cannot identify a router fault. If switches recur, try **TCP only** on the same moving scene and compare both visible pauses and feedback. These rows appear only when the corresponding events occur.
 - **H.264 encoder** measures the local encoder call, including input submission and waiting for encoded output.
 - **Relay feedback** measures the time from starting the upload until the sender reads the relay's acceptance. The sender can check replies on the next capture, so this includes polling and queueing. It cannot measure when the game displays a picture. Refresh replies, missing replies and heartbeats do not contribute acceptance samples.
 - **Average payload** divides the bytes of completed picture uploads by elapsed session time from the first upload, including static periods. It excludes headers, control messages and encryption overhead. The rate appears after one second.
+- **Whole phone battery** appears after sharing stops. Unplug before sharing, stay on battery and share for at least a minute. Some phones need several minutes for the counter to change enough. The reading covers the entire phone, including screen brightness, other apps and the connection. It starts at capture setup, before the first upload.
+- **mWh** measures the drop in remaining energy. **mAh** measures the drop in remaining charge when the energy gauge cannot provide a usable reading. Compare the same unit on the same phone over similar durations. Avoid converting charge to energy from a single voltage reading, particularly on multi-cell devices.
+
+The **Session** line for each transport shows how many timed acceptances took longer than 250 ms and the longest wait. It includes delays from the beginning of the share, even after the recent samples have rolled over. Unanswered uploads have no measured delay.
 
 The report separates JPEG, TLS video and encrypted UDP video. Counts cover the session. Median and p95 use up to the latest 256 samples per measurement. The report stores no pixels, text, server addresses or pairing secrets.
 
@@ -104,7 +112,7 @@ To mute just the companion, turn off **Phone sounds** in Setup and tap **Save an
 
 ## Pairing and controls
 
-Scan the QR shown on your PC at game startup. Install the APK from the setup page, confirm the Android installation, then return to the tab and select **Open & pair**. Verify the private address before tapping **Pair this phone**. Scanning, previewing and downloading never redeem a code. A five-minute code can pair one client. Request a new one on the PC at [desktop setup](http://127.0.0.1:18767/) to retry.
+Install the signed APK with **Install Android app** on the PC, then choose **Pair Android securely**. Scan or paste the private link within one minute and confirm the displayed PC. See [pairing and connection help](../docs/guide.md#pairing).
 
 For manual setup, enter the PC address, token and PIN. Pairing links and ADB extras fill out the same form. Review the host, then tap **Save and connect**. The app checks the connection before it replaces a saved pairing. Back returns to a previous pairing. Display changes retain a pending draft in memory.
 

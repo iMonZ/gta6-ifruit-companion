@@ -16,13 +16,15 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/skip2/go-qrcode"
 )
 
 func TestSingleUseExpiryAndReplacement(t *testing.T) {
 	var ticket ticket
 	now := time.Now()
 	issue := func() string {
-		code, err := ticket.issue(now)
+		code, _, err := ticket.issue(now, lifetime)
 		if err != nil || len(code) != 32 {
 			t.Fatal("issue", err)
 		}
@@ -67,6 +69,15 @@ func TestSetupBoundaries(t *testing.T) {
 		}
 		return w
 	}
+	setup := func() string { return request(true, "GET", s.local, "/", "", "").Body.String() }
+	if page := setup(); !strings.Contains(page, "Unavailable. Open Android connection help") || !strings.Contains(page, `id="secure" disabled`) {
+		t.Fatal("setup must report a missing Android listener")
+	}
+	s.mobile.active = &androidRelay{public: "192.168.1.8:53317"}
+	if page := setup(); !strings.Contains(page, "192.168.1.8:53317") || !strings.Contains(page, s.public) || !strings.Contains(page, `id="secure">`) {
+		t.Fatal("setup must distinguish the Android endpoint from the web endpoint")
+	}
+	s.mobile.active = nil
 	for _, addr := range []string{"evil.test", s.public, s.local} {
 		if request(true, "POST", addr, "/qr", "http://evil.test", "").Code != 403 && addr != s.local {
 			t.Fatal("invalid local host")
@@ -75,11 +86,29 @@ func TestSetupBoundaries(t *testing.T) {
 			t.Fatal("third party issued QR")
 		}
 	}
+	if request(true, "POST", s.local, "/install-qr", "http://evil.test", "").Code != 403 ||
+		request(false, "POST", s.public, "/install-qr", "http://"+s.public, "").Code == 200 {
+		t.Fatal("install QR must be desktop only")
+	}
+	install := func() {
+		t.Helper()
+		prior := s.qr.code
+		expected, err := qrcode.Encode(s.origin()+"/setup", qrcode.Medium, -8)
+		w := request(true, "POST", s.local, "/install-qr", "http://"+s.local, "")
+		if err != nil || w.Code != 200 || !bytes.Equal(w.Body.Bytes(), expected) || s.qr.code != prior {
+			t.Fatal("install QR must contain only the setup URL and leave pairing state alone")
+		}
+	}
+	install()
 	result := request(true, "POST", s.local, "/qr", "http://"+s.local, "")
 	if result.Code != 200 || !bytes.HasPrefix(result.Body.Bytes(), []byte("\x89PNG")) {
 		t.Fatal("QR generation")
 	}
-	for _, path := range []string{"/qr", "/state", "/api/admin", "/pair", "/setup", "/", "/iFruitCompanion.apk"} {
+	install()
+	if request(true, "GET", s.local, "/state?android=1", "", "").Code != 503 {
+		t.Fatal("missing Android listener returned web pairing state")
+	}
+	for _, path := range []string{"/qr", "/secure-qr", "/android-link", "/install-qr", "/state", "/api/admin", "/pair", "/setup", "/", "/iFruitCompanion.apk"} {
 		w := request(false, "GET", s.public, path, "", "")
 		if w.Header().Get("Cache-Control") != "no-store" || bytes.Contains(w.Body.Bytes(), []byte(s.creds.Token)) || bytes.Contains(w.Body.Bytes(), []byte(s.qr.code)) {
 			t.Fatal("exposed sensitive data", path)
@@ -334,5 +363,134 @@ func TestLoadingStreamDisconnectReleasesViewer(t *testing.T) {
 	case <-gone:
 	case <-time.After(2 * time.Second):
 		t.Fatal("disconnected phone still has a viewer")
+	}
+}
+
+func TestDesktopTicketOwnership(t *testing.T) {
+	s := &relay{local: "127.0.0.1:18767", public: "192.168.1.1:8768"}
+	a := &androidRelay{parent: s, public: "192.168.1.1:9768", cert: strings.Repeat("a", 64)}
+	s.mobile.active = a
+	request := func(method, path, id string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, nil)
+		r.Host = s.local
+		r.Header.Set("Origin", "http://"+s.local)
+		r.Header.Set("X-iFruit-Setup", "1")
+		r.Header.Set("X-iFruit-Ticket", id)
+		w := httptest.NewRecorder()
+		s.admin(w, r)
+		if w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal("cacheable ticket response")
+		}
+		return w
+	}
+	issue := func(path string) string {
+		w := request("POST", path, "")
+		id := w.Header().Get("X-iFruit-Ticket")
+		if w.Code != 200 || len(id) != 32 || id == a.ticket.code || id == s.qr.code {
+			t.Fatal("missing or unsafe ticket identifier")
+		}
+		return id
+	}
+	status := func(path, id string, replaced, paired bool) {
+		t.Helper()
+		w := request("GET", path, id)
+		var state struct{ Replaced, Paired bool }
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &state) != nil || state.Replaced != replaced || state.Paired != paired || strings.Contains(w.Body.String(), id) {
+			t.Fatal("unexpected desktop status")
+		}
+	}
+	web := issue("/qr")
+	old := issue("/secure-qr")
+	id := issue("/secure-qr")
+	const state = "/state?android=1"
+	status(state, old, true, false)
+	status(state, id, false, false)
+	status("/state", web, false, false)
+	for _, boundary := range []string{"origin", "header", "public"} {
+		r := httptest.NewRequest("POST", "/android-link", nil)
+		r.Host = s.local
+		r.Header.Set("Origin", "http://"+s.local)
+		r.Header.Set("X-iFruit-Setup", "1")
+		r.Header.Set("X-iFruit-Ticket", id)
+		w := httptest.NewRecorder()
+		switch boundary {
+		case "origin":
+			r.Header.Set("Origin", "http://example.org")
+			s.admin(w, r)
+		case "header":
+			r.Header.Del("X-iFruit-Setup")
+			s.admin(w, r)
+		case "public":
+			r.Host = s.public
+			r.Header.Set("Origin", "http://"+s.public)
+			s.ServeHTTP(w, r)
+		}
+		if w.Code < 400 || strings.Contains(w.Body.String(), a.ticket.code) {
+			t.Fatal("link crossed desktop boundary", boundary)
+		}
+	}
+	for _, other := range []string{old, web, ""} {
+		if request("POST", "/android-link", other).Code != 409 {
+			t.Fatal("link returned for wrong ticket")
+		}
+	}
+	if request("GET", "/android-link", id).Code == 200 {
+		t.Fatal("GET revealed link")
+	}
+	w := request("POST", "/android-link", id)
+	if w.Code != 200 || !strings.HasPrefix(w.Body.String(), "ifruit://pair?") || !strings.Contains(w.Body.String(), "code="+a.ticket.code) {
+		t.Fatal("link does not match active Android ticket")
+	}
+	if !a.ticket.consume("Pair "+a.ticket.code, time.Now()) || request("POST", "/android-link", id).Code != 409 {
+		t.Fatal("redeemed link was available")
+	}
+	status(state, id, false, true)
+	status(state, old, true, false)
+	id = issue("/secure-qr")
+	a.ticket.expires = time.Now().Add(-time.Second)
+	if request("POST", "/android-link", id).Code != 409 {
+		t.Fatal("expired link returned")
+	}
+	if _, _, err := a.issue("2"); err != nil {
+		t.Fatal(err)
+	}
+	status(state, id, true, false)
+	if request("POST", "/android-link", id).Code != 409 {
+		t.Fatal("game link returned to desktop")
+	}
+	issue("/qr")
+	status("/state", web, true, false)
+}
+
+func TestBrowserVideoMediaType(t *testing.T) {
+	const mime = "multipart/x-mixed-replace; boundary=frame"
+	game := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", mime)
+		w.Header().Set("X-iFruit-Framing", "jpeg-v1")
+		w.Write(testPart(3))
+	}))
+	defer game.Close()
+	s := new(relay)
+	proxy := httptest.NewUnstartedServer(s)
+	s.public = proxy.Listener.Addr().String()
+	s.connect("tcp4", game.Listener.Addr().String())
+	proxy.Start()
+	defer proxy.Close()
+	for accept, want := range map[string]string{
+		"multipart/x-mixed-replace": mime,
+		"*/*":                       mime,
+		"application/octet-stream":  "application/octet-stream",
+	} {
+		req, _ := http.NewRequest("GET", proxy.URL+"/stream", nil)
+		req.Header.Set("Accept", accept)
+		res, err := (&http.Client{Timeout: 3 * time.Second}).Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := io.ReadAll(res.Body)
+		res.Body.Close()
+		if err != nil || res.Header.Get("Content-Type") != want || string(b) != string(testPart(3)) {
+			t.Fatalf("Accept %s: got %s, %d bytes, %v", accept, res.Header.Get("Content-Type"), len(b), err)
+		}
 	}
 }

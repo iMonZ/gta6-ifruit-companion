@@ -332,6 +332,9 @@ public final class TransportTest {
                 ack.doFinal(new byte[]{0, (byte)204}, 0, 2, reply, 12);
                 for (int i = 0; i < 2; i++)
                     peer.send(new java.net.DatagramPacket(reply, reply.length, packet.getSocketAddress()));
+                // The peer already sent the reply. A late phone poll alone
+                // can put it in the slow tail even on a loopback connection.
+                Thread.sleep(410);
                 int udp = ShareStats.Path.UDP.ordinal();
                 for (int i = 0; i < 100 && stats.snapshot(0).feedback[udp].length == 0; i++) {
                     stream.poll(220, policy);
@@ -348,6 +351,7 @@ public final class TransportTest {
                 } catch (IOException expected) { /* reset with JPEG and resume AVC on TCP */ }
                 ShareStats.Snapshot data = stats.snapshot(System.nanoTime());
                 if (data.sent[udp] != 2 || data.feedback[udp].length != 1 || data.refreshes != 0
+                        || data.feedback[udp][0] < 400_000_000L || !data.report().contains("1 of 1 over 250 ms")
                         || data.bytes != ShareDatagram.FRAGMENT + 11)
                     throw new AssertionError("UDP report included probe, duplicate or proactive refresh");
             }
@@ -1078,7 +1082,130 @@ public final class TransportTest {
         assert !manual.probe(1_000_000);
     }
 
+    private static void datagramBackpressure() throws Exception {
+        ShareStats stats = new ShareStats();
+        class SocketStub implements java.nio.channels.WritableByteChannel {
+            int calls, blocked;
+            boolean fail, partial;
+            @Override public int write(java.nio.ByteBuffer b) throws IOException {
+                calls++;
+                assert b.position() == 0 && b.remaining() == 3 && b.get(0) == 19;
+                if (fail) throw new IOException("test socket closed");
+                if (blocked-- > 0) return 0;
+                int length = partial ? 2 : b.remaining();
+                b.position(length);
+                return length;
+            }
+            @Override public boolean isOpen() { return true; }
+            @Override public void close() {}
+        }
+        class FakeBudget extends ShareDatagram.WriteBudget {
+            long nanos;
+            boolean delayed;
+            @Override long pause(long wait) {
+                nanos += wait;
+                return delayed ? 3_000_000 : wait;
+            }
+        }
+        FakeBudget budget = new FakeBudget();
+        SocketStub socket = new SocketStub();
+        java.nio.ByteBuffer bytes = java.nio.ByteBuffer.wrap(new byte[]{19, 20, 21});
+        socket.blocked = 2;
+        budget.write(socket, bytes, stats);
+        assert socket.calls == 3 && !bytes.hasRemaining() && budget.nanos == 600_000;
+        socket.blocked = 5;
+        try {
+            budget.write(socket, bytes.rewind(), stats);
+            throw new AssertionError("Per-fragment retry budget");
+        } catch (ShareDatagram.QueueFull expected) {
+            assert socket.calls == 5 && budget.nanos == 1_400_000;
+        }
+        budget.reset();
+        budget.delayed = true;
+        try {
+            budget.write(socket, bytes, stats);
+            throw new AssertionError("Retried after deadline");
+        } catch (ShareDatagram.QueueFull expected) {
+            assert socket.calls == 6;
+        }
+        budget.reset();
+        socket.fail = true;
+        try {
+            budget.write(socket, bytes, stats);
+            throw new AssertionError("Expected hard failure");
+        } catch (IOException expected) {
+            assert socket.calls == 7 && expected.getMessage().equals("test socket closed");
+        }
+        socket.fail = false;
+        socket.blocked = 0;
+        socket.partial = true;
+        try {
+            budget.write(socket, bytes, stats);
+            throw new AssertionError("Accepted partial datagram");
+        } catch (IOException expected) {
+            assert !(expected instanceof ShareDatagram.QueueFull) && socket.calls == 8;
+        }
+        socket.partial = false;
+        socket.blocked = 1;
+        Thread.currentThread().interrupt();
+        try {
+            budget.write(socket, bytes.rewind(), stats);
+            throw new AssertionError("Retried after interrupt");
+        } catch (ShareDatagram.QueueFull expected) {
+            assert socket.calls == 9;
+        } finally { Thread.interrupted(); }
+        stats.sent(ShareStats.Path.UDP, 100, 0);
+        stats.fallback(ShareStats.Fallback.QUEUE);
+        stats.stop(100, null);
+        stats.queueRecovered();
+        stats.fallback(ShareStats.Fallback.GAPS);
+        String report = stats.snapshot(101).report();
+        assert report.contains("brief wait · 1") && report.contains("TCP switches · 1")
+                && report.contains("Send queue full") && !report.contains("delivery gaps");
+    }
+
+    private static void independentRestart() {
+        byte[] idr = {0,0,0,1,103,70,0,0,1,104,7,0,0,0,1,6,1,0,0,1,101,65};
+        assert ShareTransport.independent(idr);
+        assert !ShareTransport.independent(Arrays.copyOf(idr, idr.length - 1));
+        assert !ShareTransport.independent(Arrays.copyOfRange(idr, 6, idr.length));
+        assert !ShareTransport.independent(new byte[0]);
+        idr[9] = 6;
+        assert !ShareTransport.independent(idr);
+        idr[9] = 104;
+        idr[15] = 65;
+        assert !ShareTransport.independent(idr);
+        idr[15] = 6;
+        idr[20] = 65;
+        assert !ShareTransport.independent(idr);
+    }
+
+    private static void connectTimeout() throws Exception {
+        // No actual network traffic. The error carries only the destination port.
+        try (Socket socket = new Socket() {
+            @Override public void connect(java.net.SocketAddress address, int timeout) throws IOException {
+                throw new SocketTimeoutException("private test details");
+            }
+        }) {
+            new HttpWire.Endpoint("https://127.0.0.1:53317/pair?private").connect(socket);
+            throw new AssertionError("Expected a connect timeout");
+        } catch (HttpWire.ConnectTimeout e) {
+            assert e.port == 53317 && !e.getMessage().contains("private");
+        }
+        try (Socket socket = new Socket() {
+            @Override public void connect(java.net.SocketAddress address, int timeout) throws IOException {
+                throw new java.net.ConnectException("connection refused");
+            }
+        }) {
+            new HttpWire.Endpoint("https://127.0.0.1:9768/pair").connect(socket);
+            throw new AssertionError("Expected a refused connection");
+        } catch (java.net.ConnectException expected) { /* No timeout advice. */ }
+    }
+
     public static void main(String[] args) throws Exception {
+        connectTimeout();
+        datagramBackpressure();
+        independentRestart();
         noReplay("");
         noReplay("HTTP/1.1 401 Unauthorized\r\nContent-Length: 10\r\n\r\ntoken-body");
         noReplay("HTTP/1.1 409 Conflict\r\nContent-Length: 10\r\n\r\ntoken-body");

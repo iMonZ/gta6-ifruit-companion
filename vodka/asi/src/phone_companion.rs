@@ -21,8 +21,10 @@ static FPS: std::sync::LazyLock<AtomicU32> = std::sync::LazyLock::new(|| {
 static QUALITY: AtomicU32 = AtomicU32::new(62);
 static REFRESH: AtomicBool = AtomicBool::new(true);
 static STOP: AtomicBool = AtomicBool::new(false);
-static BUS: std::sync::LazyLock<Mutex<(u64, Arc<Vec<u8>>)>> =
-    std::sync::LazyLock::new(|| Mutex::new((0, Arc::new(Vec::new()))));
+pub const FRAME_ROUTES: bool = true;
+type Picture = (u64, u32, Arc<Vec<u8>>);
+static BUS: std::sync::LazyLock<Mutex<Picture>> =
+    std::sync::LazyLock::new(|| Mutex::new((0, 0, Arc::new(Vec::new()))));
 static READY: Condvar = Condvar::new();
 pub fn fps_limit() -> u32 {
     FPS.load(Relaxed)
@@ -78,10 +80,23 @@ pub fn set_unlocked(open: bool) {
 pub fn notify_select_pressed() {
     REFRESH.store(true, Relaxed)
 }
+static EXIT: Mutex<super::exit::Exit> = Mutex::new(super::exit::Exit::new());
+
 pub fn notify_back_pressed() {
-    set_viewfinder_mode(false)
+    // Do not briefly flip CAMERA off and back on while the HUD is still up.
+    EXIT.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .pressed(capture_route(true), mono_ms());
 }
-pub fn wait_frame(seq: u64, ms: u64) -> Option<(u64, Arc<Vec<u8>>)> {
+
+pub fn back_exit_confirmed() -> bool {
+    EXIT.lock().unwrap_or_else(|e| e.into_inner()).confirmed(
+        capture_route(true),
+        mono_ms(),
+        crate::title::camera_status(),
+    )
+}
+pub fn wait_frame_routed(seq: u64, ms: u64) -> Option<Picture> {
     let (v, _) = READY
         .wait_timeout_while(BUS.lock().unwrap(), Duration::from_millis(ms), |v| {
             v.0 == seq && !STOP.load(Relaxed)
@@ -94,7 +109,16 @@ pub fn stop() {
     READY.notify_all()
 }
 unsafe extern "C" {
-    fn read_frame(dst: *mut u8) -> i32;
+    fn read_frame(dst: *mut u8, route: *mut u32) -> i32;
+}
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn capture_route(camera: bool) -> u32 {
+    let route = if camera {
+        &crate::ifruit::VIEWFINDER_ROUTE
+    } else {
+        &crate::ifruit::PORTRAIT_ROUTE
+    };
+    route.load(std::sync::atomic::Ordering::Acquire)
 }
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn portrait_activity() {
@@ -125,8 +149,10 @@ pub fn start_encoder() -> std::io::Result<()> {
             let mut rgba = vec![0; 512 * 1024 * 4];
             let mut last = vec![0; rgba.len()];
             let mut quality = 0;
+            let mut previous_route = 0;
             while !STOP.load(Relaxed) {
-                let frame = unsafe { read_frame(rgba.as_mut_ptr()) };
+                let mut route = 0;
+                let frame = unsafe { read_frame(rgba.as_mut_ptr(), &mut route) };
                 if frame == 0 || crate::android_tile::capture_blocked() {
                     std::thread::sleep(Duration::from_millis(if VIEWER.load(Relaxed) {
                         2
@@ -135,40 +161,61 @@ pub fn start_encoder() -> std::io::Result<()> {
                     }));
                     continue;
                 }
-                // The game continues drawing home underneath a VISE page.
-                // Keep the last page until the handset closes or changes mode.
-                if let Some(bridge) = crate::ifruit::INSTANCE.get() {
-                    if frame == 2 && is_phone_visible() && !is_viewfinder_mode() {
-                        bridge.app_screen.store(true, Relaxed);
-                    } else if bridge.app_screen.load(Relaxed) {
+                let camera = frame == 3;
+                if route == 0 || route != capture_route(camera) || camera != is_viewfinder_mode() {
+                    continue;
+                }
+                let Some(bridge) = crate::ifruit::INSTANCE.get() else {
+                    continue;
+                };
+                // A VISE canvas covers the still-rendering native home. Only
+                // its first readback can claim the current portrait generation.
+                if !camera {
+                    if frame == 2 && !bridge.app_screen.load(Relaxed) {
+                        let mut pending = bridge.commands.lock().unwrap_or_else(|e| e.into_inner());
+                        if pending.route() != route
+                            || !bridge.visible.load(Relaxed)
+                            || bridge.camera_active.load(Relaxed)
+                            || crate::android_tile::capture_blocked()
+                            || !bridge.has_viewer()
+                        {
+                            continue;
+                        }
+                        bridge.retire_capture(&mut pending);
+                        bridge
+                            .app_screen
+                            .store(true, std::sync::atomic::Ordering::Release);
+                        route = pending.route();
+                        crate::ifruit::PORTRAIT_ROUTE
+                            .store(route, std::sync::atomic::Ordering::Release);
+                    } else if frame != 2 && bridge.app_screen.load(Relaxed) {
                         continue;
                     }
                 }
                 let q = jpeg_quality();
                 if CADENCE.repeated(
                     mono_ms(),
-                    frame == 1 && !is_viewfinder_mode(),
-                    REFRESH.swap(false, Relaxed),
+                    frame == 1,
+                    REFRESH.swap(false, Relaxed) || previous_route != route,
                     (&last, quality),
                     (&rgba, q),
                 ) {
                     continue;
                 }
                 let mut bytes = Vec::with_capacity(64000);
-                let mut encoder = jpeg_encoder::Encoder::new(&mut bytes, q);
-                encoder.set_sampling_factor(jpeg_encoder::SamplingFactor::F_2_2);
-                if encoder
-                    .encode(&rgba, 512, 1024, jpeg_encoder::ColorType::Rgba)
-                    .is_ok()
-                {
-                    if crate::android_tile::capture_blocked() {
+                if crate::stream_jpeg::encode(&mut bytes, &rgba, q, camera).is_ok() {
+                    if crate::android_tile::capture_blocked() || route != capture_route(camera) {
                         continue;
                     }
+                    // Keep the unmodified JPEG and its generation together.
+                    // The shared bridge adds the IFRT1 screen generation.
+                    previous_route = route;
                     quality = q;
                     std::mem::swap(&mut last, &mut rgba);
                     let mut b = BUS.lock().unwrap();
                     b.0 += 1;
-                    b.1 = Arc::new(bytes);
+                    b.1 = route;
+                    b.2 = Arc::new(bytes);
                     READY.notify_one();
                 }
             }

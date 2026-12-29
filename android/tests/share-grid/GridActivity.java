@@ -7,6 +7,7 @@ import android.os.Bundle;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.View;
+import android.view.MotionEvent;
 import android.view.WindowManager;
 import android.webkit.*;
 
@@ -35,6 +36,10 @@ public final class GridActivity extends Activity {
             setContentView(grid);
             web.destroy();
             web = null;
+        }
+        if (intent.hasExtra("touchRun")) {
+            grid.startTouches(intent.getIntExtra("touchRun", 0));
+            return;
         }
         if (intent.getBooleanExtra("web", false)) {
             runWebTrial();
@@ -126,6 +131,45 @@ public final class GridActivity extends Activity {
     private final class Grid extends View {
         final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         boolean frozen, footage;
+        private int run, presses, drawn;
+        private int marker;
+
+        // Mask Walsh rows and reserve four dark cells for strip alignment.
+        // Symbols differ in at least 12 cells. Zero taps has its own symbol.
+        private int marker(int n) {
+            int bits = 0x6a39b45c;
+            for (int i = 0; i < 32; i++) {
+                if ((Integer.bitCount(n & i) & 1) != 0) bits ^= 1 << i;
+            }
+            return bits & 0x0fffffff;
+        }
+
+        void startTouches(int id) {
+            run = id;
+            presses = drawn = 0;
+            marker = marker(0);
+            frozen = false;
+            invalidate();
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            if (run <= 0) return super.onTouchEvent(e);
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                if (presses >= 31) {
+                    Log.w("TapProbe", "overflow " + run);
+                    return true;
+                }
+                // MotionEvent times use uptime. Convert at dispatch to the
+                // elapsed clock sampled by the desktop via /proc/uptime.
+                long uptime = SystemClock.uptimeMillis();
+                long dispatched = SystemClock.elapsedRealtime();
+                long event = dispatched - (uptime - e.getEventTime());
+                marker = marker(++presses);
+                Log.i("TapProbe", "down " + run + " " + presses + " " + event + " " + dispatched);
+                invalidate();
+            }
+            return true;
+        }
         private final Rect target = new Rect(16, 292, 496, 980);
         private long lastFrame = -1;
         private Bitmap current;
@@ -160,8 +204,14 @@ public final class GridActivity extends Activity {
             float scale = Math.min(getWidth() / 512f, getHeight() / 1024f);
             c.translate((getWidth() - 512 * scale) / 2, (getHeight() - 1024 * scale) / 2);
             c.scale(scale, scale);
-            drawGrid(c, paint, shown, frozen ? "Paused" : footage ? "Camera  /  25 fps" : "Tap to pause",
-                    !footage);
+            String label = run > 0 ? "Touch " + presses : frozen ? "Paused"
+                    : footage ? "Camera  /  25 fps" : "Tap to pause";
+            drawGrid(c, paint, shown, label, !footage, run > 0 ? marker : shown);
+            if (run > 0 && presses != drawn) {
+                drawn = presses;
+                Log.i("TapProbe", "draw " + run + " " + presses + " "
+                        + marker + " " + SystemClock.elapsedRealtime() + " " + lastFrame);
+            }
             if (current != null) c.drawBitmap(current, null, target, paint);
             paint.setTextSize(16);
             int y = 918;
@@ -180,11 +230,18 @@ public final class GridActivity extends Activity {
         }
     }
 
-    static void drawGrid(Canvas c, Paint p, long ms, String label) {
-        drawGrid(c, p, ms, label, true);
+    private static void drawStamp(Canvas c, Paint p, long ms) {
+        for (int bit = 0; bit < 32; bit++) {
+            p.setColor(((ms >> (31 - bit)) & 1) == 1 ? Color.WHITE : Color.BLACK);
+            c.drawRect(16 + bit * 15, 216, 31 + bit * 15, 269, p);
+        }
     }
 
-    private static void drawGrid(Canvas c, Paint p, long ms, String label, boolean showGrid) {
+    static void drawGrid(Canvas c, Paint p, long ms, String label) {
+        drawGrid(c, p, ms, label, true, ms);
+    }
+
+    private static void drawGrid(Canvas c, Paint p, long ms, String label, boolean showGrid, long stamp) {
         long frame = ms * 60 / 1000;
         p.setTypeface(Typeface.MONOSPACE);
         p.setColor(0xff122342);
@@ -201,11 +258,7 @@ public final class GridActivity extends Activity {
         p.setTextSize(37);
         c.drawText("Frame " + frame, 20, 130, p);
         c.drawText(ms + " ms", 20, 182, p);
-        // 32 fixed cells encode elapsedRealtime milliseconds, MSB first.
-        for (int bit = 0; bit < 32; bit++) {
-            p.setColor(((ms >> (31 - bit)) & 1) == 1 ? Color.WHITE : Color.BLACK);
-            c.drawRect(16 + bit * 15, 216, 31 + bit * 15, 269, p);
-        }
+        drawStamp(c, p, stamp);
         if (!showGrid) return;
         for (int row = 0; row < 9; ++row) {
             for (int col = 0; col < 8; ++col) {

@@ -64,8 +64,11 @@ fn hud(hash: u32) -> Option<bool> {
     }
     None
 }
+pub fn camera_status() -> Option<bool> {
+    hud(0x85f484de)
+}
 pub fn camera() -> bool {
-    hud(0x85f484de) == Some(true)
+    camera_status() == Some(true)
 }
 pub fn sample(menu: bool) -> (bool, UpBindings) {
     let b = *BASE.get().unwrap();

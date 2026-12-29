@@ -4,7 +4,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
@@ -282,7 +281,7 @@ func main() {
 	vodka := flag.Int("vodka-port", 8769, "Vodka loopback port")
 	address := flag.String("address", os.Getenv("IFRUIT_ADDRESS"), "private IPv4 address (LAN or Tailscale)")
 	tlsMode := flag.String("tls-mode", os.Getenv("IFRUIT_TLS"), "TLS mode: http, lan_https, or tailscale")
-	port := flag.Int("port", 8768, "phone port")
+	port := flag.Int("port", defaultWebPort, "phone port")
 	local := flag.Int("desktop-port", 18767, "desktop loopback port")
 	managed := flag.Bool("managed", false, "exit when the game closes stdin")
 	flag.Parse()
@@ -293,32 +292,35 @@ func main() {
 	if *managed {
 		go func() { io.Copy(io.Discard, os.Stdin); os.Exit(0) }()
 	}
-	if err := startWithTLS(*config, *socket, *vodka, *address, *tlsMode, *port, *local); err != nil {
+	editable := *managed
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "port" {
+			editable = false
+		}
+	})
+	if err := runRelayWithTLS(context.Background(), *config, *socket, *vodka, *address, *tlsMode, *port, *local, editable); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func start(path, socket string, vodka int, address string, port, local int) error {
-	return runRelayWithTLS(context.Background(), path, socket, vodka, address, os.Getenv("IFRUIT_TLS"), port, local)
-}
-
-func startWithTLS(path, socket string, vodka int, address, tlsFlag string, port, local int) error {
-	return runRelayWithTLS(context.Background(), path, socket, vodka, address, tlsFlag, port, local)
-}
-
-func runRelay(ctx context.Context, path, socket string, vodka int, address string, port, local int) error {
-	return runRelayWithTLS(ctx, path, socket, vodka, address, os.Getenv("IFRUIT_TLS"), port, local)
-}
-
-func runRelayWithTLS(ctx context.Context, path, socket string, vodka int, address, tlsFlag string, port, local int) error {
-	s := new(relay)
+func readCredentials(path string) (credentials, error) {
+	var c credentials
 	data, err := os.ReadFile(path)
+	if err != nil {
+		return credentials{}, err
+	}
+	if json.Unmarshal(data, &c) != nil || len(c.Token) < 16 || c.PIN == "" {
+		return credentials{}, errors.New("invalid game config")
+	}
+	return c, nil
+}
+
+func runRelayWithTLS(ctx context.Context, path, socket string, vodka int, address, tlsFlag string, port, local int, editable bool) error {
+	creds, err := readCredentials(path)
 	if err != nil {
 		return err
 	}
-	if json.Unmarshal(data, &s.creds) != nil || len(s.creds.Token) < 16 || s.creds.PIN == "" {
-		return errors.New("invalid game config")
-	}
+	s := &relay{creds: creds, configPath: path}
 	if !validAPK(apk) {
 		return errors.New("APK digest mismatch")
 	}
@@ -365,26 +367,28 @@ func runRelayWithTLS(ctx context.Context, path, socket string, vodka int, addres
 		mode = tlsModeHTTP
 	}
 	useTLS := tlsCfg != nil
-	listener, external, err := bind(choices, port, useTLS)
+	s.browser.editable = editable
+	s.browser.tlsConfig = tlsCfg
+	s.browser.done = make(chan error, 2)
+	s.tsDomain = tsDomain
+	initial, err := s.bindWeb(choices, port, s.mobileOverride(os.Getenv("IFRUIT_ANDROID_PORT")))
 	if err != nil {
 		return err
 	}
-	defer listener.Close()
-	s.public = listener.Addr().String()
+	s.browser.current.Store(initial)
+	defer func() { s.browser.current.Load().close() }()
+	s.public = initial.address
 	s.local = admin.Addr().String()
-	s.port = listener.Addr().(*net.TCPAddr).Port
-	if external {
-		s.port = port
+	// Preserve the Android default even as the managed web port moves.
+	s.port = port
+	if port == 0 {
+		s.port = initial.port
 	}
 	s.scheme = "http"
 	if useTLS {
 		s.scheme = "https"
 	}
 	s.tlsMode = mode
-	s.tsDomain = tsDomain
-	if tsDomain != "" {
-		s.publicHost = net.JoinHostPort(tsDomain, strconv.Itoa(listener.Addr().(*net.TCPAddr).Port))
-	}
 	setActiveLocalURL("http://" + s.local + "/")
 	defer setActiveLocalURL("")
 
@@ -393,7 +397,7 @@ func runRelayWithTLS(ctx context.Context, path, socket string, vodka int, addres
 		upstreamNet, upstreamAddr = "unix", socket
 	}
 	s.connect(upstreamNet, upstreamAddr)
-	ip := listener.Addr().(*net.TCPAddr).IP.String()
+	ip, _, _ := net.SplitHostPort(initial.address)
 	s.ips = ips
 	marker := path + ".paired"
 	change := make(chan struct{}, 1)
@@ -416,7 +420,7 @@ func runRelayWithTLS(ctx context.Context, path, socket string, vodka int, addres
 			DisableKeepAlives: true,
 		}
 		defer tr.CloseIdleConnections()
-		req, err := http.NewRequest("POST", "http://"+s.public+"/api/unpair", nil)
+		req, err := http.NewRequest("POST", "http://"+s.webBinding().address+"/api/unpair", nil)
 		if err != nil {
 			return err
 		}
@@ -426,10 +430,10 @@ func runRelayWithTLS(ctx context.Context, path, socket string, vodka int, addres
 			return err
 		}
 		defer resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			return fmt.Errorf("upstream returned %d", resp.StatusCode)
+		if err := checkUnpair(resp); err != nil {
+			return err
 		}
-		s.qr.invalidate()
+		s.webBinding().qr.invalidate()
 		_ = os.Remove(marker)
 		time.AfterFunc(150*time.Millisecond, triggerRestart)
 		return nil
@@ -456,37 +460,29 @@ func runRelayWithTLS(ctx context.Context, path, socket string, vodka int, addres
 		triggerRestart()
 		return nil
 	}
-	fingerprint := sha256.Sum256([]byte(fmt.Sprintf("%s/%s/%s", s.origin(), s.creds.Token, s.creds.PIN)))
-	last, _ := os.ReadFile(marker)
-	var once sync.Once
-	s.paired = func() {
-		once.Do(func() {
-			if !bytes.Equal(last, fingerprint[:]) {
-				if err := os.WriteFile(marker, fingerprint[:], 0600); err != nil {
-					log.Print("Unable to remember paired device")
-				}
-			}
-		})
-	}
-	log.Printf("Desktop setup http://%s • phone %s", s.local, s.origin())
-	androidCtx, stopAndroid := context.WithCancel(ctx)
-	defer stopAndroid()
-	if mobile, err := s.startAndroid(androidCtx, ip, certDir, s.port); err != nil {
-		log.Printf("Android HTTPS unavailable: %v", err)
+	if initial.unavailable {
+		log.Printf("Desktop setup http://%s • web unavailable", s.local)
 	} else {
-		defer mobile.Close()
-		log.Printf("Android HTTPS listening on %s", mobile.Addr())
+		log.Printf("Desktop setup http://%s • phone %s", s.local, s.origin())
 	}
-	done := make(chan error, 2)
+	remembered := s.initializeMobile(ctx, ip, os.Getenv("IFRUIT_ANDROID_PORT"))
+	defer s.mobile.close()
+	done := s.browser.done
 	go func() { done <- serve(admin, http.HandlerFunc(s.admin)) }()
-	go func() { done <- serveWithTLS(listener, tlsCfg, s) }()
-	if !bytes.Equal(last, fingerprint[:]) && os.Getenv("IFRUIT_NO_BROWSER") != "1" {
+	if !initial.unavailable {
+		go s.serveWeb(initial)
+	}
+	if (initial.unavailable || !remembered) && os.Getenv("IFRUIT_NO_BROWSER") != "1" {
 		go openBrowser("http://" + s.local + "/")
 	}
 	// A failed listener or lost adapter exits the helper. The owning mod
 	// retries with freshly discovered addresses while the game remains alive.
 	tick := time.NewTicker(10 * time.Second)
 	defer tick.Stop()
+	// Another relay can rotate the game config, or an unpair response can
+	// be lost after the atomic rename. Do not require a new client request.
+	rotation := time.NewTicker(2 * time.Second)
+	defer rotation.Stop()
 	failures := 0
 	for {
 		select {
@@ -498,10 +494,24 @@ func runRelayWithTLS(ctx context.Context, path, socket string, vodka int, addres
 			return nil
 		case err := <-done:
 			return err
+		case <-rotation.C:
+			if current, err := readCredentials(path); err == nil && current != s.creds {
+				// Give an in-flight acknowledgement the same grace as normal unpair.
+				// The new fingerprint makes old pairing markers inapplicable.
+				time.AfterFunc(150*time.Millisecond, triggerRestart)
+			}
 		case <-tick.C:
-			healthy := existing(s.public, useTLS)
-			if external {
-				healthy = healthy && existing(endpoint(ip, port), useTLS)
+			b := s.webBinding()
+			if b.unavailable {
+				continue
+			}
+			healthy := existing(b.address, useTLS)
+			if b.temporary {
+				healthy = healthy && existing(endpoint(ip, b.port), useTLS)
+			}
+			if b != s.webBinding() {
+				failures = 0
+				continue
 			}
 			if healthy {
 				failures = 0

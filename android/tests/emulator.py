@@ -101,6 +101,9 @@ class Fixture(BaseHTTPRequestHandler):
                 return
         if url.path == '/api/status':
             server.polls.append(time.monotonic())
+            if getattr(server, 'reject_status', 0):
+                self.send_error(server.reject_status)
+                return
             time.sleep(server.delay)
         if self.command == 'POST':
             server.events.append((url.path, args))
@@ -1092,9 +1095,11 @@ def test_standby_prompts(f, sounds, card, empty):
         sent(202, 'answer', revision=2)
         update(203, 'connected', 'Harbor', notice=sms, revision=3)
         buttons = controls('Connected', 'Harbor', message=sms)
+        hangup = buttons['callHangup'].get('bounds')
         capture('standby-connected')
         tap(buttons['noticeBody'])
         buttons = controls('Connected', 'Harbor')
+        assert buttons['callHangup'].get('bounds') == hangup, 'dismissal moved Hang up'
         assert not f.events
         tap(buttons['callHangup'])
         sent(203, 'hangup', revision=3)
@@ -2291,11 +2296,11 @@ def test_app(f, port, code, local, apk):
         shell("setprop log.tag.iFruitAudio ''")
 
 
-def main(exercise=test_app):
+def main(exercise=test_app, *, handler=Fixture):
     # Never install or send input to an existing emulator or physical phone.
     if SERIAL in subprocess.check_output([ADB, 'devices']).decode():
         raise SystemExit('Test port in use. Set IFRUIT_EMULATOR_PORT to another free even port.')
-    with tempfile.TemporaryDirectory() as avds, ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as f:
+    with tempfile.TemporaryDirectory() as avds, ThreadingHTTPServer(('127.0.0.1', 0), handler) as f:
         f.events, f.polls, f.image = [], [], HOME
         f.delay = f.delay_press = 0
         f.reject_press = False

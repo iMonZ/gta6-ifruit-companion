@@ -23,6 +23,10 @@ pub(crate) static WAKE: wake::WakeGate = wake::WakeGate::new();
 const KEEPALIVE_INTERVAL: Duration = Duration::from_millis(750);
 
 pub(super) static INSTANCE: OnceLock<Arc<Bridge>> = OnceLock::new();
+// Copy this generation into the GPU slot. Late completions must not acquire
+// the generation of a reopened viewfinder. Zero means no current frame.
+pub(super) static VIEWFINDER_ROUTE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub(super) static PORTRAIT_ROUTE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static VIEWFINDER_SEEN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static VIEWFINDER_GONE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
@@ -72,7 +76,9 @@ pub fn start_for_verified_title(base: usize) -> Result<Option<Session>, String> 
     if created {
         tracing::info!(path = %config.display(), "iFruit: pairing config created");
     }
-    let bridge = Arc::new(Bridge::with_config_path(config_value, config.clone()));
+    let mut bridge = Bridge::with_config_path(config_value, config.clone());
+    bridge.frame_routes = capture::FRAME_ROUTES;
+    let bridge = Arc::new(bridge);
     bridge.stream_fps.store(capture::fps_limit(), Relaxed);
     bridge.jpeg_quality.store(capture::jpeg_quality(), Relaxed);
     let server = RunningServer::start(Arc::clone(&bridge), port)?;
@@ -90,6 +96,7 @@ pub fn start_for_verified_title(base: usize) -> Result<Option<Session>, String> 
 }
 
 fn frames(bridge: Arc<Bridge>) {
+    let active = bridge.capture_route();
     let mut subscribed = false;
     let mut seq = 0;
     let mut last_push = Instant::now();
@@ -102,7 +109,7 @@ fn frames(bridge: Arc<Bridge>) {
                     capture::set_unlocked(true);
                 }
                 // The frame bus may still contain the previous viewer's last image.
-                if let Some((current, _)) = capture::wait_frame(0, 0) {
+                if let Some((current, _, _)) = capture::wait_frame_routed(0, 0) {
                     seq = current;
                 }
             } else {
@@ -111,9 +118,14 @@ fn frames(bridge: Arc<Bridge>) {
             subscribed = has_viewer;
             bridge.notify_status();
         }
-        if let Some((current, jpeg)) = capture::wait_frame(seq, 200) {
+        if let Some((current, route, jpeg)) = capture::wait_frame_routed(seq, 200) {
             seq = current;
-            if bridge.publish(&jpeg) {
+            let published = if capture::FRAME_ROUTES {
+                bridge.publish_captured(&jpeg, route, &active)
+            } else {
+                bridge.publish(&jpeg)
+            };
+            if published {
                 last_push = Instant::now();
             }
         } else if has_viewer
@@ -158,7 +170,7 @@ pub(crate) fn poll(input_focused: bool, gameplay: bool) -> Input {
     } else {
         VIEWFINDER_SEEN.store(0, Relaxed);
         if capture::is_viewfinder_mode()
-            && VIEWFINDER_GONE.fetch_add(1, Relaxed) + 1 >= 3
+            && (capture::back_exit_confirmed() || VIEWFINDER_GONE.fetch_add(1, Relaxed) + 1 >= 3)
         {
             capture::set_viewfinder_mode(false);
         }
@@ -201,16 +213,39 @@ pub(crate) fn poll(input_focused: bool, gameplay: bool) -> Input {
         key: 0,
     })).lock().unwrap_or_else(|error| error.into_inner());
     let Controls { queue, key } = &mut *controls;
-    if bridge.camera_active.load(Relaxed) != camera {
-        // The Vodka shutter and zoom share the normal button queue. Retire
-        // old presses under the same lock as camera admission, keeping stow.
+    let camera_changed = bridge.camera_active.load(Relaxed) != camera;
+    if camera_changed || (capture::FRAME_ROUTES && previously_visible != visible) {
+        // Invalidate both capture paths while changing owners. Old GPU slots
+        // retain their original generation even across a rapid hide/reopen.
+        PORTRAIT_ROUTE.store(0, std::sync::atomic::Ordering::Release);
+        VIEWFINDER_ROUTE.store(0, std::sync::atomic::Ordering::Release);
         let mut pending = bridge.commands.lock().unwrap_or_else(|e| e.into_inner());
-        pending.queue.retain(|control| !control.is_button());
+        if capture::FRAME_ROUTES {
+            bridge.retire_capture(&mut pending);
+            if visible && !previously_visible && !camera {
+                pending.begin_home_wait(now);
+            }
+        } else {
+            pending.queue.retain(|control| !control.is_button());
+            pending.advance_route();
+        }
         bridge.camera.clear();
         bridge.camera_active.store(camera, std::sync::atomic::Ordering::Release);
         if let Some((_, release, _)) = &mut queue.held {
             *release = now;
         }
+    }
+    if camera && focused && hud_viewfinder {
+        if VIEWFINDER_ROUTE.load(Relaxed) == 0 {
+            let pending = bridge.commands.lock().unwrap_or_else(|e| e.into_inner());
+            VIEWFINDER_ROUTE.store(pending.route(), std::sync::atomic::Ordering::Release);
+        }
+    } else {
+        VIEWFINDER_ROUTE.store(0, std::sync::atomic::Ordering::Release);
+    }
+    if capture::FRAME_ROUTES && visible && !camera && PORTRAIT_ROUTE.load(Relaxed) == 0 {
+        let pending = bridge.commands.lock().unwrap_or_else(|e| e.into_inner());
+        PORTRAIT_ROUTE.store(pending.route(), std::sync::atomic::Ordering::Release);
     }
     queue.tick(now, |code, down| {
         *key = if down { code } else { 0 };

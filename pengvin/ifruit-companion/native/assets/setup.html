@@ -1,34 +1,62 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>iFruit · Pair this device</title>
+<title>iFruit · Set up your phone</title>
 <style>
 *{box-sizing:border-box}body{margin:0;display:grid;place-items:center;min-height:100svh;background:radial-gradient(ellipse at 100% 0,#433045,transparent 52%),radial-gradient(ellipse at 0 100%,#103143,transparent 66%),#090e19;color:#f2f7ff;font:16px/1.5 system-ui}
-main{padding:28px;max-width:460px;width:100%}h1{font-size:46px;letter-spacing:-.055em;line-height:1.04;margin:28px 0 12px}p{color:#bfccdf}b{color:#70e5dc}small{color:#ffad9a;letter-spacing:.1em;font-weight:bold}a,button{font:inherit;font-weight:650;display:block;width:100%;text-align:center;padding:15px;text-decoration:none;border-radius:32px;background:#72eade;color:#0c1722;border:0;cursor:pointer;margin:12px 0}a[download]{background:#263449;color:white}button{background:transparent;color:#85e6db}aside{font-size:14px;color:#bcc6d8;padding:10px;text-align:center}
+main{padding:28px;max-width:460px;width:100%}h1{font-size:46px;letter-spacing:-.055em;line-height:1.04;margin:28px 0 12px}p{color:#bfccdf}b{color:#70e5dc}small{color:#ffad9a;letter-spacing:.1em;font-weight:bold}a,button{font:inherit;font-weight:650;display:block;width:100%;text-align:center;padding:15px;text-decoration:none;border-radius:32px;background:#72eade;color:#0c1722;border:0;cursor:pointer;margin:12px 0}#address{overflow-wrap:anywhere}#open,#actions:not([hidden])~a{background:#263449;color:white}
+details{padding:12px 0;font-size:14px}summary{cursor:pointer;color:#85e6db}
+:focus-visible{outline:3px solid #ffac98;outline-offset:3px}aside{font-size:14px;color:#bcc6d8;padding:10px;text-align:center}
 </style>
 <main><small>iFruit &nbsp; / &nbsp; COMPANION</small>
-<h1>Pair this phone</h1><b id="address"></b>
-<p>First time? Install the signed Android app from your PC. Approve the installation in Android, then come back here.</p>
+<h1 id="heading">Install iFruit</h1><b id="address"></b>
+<div id="actions" hidden>
+<p>Use only on a trusted network. This code works once for five minutes.</p>
+<button id="web">Use the web companion</button>
+<aside id="message" role="status"></aside>
+<details id="compatibility"><summary>Android compatibility mode</summary>
+<p>This uses the web connection. Screen sharing requires secure Android pairing.</p>
+<a id="open">Open in Android via web</a>
+</details>
+</div>
+<p>Install the signed Android app from your PC. If you already have it, skip the download.</p>
 <a download="iFruitCompanion.apk" href="/iFruitCompanion.apk">Download Android APK · 0.9.0</a>
-<div id="actions" hidden><a id="open">Open &amp; pair</a>
-<button id="web">Use the web companion</button></div>
-<aside id="message" role="status">Scan a fresh code from your PC to pair.</aside>
+<p>On your PC choose <b>Pair Android securely</b>. Scan that code or paste its link into iFruit. Check the PC address and tap <b>Pair this phone</b>.</p>
+<p id="browser">Prefer a browser? Choose <b>Pair a browser</b> on your PC and scan the new code.</p>
 </main>
 <script>
-const code=location.hash.slice(1),message=document.querySelector('#message');
+const message=document.querySelector('#message');
 document.querySelector('#address').textContent=location.host;
-if(/^[0-9a-f]{32}$/.test(code)){
- document.querySelector('#actions').hidden=false;
- document.querySelector('#open').href='ifruit://pair?host='+encodeURIComponent(location.origin)+'&code='+code;
- message.textContent='Use only on a trusted network. The code works once for five minutes.';
- document.querySelector('#web').onclick=async function(){
+const web=document.querySelector('#web'),openApp=document.querySelector('#open');
+let generation=0;
+function showSetup(){
+ const request=++generation,code=location.hash.slice(1);
+ const valid=/^[0-9a-f]{32}$/.test(code);
+ document.querySelector('#actions').hidden=!valid;
+ document.querySelector('#heading').textContent=valid?'Pair this browser':'Install iFruit';
+ document.querySelector('#browser').hidden=valid;
+ document.querySelector('#compatibility').open=false;
+ message.textContent='';
+ web.disabled=false;
+ web.onclick=null;
+ openApp.href=valid?'ifruit://pair?host='+encodeURIComponent(location.origin)+'&code='+code:'';
+ if(!valid)return;
+ web.onclick=async function(){
+ if(request!==generation||this.disabled)return;
  this.disabled=true;
  try{
  const res=await fetch('/pair',{method:'POST',headers:{Authorization:'Pair '+code}});
  if(!res.ok)throw Error();
  const pair=await res.json();
+ if(request!==generation)return;
  localStorage.setItem('ifruit_t',pair.token);localStorage.setItem('ifruit_pin',pair.pin);
  location.replace('/');
- }catch{message.textContent='Could not pair. Generate a new QR on your PC and scan again.';this.disabled=false}
+ }catch{
+ if(request!==generation)return;
+ message.textContent='Could not pair. Choose Pair a browser on your PC and scan the new QR.';
+ this.disabled=false;
+ }
  };
 }
+window.onhashchange=showSetup;
+showSetup();
 </script></html>

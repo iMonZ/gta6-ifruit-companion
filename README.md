@@ -36,7 +36,7 @@
 | **Android keyboard typing** | Tap a focused text field (or **Type**) in supported registered PengVIn apps like **PengTube** to draft on your Android keyboard, **Clear search**, **Insert**, check the text on screen, and **Confirm** or **Back** without sending global desktop keys. |
 | **Third-person desktop camera** | Keep the PC camera in crisp third person while using the companion so your character holds and looks at the phone in hand without forced first-person zoom or blur (built-in on Vodka; enabled via the [optional renderer helper](docs/guide.md#optional-renderer-helper) on PengVIn). |
 | **Touch-ready phone mods** | Direct touch, list scrolling, page swipes, and slider drags across popular VISE and PengVIn phone mods, with route-scoped input safety and **View only** protection for unsupported overlays. |
-| **One-scan QR and web client** | Each desktop package embeds the auto-managed relay and serves the signed Android APK straight from your PC (even offline). Scan one 5-minute QR to pair, or tap **Use the web companion** in any browser with zero install. |
+| **Secure Android pairing and web client** | Each desktop package embeds the auto-managed relay and serves the signed Android APK straight from your PC (even offline). Pair Android from the game or the PC. A separate code pairs a web browser. |
 
 ## Mirror Android in the game
 
@@ -119,11 +119,12 @@ Choose your PC build. Both packages embed the auto-managed relay and serve the s
 | [Vodka · Windows or Proton](https://github.com/iggut/gta6-ifruit-companion/releases/latest/download/ifruit-companion-vodka-vise.zip) | Install the VISE plugin with your mod manager. [Switching from another phone plugin?](vodka/asi/INSTALL.md) |
 
 1. **Start the game.** Put both devices on the same trusted LAN or Tailscale network. If setup doesn't open automatically, visit [desktop setup](http://127.0.0.1:18767/) on your PC.
-2. **Scan the QR code.** Install the app on **Android 10 or later**, then return to the same browser tab — or choose **Use the web companion** to skip installing an app.
-3. **Tap Open & pair.** Verify the PC address, tap **Pair this phone** and bring the game back into focus. Next time, just open the app.
+2. **Install Android app** serves the signed app from the PC. Install it over the previous app to keep your settings. Android 10 or later is required.
+3. Choose **Pair Android securely** and scan the new code within 60 seconds. Check the PC address and tap **Pair this phone**. You can also [pair without a camera](docs/guide.md#pair-android-without-a-camera).
+4. Return to the game. For a browser with no app, choose **Pair a browser** and scan within five minutes. Screen sharing requires secure Android pairing.
 
 > [!TIP]
-> Keep the QR private — each code works once for five minutes over unencrypted local HTTP. On PengVIn, install the [optional renderer helper](docs/guide.md#optional-renderer-helper) for complete BuckMe, News and Snapmatic pages, PengVIn phone API apps and third-person pickup.
+> Keep codes private. Browser access defaults to unencrypted HTTP. On PengVIn, install the [optional renderer helper](docs/guide.md#optional-renderer-helper) for complete BuckMe, News and Snapmatic pages, PengVIn phone API apps and third-person pickup.
 
 [Pairing help](docs/guide.md#pairing) · [Direct Android APK](https://github.com/iggut/gta6-ifruit-companion/releases/latest/download/iFruitCompanion.apk) · [Troubleshooting](docs/guide.md#troubleshooting)
 
