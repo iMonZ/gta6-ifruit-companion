@@ -125,6 +125,33 @@ class Installer(unittest.TestCase):
                  "iFruit 1.0.0 ready", "loaded plugin 'IFRUIT-COMPANION.ASI'")
         self.assertIn("touch unavailable", self.invoke("diagnose"))
 
+    def test_diagnose_plugin_load_before_controls(self):
+        self.log("iFruit host: vodka.exe", "Positional touch ready", "iFruit 1.0.0 ready",
+                 "loaded plugin 'ifruit-companion.asi'",
+                 "plugin directory load complete: loaded=6, failed=0, plain=0")
+        report = self.invoke("diagnose")
+        self.assertIn("Gamepad readiness unconfirmed", report)
+        self.assertIn("shader", report)
+        self.assertIn("Story Mode", report)
+        self.assertNotIn("Enable SDL3", report)
+        self.assertNotIn("Android tile registered", report)
+
+    def test_diagnose_tile_belongs_to_current_load(self):
+        for marker, expected in [
+            ("Android tile registered", "Android tile registered"),
+            ("Android tile unavailable: update VISE GameUI", "update VISE GameUI"),
+            ("Android tile registered PRIVATE", "Android tile registration unconfirmed"),
+        ]:
+            self.log("iFruit host: vodka.exe", "loaded plugin 'ifruit-companion.asi'",
+                     "Android tile registered", "iFruit host: victory-amd.exe",
+                     "loaded plugin 'ifruit-companion.asi'",
+                     "iFruit virtual gamepad ready (SDL3 virtual)", marker)
+            report = self.invoke("diagnose")
+            self.assertIn(expected, report)
+            self.assertEqual("Android tile registered" in report, marker == "Android tile registered")
+            self.assertNotIn("PRIVATE", report)
+            self.assertNotIn("shader", report)
+
     def test_diagnose_startup_and_missing_plugin(self):
         self.assertIn("No vise.log", self.invoke("diagnose"))
         for message in ("iFruit startup failed", "iFruit D3D12 initialization failed"):

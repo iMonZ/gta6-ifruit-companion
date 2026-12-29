@@ -73,7 +73,7 @@ Test the updated controller with live hand movement and mechanical volume keys. 
 
 **Still to verify**
 
-Check longer recordings on additional Vodka hosts, cold startup, installation on native Windows and feature parity across additional hosts. Keep Bogdy experimental and VIvidia unsupported until their results justify a change.
+Check longer recordings on additional Vodka hosts, repeatability on fresh Proton profiles, installation on native Windows and feature parity across additional hosts. Keep Bogdy experimental and VIvidia unsupported until their results justify a change.
 
 | Area | Evidence so far |
 | --- | --- |
@@ -81,8 +81,8 @@ Check longer recordings on additional Vodka hosts, cold startup, installation on
 | First setup | The [desktop pairing checks](desktop-pairing.md) cover camera-free Android setup and replacement of a code in another tab. The [build 41 setup checks](setup-41.md) cover install-only downloads, secure link review and same-tab browser pairing. |
 | PengVIn upgrades | The [build 44 PengVIn checks](pengvin-setup.md) cover manual installation, rollback and removal, saved pairing after an upgrade and recovery from a TCP timeout on both phones. |
 | VISE installation | The [guided installer checks](installer-recovery.md) cover interrupted operations on stock Vodka and Bogdy and four paired Camera Pro recordings with PC copies on Bogdy. The [manual VISE upgrade](installer-recovery.md#manual-upgrade-from-080) preserved the original 0.8.0 plugin for rollback on copied stock Vodka and Bogdy profiles. |
-| Recovery | The [installer checks under Wine and Linux](installer-recovery.md#windows-names-and-redirected-output) cover mixed-case folders and 12 interrupted operations. The [VISE startup check](vise-startup.md) covers 20 logs and four copied installer profiles. |
-| Release packages | [Repeat packaging](releasing.md#check-repeat-packaging) matched all nine asset checksums. [Package upgrade tests](releasing.md#verify-an-upgrade-from-a-previous-package) cover consecutive upgrades and rollbacks for builds 55 through 57 on Linux. |
+| Recovery | The [installer checks under Wine and Linux](installer-recovery.md#windows-names-and-redirected-output) cover mixed-case folders and 12 interrupted operations. The [VISE startup check](vise-startup.md) covers 28 log snapshots and four copied installer profiles. The [cache comparison](vise-startup.md#starting-with-empty-caches) follows stock Vodka and Bogdy from launch to a moving Camera preview. |
+| Release packages | [Repeat packaging](releasing.md#check-repeat-packaging) matched all nine asset checksums. [Package upgrade tests](releasing.md#verify-an-upgrade-from-a-previous-package) cover consecutive upgrades and rollbacks for builds 55 through 58 on Linux. |
 | Wake and selection | The [Bogdy wake study](bogdy-wake.md) and [selection checks](selection-wake.md) separate preview availability from input readiness. |
 | Camera controls | The [Camera Exit checks](camera-exit.md) cover two quick requests on PengVIn and stock Vodka. The [recording follow-up](camera-exit-recording.md) verified one Exit and a playable file in eight Android preview trials. The [build 52 recording tests](camera-double-record.md) verified one Back and one saved movie for each of eight double taps on PengVIn and stock Vodka. |
 | Pacing | You can [choose pacing on each phone](camera-pro.md#early-pacing-for-one-phone) because the [early pacing results](camera-guard.md) differed between phones. |

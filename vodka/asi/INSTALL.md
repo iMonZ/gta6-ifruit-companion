@@ -83,7 +83,9 @@ Check the UTC log time against your launch. For this build, look for `iFruit 1.0
 
 - If the log ends at map sprite setup and the screen stays blank, keep a private copy of the log. Once the game closes, retry with the same settings. This message alone gives no cause. Keep your saves and pairing.
 - If the scan finished without confirming iFruit, check which plugins folder your launcher uses and whether the manager enabled the plugin.
-- A loaded plugin can still be waiting for the virtual gamepad. Check again in Story Mode. If gamepad injection is unavailable, enable SDL3 in Vodka and restart. If positional touch is unavailable, try the navigation buttons.
+- **Gamepad readiness unconfirmed** can be normal during loading. The plugin can load minutes before the game accepts phone input. If shader progress looks stuck, compare the number of pipelines ready. The percentage can stay the same while the count rises. Let the game finish loading, enter Story Mode and run the check again. Keep your cache, saves and pairing.
+- If gamepad injection is unavailable, enable SDL3 in Vodka and restart. If positional touch is unavailable, try the navigation buttons.
+- **Android tile registered** means the game accepted the tile. Open the in-game phone to check it. Pairing and screen sharing are separate steps. If the report specifically asks you to update VISE GameUI, close the game and check the VISE version for your runner.
 
 If the game cannot open the phone, check focus, menu and cutscene state. Check for another app using those ports if pairing is unavailable. Restart the game after changing plugins. Hot reload is unsupported.
 

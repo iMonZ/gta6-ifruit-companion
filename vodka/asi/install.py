@@ -165,12 +165,23 @@ def startup_report(lines):
         report.append("Positional touch ready.")
     else:
         report.append("Positional touch unconfirmed.")
-    if any(line.startswith(b"iFruit virtual gamepad ready (") for line in session):
+    pad_ready = any(line.startswith(b"iFruit virtual gamepad ready (") for line in session)
+    if pad_ready:
         report.append("Virtual gamepad ready.")
     elif any(line.startswith(b"Gamepad injection unavailable.") for line in session):
         report.append("Gamepad unavailable. Enable SDL3 or XInput and restart the game.")
     else:
-        report.append("Gamepad readiness unconfirmed. Check again after entering Story Mode.")
+        report.append("Gamepad readiness unconfirmed. The plugin can load before phone controls work.")
+        report.append("If the shader counter is advancing, let it finish. Check again in Story Mode.")
+
+    # Registration happens on a game tick. It says nothing about pairing
+    # or whether a screen sharing session is currently open.
+    if b"Android tile registered" in session:
+        report.append("Android tile registered.")
+    elif b"Android tile unavailable: update VISE GameUI" in session:
+        report.append("Android tile unavailable. Close the game and update VISE GameUI.")
+    elif pad_ready:
+        report.append("Android tile registration unconfirmed. Check the in-game phone in Story Mode.")
     return report
 
 
