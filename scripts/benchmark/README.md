@@ -1215,3 +1215,41 @@ bash "$LAB/preview/build.sh"
 - Install only on a test handset without a previous preview. This diagnostic build is debuggable and creates its own key inside the new lab directory. Run the packaged game plugin with `IFRUIT_CAMERA_PACK=1` in both cases. Keep the signed app and its data separate.
 - Stop the preview between takes. In the preview's private files directory, use an empty file called `ordinary` to omit the offer on its next launch. Remove just that test file for packed delivery. For example, after first launch and shutdown use `adb -s "$SERIAL" shell run-as com.gta6.ifruit.preview touch files/ordinary` or replace `touch` with `unlink`. The production app has no such switch.
 - Keep the original per-take fields. Add `mode` set to `base` or `pack` and `bytes` equal to the four numbers in the preview's `IFRecord payload` line. They count received pictures, reconstructed JPEG bytes, compact pictures and removed body bytes. These numbers exclude the initial still and the later PC transfer. Use the same pan commands on both takes for a handset. Verify moving pictures, secure Wi-Fi peers, no forwarding and both saved tracks before removing the preview.
+
+## Camera socket timing
+
+[Build 57 report](../../docs/camera-socket.md) · [Anonymized counters](../../docs/camera-socket.json.gz)
+
+```sh
+python3 scripts/benchmark/camera_socket.py docs/camera-socket.json.gz | diff docs/camera-socket.csv -
+python3 scripts/benchmark/camera_socket.py docs/camera-socket.json.gz --summary
+python3 scripts/benchmark/camera_socket.py docs/camera-socket.json.gz --summary --extra-us 20000
+python3 -m unittest discover -s scripts/benchmark -p 'test_camera_socket.py'
+```
+
+Use the [early pacing replay](#early-camera-pacing) with **one** phone, packing and early pacing off, secure pairing, and the normal desktop control. Use a new private folder for each recording. Keep video on router Wi-Fi. The socket preview allows one connection and stops collecting after 90 seconds. Never replace the signed app or an existing preview.
+
+```sh
+umask 077
+python3 scripts/benchmark/build_camera_socket.py "$LAB/preview"
+bash "$LAB/preview/build.sh"
+# Install this preview on a test phone, pair it, then start before the recording.
+python3 scripts/benchmark/capture_camera_socket.py observe "$PHONE_IP" > "$TAKE/tcp.csv" &
+observer=$!
+```
+
+1. Record desktop monotonic microseconds immediately before and after each Android uptime probe, with uptime converted to microseconds as the third column in `clock`. Take four probes before and four after the recording. Save the start and stop command boundaries in the same desktop clock. Write each control picture's desktop publication time, receipt time and byte count to `local`, one space-separated triple per line. The control and preview should both start before the first probe.
+2. Stop the observer after the stop command. Let the phone continue streaming for at least two seconds. Retrieve the binary files while still connected. Check that the returned files contain complete observations. The parser tolerates a partial last row.
+3. Force-stop only this preview and remove its two trace files before reconnecting. Verify saved MP4s and restore the test device after measurement.
+
+```sh
+kill "$observer"
+pkg=com.gta6.ifruit.preview
+for item in queue reads; do
+  adb -s "$SERIAL" exec-out run-as "$pkg" cat "files/$item" > "$TAKE/$item"
+done
+python3 scripts/benchmark/capture_camera_socket.py join "$TAKE" Fold7 1 "$start_us" "$stop_us" > "$TAKE/run.json.gz"
+python3 scripts/benchmark/camera_socket.py "$TAKE/run.json.gz"
+```
+
+The archive holds a JSON list of sessions. Times use microseconds relative to the desktop recording start or the first phone uptime probe. Queue rows contain start, end and available bytes. Read rows contain start, end, thread CPU time and returned plaintext length. Frame rows contain start, completion and scheduled publication. TCP rows contain sample start, end, send queue, unsent bytes, cumulative acknowledged bytes and cumulative retransmitted bytes. Extended rows add congestion window, segment size, advertised receive window, unacknowledged segments, delivered segments and duplicate selective acknowledgements. The export omits peer identifiers, ports, URLs, media and pairing data.

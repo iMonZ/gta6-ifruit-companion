@@ -1,0 +1,80 @@
+package com.gta6.ifruit;
+
+import android.os.Debug;
+import android.os.SystemClock;
+import java.io.*;
+import java.net.Socket;
+
+// Preview only, one connection per process. No media, endpoints or headers in either file.
+final class SocketTrace extends FilterInputStream {
+    static volatile File directory;
+    private final Trace reads = new Trace("reads");
+
+    static long now() { return SystemClock.elapsedRealtimeNanos() / 1000; }
+
+    private static final class Trace implements Closeable {
+        private final DataOutputStream out;
+        private final long until = now() + 90000000L;
+        private long flushAt;
+
+        Trace(String name) throws IOException {
+            File path = new File(directory, name);
+            if (!path.createNewFile()) throw new IOException("Clear previous preview samples");
+            out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(path)));
+        }
+
+        void add(int kind, long start, long end, long cpu, long value) throws IOException {
+            if (end > until) throw new IOException("Preview trace finished");
+            out.writeLong(kind);
+            out.writeLong(start);
+            out.writeLong(end);
+            out.writeLong(cpu);
+            out.writeLong(value);
+            if (end >= flushAt) {
+                out.flush();
+                flushAt = end + 100000;
+            }
+        }
+        public void close() throws IOException { out.close(); }
+    }
+
+    SocketTrace(Socket raw, InputStream tls) throws IOException {
+        super(tls);
+        InputStream wire = raw.getInputStream();
+        Trace queue = new Trace("queue");
+        new Thread(() -> {
+            try (Trace samples = queue) {
+                while (!raw.isClosed()) {
+                    long start = now();
+                    int ready = wire.available();
+                    samples.add(0, start, now(), 0, ready);
+                    SystemClock.sleep(5);
+                }
+            } catch (IOException ignored) {
+                // Analysis requires full coverage and rejects missing observations.
+            }
+        }, "CameraQueueProbe").start();
+        // Establish a readable positive control before allowing TLS to drain the reply.
+        SystemClock.sleep(120);
+    }
+
+    @Override public int read(byte[] bytes, int off, int len) throws IOException {
+        long start = now();
+        long cpu = Debug.threadCpuTimeNanos();
+        int n = in.read(bytes, off, len);
+        reads.add(1, start, now(), (Debug.threadCpuTimeNanos() - cpu) / 1000, n);
+        return n;
+    }
+
+    @Override public int read() throws IOException {
+        long start = now();
+        long cpu = Debug.threadCpuTimeNanos();
+        int result = in.read();
+        reads.add(1, start, now(), (Debug.threadCpuTimeNanos() - cpu) / 1000, result < 0 ? -1 : 1);
+        return result;
+    }
+
+    void frame(long start, long source) throws IOException {
+        reads.add(2, start, now(), 0, source);
+    }
+}
