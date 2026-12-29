@@ -1293,3 +1293,35 @@ adb -t "$USB_ID" shell rmdir "$clockdir"
 ```sh
 python3 scripts/benchmark/control_archive.py "$LAB/pg" "$LAB/vod" "$LAB/relative.json"
 ```
+
+## PengVIn Camera exits
+
+The [exit investigation](../../docs/pengvin-exit.md) adds a private mod probe to the [paired desktop and Android test](#paired-desktop-and-android-control-timing). To validate the archived numeric data on Python 3.11 or newer, run from the project root.
+
+```sh
+python3 -m unittest discover -s scripts/benchmark -p 'test_pengvin_control.py'
+for label in original reuse disabled; do
+    python3 scripts/benchmark/pengvin_control.py "docs/pengvin-exit-$label.json.gz" "/tmp/$label-exits.csv"
+    cmp "docs/pengvin-exit-$label.csv" "/tmp/$label-exits.csv"
+done
+```
+
+On Linux x86-64, use a new private directory on tmpfs for the event files. Use a disposable PengVIn profile and save copy. Keep the same settings, relay, Android preview and timing mod across runs. Never ship the timing mod.
+
+```sh
+python3 scripts/benchmark/build_pengvin_control.py "$LAB/probe"
+(cd "$LAB/probe" && cargo build --locked --release --offline -j6)
+# Copy target/release/libpengvin_ifruit_companion.so only to the disposable profile.
+export IFRUIT_BENCH_CSV="$RAM/points.csv"
+# Launch the private game with the variable above and check which plugin it loaded.
+# In a separate shell, sample the title process until after the second block.
+python3 scripts/benchmark/pengvin_pressure.py "$TITLE_PID" "$RAM/pressure.csv"
+```
+
+Stop sampling with Ctrl+C. After closing the game, copy points.csv and optional pressure.csv beside frames.csv and the pg1 and pg2 clock and tap files from the paired test. Use a fresh directory per run.
+
+```sh
+python3 scripts/benchmark/pengvin_control.py "$LAB/session.json.gz" "$LAB/session.csv" --capture "$LAB/pg"
+```
+
+Each point records host microseconds relative to the first USB probe, event number, route, detail and cumulative dropped events. In order, 1–10 denote exit request, validation, game tick, press, release, mode change, portrait watcher registration attempt, portrait pixels, compression start and JPEG publication. The private probe queues events without waiting for the file writer. A nonzero loss count invalidates the trace. Pressure samples contain relative sample start and end, followed by the game's cumulative memory and I/O “some” totals in microseconds. Blank cells indicate missing coverage.

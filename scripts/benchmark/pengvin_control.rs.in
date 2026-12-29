@@ -1,0 +1,37 @@
+// Test-only timing on x86-64 Linux. Match Python time.monotonic_ns on the same host.
+use std::io::Write;
+use std::sync::{OnceLock, atomic::{AtomicU32, Ordering::Relaxed}, mpsc};
+
+type Event = (u64, u32, u32, u32);
+static SINK: OnceLock<mpsc::SyncSender<Event>> = OnceLock::new();
+static LOST: AtomicU32 = AtomicU32::new(0);
+
+pub fn start() -> std::io::Result<()> {
+    let path = std::env::var_os("IFRUIT_BENCH_CSV")
+        .ok_or_else(|| std::io::Error::other("Use only in a private timing profile"))?;
+    let mut file = std::fs::File::create_new(path)?;
+    let (tx, rx) = mpsc::sync_channel::<Event>(8192);
+    std::thread::Builder::new().name("Control timings".into()).spawn(move || {
+        for (us, kind, route, detail) in rx {
+            if writeln!(file, "{us},{kind},{route},{detail},{}", LOST.load(Relaxed)).is_err() {
+                break;
+            }
+        }
+    })?;
+    SINK.set(tx).map_err(|_| std::io::Error::other("Duplicate timing sink"))
+}
+
+pub fn point(kind: u32, route: u32, detail: u32) {
+    unsafe extern "C" {
+        fn clock_gettime(clock: i32, stamp: *mut [i64; 2]) -> i32;
+    }
+    if let Some(tx) = SINK.get() {
+        let mut ts = [0; 2];
+        // SAFETY: Linux x86-64 timespec has two consecutive signed 64-bit fields.
+        if unsafe { clock_gettime(1, &mut ts) } != 0 ||
+            tx.try_send(((ts[0] * 1_000_000 + ts[1] / 1000) as u64, kind, route, detail)).is_err()
+        {
+            LOST.fetch_add(1, Relaxed);
+        }
+    }
+}

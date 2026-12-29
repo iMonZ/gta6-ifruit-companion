@@ -42,6 +42,54 @@ def enabled(root):
         return tomllib.load(f).get("enabled", {}).get(MOD) is True
 
 
+def camera_markers(binary):
+    # Look for the control and trace strings without executing the launcher
+    # or loading the entire executable into memory.
+    markers = {b"IFRUIT_CAMERA_READBACK", b"camera readback idle"}
+    overlap = max(map(len, markers)) - 1
+    tail = b""
+    with binary.open("rb") as stream:
+        while chunk := stream.read(1024 * 1024):
+            data = tail + chunk
+            markers = {marker for marker in markers if marker not in data}
+            if not markers:
+                return True
+            tail = data[-overlap:]
+    return False
+
+
+def status(root):
+    current = root / "current"
+    if not current.is_symlink():
+        raise RuntimeError("No launcher-managed PengVIn version selected.")
+    active = current.resolve(strict=True)
+    binary = active / "pengvin"
+    if (active.parent != root / "versions" or not re.fullmatch(r"[0-9a-f]{12}-[\w-]+", active.name)
+            or binary.is_symlink() or not binary.is_file()):
+        raise RuntimeError("Expected a launcher-managed PengVIn executable.")
+    mod = root / "mods" / MOD
+    installed = (mod / "mod.toml").is_file()
+    active_mod = enabled(root)
+    state = "enabled" if active_mod else "disabled or missing launcher state"
+    patch = (mod / CAMERA_READBACK).is_file()
+    detected = camera_markers(binary)
+    if not current.is_symlink() or current.resolve() != active:
+        raise RuntimeError("Launcher changed versions. Run status again.")
+    print(f"Selected for next launch: {active.name}")
+    print("Companion:", state if installed else "not installed")
+    print("Camera reuse patch in installed mod:", "present" if patch else "missing")
+    print("Camera reuse markers in executable:", "found" if detected else "not found")
+    if not installed or not patch:
+        print("Install or upgrade the desktop mod to get the optional renderer helper and patch.")
+    elif not active_mod:
+        print("Enable iFruit Companion in the launcher before using the helper.")
+    elif not detected:
+        print("For camera reuse, close PengVIn and run the helper's install command.")
+        print("Check the build log for compatibility if the markers remain absent.")
+    if detected:
+        print("Restart PengVIn after an update. Only a runtime trace confirms reuse.")
+
+
 def switch(current, old, new, work):
     if not current.is_symlink() or current.resolve() != old:
         raise RuntimeError("Launcher changed versions. Skipping activation.")
@@ -319,11 +367,16 @@ def terminate(signum, _frame):
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, terminate)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["install", "uninstall", "sync", "apply"])
+    parser.add_argument("action", choices=["install", "uninstall", "sync", "apply", "status"])
     action = parser.parse_args().action
     data = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
     root = (data / "PengVIn").resolve()
-    if action == "apply":
+    if action == "status":
+        try:
+            status(root)
+        except (OSError, RuntimeError, tomllib.TOMLDecodeError) as exc:
+            parser.error(str(exc))
+    elif action == "apply":
         source = Path.cwd()
         if not (source / "apps/pengvin/Cargo.toml").is_file():
             parser.error("Run apply from the root of a separate PengVIn source checkout")

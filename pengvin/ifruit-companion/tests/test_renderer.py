@@ -1,5 +1,7 @@
 """Exercise update and rollback against a real git checkout and a stub compiler."""
+from contextlib import redirect_stdout
 import fcntl
+import io
 import os
 from pathlib import Path
 import subprocess
@@ -75,6 +77,47 @@ class RendererUpdates(unittest.TestCase):
 
     def view_patch(self, before="original", after="adjusted"):
         self.view.write_text(f"--- a/camera.rs\n+++ b/camera.rs\n@@ -1 +1 @@\n-{before}\n+{after}\n")
+
+    def test_status_separates_installed_patch_from_selected_renderer(self):
+        def report():
+            with patch("renderer.run", side_effect=AssertionError("status ran a command")):
+                output = io.StringIO()
+                with redirect_stdout(output):
+                    renderer.status(self.root)
+            self.assertEqual(self.current.resolve(), self.stock)
+            return output.getvalue()
+
+        text = report()
+        self.assertIn("installed mod: missing", text)
+        self.assertIn("executable: not found", text)
+        (self.mod / renderer.CAMERA_READBACK).touch()
+        binary = self.stock / "pengvin"
+        binary.write_bytes(b"x" * (1024 * 1024 - 4) + b"IFRUIT_CAMERA_READBACK")
+        text = report()
+        self.assertIn("installed mod: present", text)
+        self.assertIn("executable: not found", text)
+        self.assertIn("install command", text)
+        with binary.open("ab") as stream:
+            stream.write(b"camera readback idle")
+        text = report()
+        self.assertIn("executable: found", text)
+        self.assertIn("Only a runtime trace", text)
+        self.state.unlink()
+        self.assertIn("Enable iFruit", report())
+        self.assertFalse(self.state.exists())
+
+    def test_status_rejects_unmanaged_or_changing_versions(self):
+        self.current.unlink()
+        with self.assertRaises(RuntimeError):
+            renderer.status(self.root)
+        self.current.symlink_to(self.root)
+        with self.assertRaises(RuntimeError):
+            renderer.status(self.root)
+        self.current.unlink()
+        self.current.symlink_to(self.stock)
+        with patch("renderer.camera_markers", side_effect=lambda _: self.current.unlink()):
+            with self.assertRaisesRegex(RuntimeError, "changed versions"):
+                renderer.status(self.root)
 
     def test_readback_is_optional_and_independent_of_phone_view(self):
         src = self.stock / "source"

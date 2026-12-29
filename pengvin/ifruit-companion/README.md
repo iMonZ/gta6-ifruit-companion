@@ -246,7 +246,15 @@ python3 "$helper" install
 
 The first build can take several minutes. The helper checks at login, when the launcher switches versions and when the mod settings change. It waits for the launcher's update lock, checks the installed source revision and applies the patch to a private copy. It releases the lock during compilation and checks the active revision again before switching. If the launcher has pruned the original build, uninstall removes the watcher and leaves the current renderer in place until the next launcher update. It preserves the channel and original version, checks the new executable with `--version`, then switches `current` atomically. It reuses a matching local build when possible. An update that changes the renderer may need a revised patch. If the patch or build fails, the new stock installation stays active.
 
-**Restart the launcher after activation.** The helper leaves running games alone. Check progress, retry a failed build or remove the watcher with the following commands.
+**Restart the launcher after activation.** The helper leaves running games alone.
+
+To check the selected version without building, switching versions or starting a game, run `python3 "$helper" status`. You can also run `python3 renderer.py status` from a newly extracted package to check an older installation. The report checks the installed mod directory even when run from the archive.
+
+- If the Camera reuse patch is missing, upgrade the desktop mod before installing the helper.
+- If the patch is present but the executable markers are missing, check that the mod is enabled, run the helper's install command and read the build log for compatibility warnings.
+- If the markers are present, the selected executable contains both diagnostic strings. This does not check a running game or guarantee a cache hit. To confirm reuse, start the game with `IFRUIT_CAMERA_TRACE=1`, open Camera, close it and wait a few seconds. Look for `camera readback idle` with a positive `reused` count in PengVIn's game log. Remove the variable for normal play.
+
+Check progress, retry a failed build or remove the watcher with the following commands.
 
 ```sh
 systemctl --user is-active ifruit-pengvin-renderer.path

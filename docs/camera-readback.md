@@ -2,6 +2,8 @@
 
 **Reusing a completed GPU buffer reduced allocation time on both phones' test runs.** In the Fold7 session, the two fresh-allocation recordings had six pauses over 250 ms. Neither reuse recording had one. In the REDMAGIC session all four clips stayed below that threshold. These results support making reuse available in the optional PengVIn renderer helper. They do not establish a general Wi-Fi fix or a benefit on Vodka.
 
+The [PengVIn exit follow-up](pengvin-exit.md) tracks Back presses, game ticks and returning portraits on REDMAGIC with buffer reuse on and off.
+
 [Enable the helper](guide.md#optional-renderer-helper) · [Original investigation](camera-timeline.md) · [Relative timings](camera-readback.json.gz) · [Repeat the experiment](../scripts/benchmark/README.md#pengvin-camera-readback)
 
 ## What changes for players

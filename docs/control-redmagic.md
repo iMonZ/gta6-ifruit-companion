@@ -2,6 +2,8 @@
 
 **Camera opened in about 300 ms on both games. Closing it was less consistent on PengVIn.** Eight of its 40 measured taps took more than 400 ms to draw. Seven were exits. Vodka's longest draw took 338 ms.
 
+The [PengVIn exit follow-up](pengvin-exit.md) tracks Back presses, game ticks and returning portraits on REDMAGIC with buffer reuse on and off.
+
 Each row covers 20 taps. All times are milliseconds from Android touch down. The 95th percentile is the 19th sorted observation. The desktop column measures the first matching JPEG received by a local subscriber. Status and draw refer to the phone.
 
 | Game and action | Median status | Median desktop | Median decoded | Draw median / p95 / max | Commit median / p95 | Draw medians by set |

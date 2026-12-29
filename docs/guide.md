@@ -29,6 +29,8 @@ python3 "$helper" install
 
 The first build can take several minutes. The helper builds a separate copy and checks for compatible patches after launcher updates. **Restart the launcher after activation.** A running game keeps its original executable. Check the build log with `journalctl --user -u ifruit-pengvin-renderer.service -n 30`. See the [renderer instructions](../pengvin/ifruit-companion/README.md#pengvin-renderer-patch) for compatible revisions, manual builds and recovery.
 
+**Check Camera performance after an upgrade.** Run `python3 "$helper" status` to check the installed patch and the next launch without changing anything. If your installed helper predates this command, run `python3 renderer.py status` inside the newly extracted mod. A missing patch calls for a desktop mod update. If the patch is present but the markers are missing, check the build log for compatibility and restart PengVIn after activation. See the [REDMAGIC exit comparison](pengvin-exit.md) for the measured effect.
+
 To stay in third person, leave **Keep 3rd-person camera on phone** enabled and connect before taking out the in-game phone. If it's already open, stow it and wake it from Android. The helper leaves an existing first-person view alone.
 
 **Before removing the mod**, run `python3 renderer.py uninstall` from the installed mod directory while the script is still there. If the launcher already removed the matching stock build, the current renderer stays in place until the next launcher update.
