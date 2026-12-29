@@ -932,3 +932,43 @@ python3 scripts/benchmark/control_host.py commands.jsonl frames.csv times.csv
 ```
 
 Check the exit status of each step. The report lists action, count and median milliseconds to status, complete JPEG and independent receipt. In the saved tables, start is relative to the first command. The three delays are relative to their own command. See [PengVIn](../../docs/control-host-pg.csv) and [Vodka](../../docs/control-host-vod.csv). The desktop ends before decode. Android ends at draw or commit.
+
+### Vodka Camera timing inside the game
+
+See [Camera exit confirmation](../../docs/vodka-control.md). Recompute medians from the archived event windows with Python 3.
+
+```sh
+python3 scripts/benchmark/vodka_control.py docs/vodka-control.json.gz
+python3 -m unittest discover -s scripts/benchmark -p test_vodka_control.py
+```
+
+The [builder](build_vodka_control.py) makes an isolated source tree. It checks each insertion point, appends timing code only in that tree and leaves the release build alone. The probes use a bounded queue and a separate writer. Use only with disposable game files and an isolated save, as in the [desktop reference](#desktop-control-reference). The probe plugin is for the lab only.
+
+```sh
+work=$(mktemp -d)
+python3 scripts/benchmark/build_vodka_control.py "$work/source"
+RUSTUP_TOOLCHAIN=1.98.1 bash "$work/source/vodka/asi/build.sh"
+```
+
+1. Use the resulting `$work/source/vodka/asi/target/ifruit-companion.asi` in the test profile. Set `IFRUIT_BENCH_CSV` for the game process to a new Windows path in a private directory. Under Proton, point the path to RAM via the mapped drive. The writer creates the file exclusively. Check the loaded plugin and the first numeric events before measuring.
+2. Run the desktop warmup and then collect twelve pairs in a fresh `commands.jsonl`. Keep a second viewer and run the desktop correlation check. Stop the game and verify the original files and save hashes after restoring them.
+3. Run `python3 scripts/benchmark/vodka_control.py commands.jsonl control.csv times.csv` with the probe CSV and a new output name. The analyzer rejects dropped events, competing commands, extra route changes, mismatched tickets and partial transitions. Timing starts with the server handling touch down or Camera exit. Use the desktop duration separately. Its clock has another origin.
+
+The five CSV fields are microseconds since probe initialization, event kind, value, detail and cumulative lost events. The archive contains only measured windows through the first publication. Both clocks have been shifted independently to remove their origins.
+
+| Kind | Event | Value and detail |
+| --- | --- | --- |
+| 1, 2 | Touch down, Camera exit | Input route and zero |
+| 3, 4 | Touch key queued, game input dispatched | Route and key, or key and pressed flag |
+| 5, 6 | Game HUD sample, route changed | HUD and capture flags, or new route and camera flag |
+| 7, 8, 9 | GPU copy recorded, queue signal about to issue, completed slot chosen | Route and copy ticket |
+| 10, 11, 12 | Pixels converted, JPEG encoded, publication returned | Route and zero |
+
+A later copy can finish before the encoder selects a slot. Follow the ticket on event 9 back to events 7 and 8. The readback interval includes queueing and worker polling. It cannot serve as a GPU execution timer.
+
+To check the packaged plugin separately, use the [Android procedure](#native-android-controls-and-returning-game-pictures) with the preview on the Fold7. Compare against the previous Vodka rows in `control-route-summary.csv`. Use the [matching rules for automatic stow](#matching-the-return-before-automatic-stow).
+
+```sh
+python3 scripts/benchmark/control_response.py docs/vodka-exit-traces.json /tmp/vodka-exit-events.csv /tmp/vodka-exit-summary.csv
+cmp docs/vodka-exit-summary.csv /tmp/vodka-exit-summary.csv
+```

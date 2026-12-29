@@ -170,7 +170,7 @@ pub(crate) fn poll(input_focused: bool, gameplay: bool) -> Input {
     } else {
         VIEWFINDER_SEEN.store(0, Relaxed);
         if capture::is_viewfinder_mode()
-            && VIEWFINDER_GONE.fetch_add(1, Relaxed) + 1 >= 3
+            && (capture::back_exit_confirmed() || VIEWFINDER_GONE.fetch_add(1, Relaxed) + 1 >= 3)
         {
             capture::set_viewfinder_mode(false);
         }

@@ -1,0 +1,3 @@
+window,action,count,dispatch_median,dispatch_p95,dispatch_max,up_median,up_p95,up_max,status_median,status_p95,status_max,decoded_median,decoded_p95,decoded_max,draw_median,draw_p95,draw_max,commit_median,commit_p95,commit_max,decode_to_draw_median,decode_to_draw_p95,decode_to_draw_max,draw_to_commit_median,draw_to_commit_p95,draw_to_commit_max
+vod,open,20,1.0,2,2,2.0,7,10,225.0,250,250,275.0,302,304,281.5,310,313,292.5,322,324,5.5,9,10,10.0,13,14
+vod,exit,20,1.0,1,2,1.0,3,6,199.0,223,262,244.0,287,324,249.0,290,333,250.5,292,336,3.5,9,9,2.0,3,3

@@ -266,6 +266,11 @@ pub fn publish_jpeg(jpeg: Vec<u8>) {
 /// Wait for a frame newer than `last_seq`, timing out after `timeout_ms`.
 pub const FRAME_ROUTES: bool = false;
 
+// This backend already handles Back directly with its own grace period.
+pub fn back_exit_confirmed() -> bool {
+    false
+}
+
 pub fn wait_frame_routed(last_seq: u64, timeout_ms: u64) -> Option<(u64, u32, Arc<Vec<u8>>)> {
     wait_frame(last_seq, timeout_ms).map(|(seq, jpeg)| (seq, 0, jpeg))
 }

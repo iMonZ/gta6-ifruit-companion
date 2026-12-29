@@ -25,6 +25,7 @@ mod server;
 mod ws;
 include!(concat!(env!("OUT_DIR"), "/runtime_mod.rs"));
 mod android_tile;
+mod exit;
 mod pacing;
 mod phone_companion;
 mod stream_jpeg;

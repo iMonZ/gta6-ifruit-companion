@@ -80,8 +80,21 @@ pub fn set_unlocked(open: bool) {
 pub fn notify_select_pressed() {
     REFRESH.store(true, Relaxed)
 }
+static EXIT: Mutex<super::exit::Exit> = Mutex::new(super::exit::Exit::new());
+
 pub fn notify_back_pressed() {
-    set_viewfinder_mode(false)
+    // Do not briefly flip CAMERA off and back on while the HUD is still up.
+    EXIT.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .pressed(capture_route(true), mono_ms());
+}
+
+pub fn back_exit_confirmed() -> bool {
+    EXIT.lock().unwrap_or_else(|e| e.into_inner()).confirmed(
+        capture_route(true),
+        mono_ms(),
+        crate::title::camera_status(),
+    )
 }
 pub fn wait_frame_routed(seq: u64, ms: u64) -> Option<Picture> {
     let (v, _) = READY

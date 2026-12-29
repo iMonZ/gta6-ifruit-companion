@@ -6,6 +6,8 @@ The plugin changes IDs on phone visibility changes, Camera transitions and the f
 
 A screen ID identifies a capture path during one activation. It cannot distinguish every menu drawn on the same surface. An ID match alone cannot establish that an animation has finished or a particular icon is visible.
 
+The [follow-up on Vodka](vodka-control.md) traces the delay to the game and reduces the wait after a confirmed Camera exit. The figures below are the earlier baseline.
+
 ## Fold7 over router Wi-Fi
 
 The [baseline](control-response.md) explains the Android timing points. Each row below contains 20 taps, two consecutive sets of ten. All delays are milliseconds from Android touch down. The draw column ends with the app issuing the bitmap draw and the commit column with Android's callback. Contact sensing and panel scanout are outside this test.
