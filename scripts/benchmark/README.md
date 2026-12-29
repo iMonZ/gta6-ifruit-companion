@@ -1004,3 +1004,19 @@ To check the packaged plugin separately, use the [Android procedure](#native-and
 python3 scripts/benchmark/control_response.py docs/vodka-exit-traces.json /tmp/vodka-exit-events.csv /tmp/vodka-exit-summary.csv
 cmp docs/vodka-exit-summary.csv /tmp/vodka-exit-summary.csv
 ```
+
+### Exit during a recording
+
+Use the [native control probe](#native-android-controls-and-returning-game-pictures) on an isolated preview and the packaged game plugins. Keep a second desktop observer for the whole Camera route. Record JPEG marker presence separately from its value because the first timestamp can be zero. Check the handset and host Wi-Fi routes and connected socket before and after the pan. Leave ADB forwarding and the extra PC recording off.
+
+1. Verify the phone committed the Camera route. Snapshot the game Back counter, route, prior movie paths and trace length. Resolve Record and Exit from the foreground preview's UI bounds.
+2. Tap Record. After 1.25 s check that red pixels cover more than one third of the button (R > 160, G < 75, B < 100). Replay filtered deltas from 13.5 s inclusive to 19.5 s exclusive of the handset trace on the desktop's current Camera route. Multiply each axis by −1800, round to hundredths, clamp to ±16 and skip samples where both magnitudes are below 0.05. Preserve relative timing. Our inputs produced 280 Fold7 or 314 REDMAGIC commands.
+3. Verify the same route and red indicator again. Tap Exit once. After 950 ms read the host's mode, route and Back counter. Keep both taps and all intervening probe events, including stow if observed. Require one new movie. Match its digest on both sides before scoring. Keep a failed or interrupted take separate.
+4. Use the [example trials](../../docs/camera-exit-recording.json) as the schema. Timestamps are milliseconds relative to Record down. Each event contains name, callback time, route and detail. Detail is the input event time for down/up, camera flag for status, decode time for stage/draw and drawn route for commit. Camera and portrait counts are ordered timed then untimed. Desktop maximum covers the entire Camera route in microseconds. Each gap lists start and duration in media microseconds and whether it leads to the final picture.
+
+Run from the project root. The first command checks the submitted measurements. Supply a private directory of originals named like `Vodka-Fold7-1.mp4` to recheck hashes, stream properties, every frame, movement and gap locations. The one-second tolerance between the tap interval and movie duration flags gross mismatches. It cannot measure encoder latency.
+
+```sh
+python3 scripts/benchmark/recording_exit.py docs/camera-exit-recording.json
+python3 scripts/benchmark/recording_exit.py docs/camera-exit-recording.json --clips "$PRIVATE_CLIPS"
+```

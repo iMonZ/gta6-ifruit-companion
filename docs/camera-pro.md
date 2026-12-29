@@ -9,6 +9,8 @@ Use the in-game phone camera on your Android handset. The app records the moving
 3. Tap **Record**. The app shows **Starting…** while it checks storage and prepares the encoder. After the first frame is submitted, the button turns red and shows **Stop** with elapsed time. Record at least a second. Tap **Stop**, wait for **Saving…** to finish and tap **Last clip**. The built-in player offers pause, play and replay.
 4. Find earlier videos in **Movies/iFruit** with your Android files or gallery app. Clips are ordinary shared media on the device and may be included in the device's photo backup settings. The game's photo gallery remains separate. Delete unwanted clips with the files or gallery app.
 
+If you tap **Exit** while recording, check **Movies/iFruit** before trying another take. [All eight preview tests](camera-exit-recording.md) saved a clip. Both phones had pauses on Vodka.
+
 See [gyro controls and build 30 measurements](camera-gyro-30.md) for sensitivity settings and pan response. The [build 51 comparison](camera-motion-51.md) measured steadier shots on PengVIn. The [updated Vodka plugin](camera-response.md) follows slower turns and reduces the jump in speed on faster turns. This also made one Fold7 hold less steady in replay. If you raised sensitivity to get past the old dead zone, try the default first. Leave **Stabilize gyro camera** on to use the handset filter. Switch it off and reconnect for unfiltered rotation. Stabilization cannot remove shake that comes from the game itself or restore missing frames.
 
 PengVIn now uses the same timing model as Vodka for continuous turns. Try a slow turn and a stop at the default sensitivity before adjusting it. See the [pan and hold comparison on both phones](camera-pan.md).

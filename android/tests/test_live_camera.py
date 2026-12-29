@@ -7,6 +7,7 @@ from unittest.mock import patch
 from PIL import Image
 
 import camera_emulator
+import emulator
 import live_camera
 
 
@@ -24,6 +25,23 @@ class PairingTarget(unittest.TestCase):
                 else:
                     with self.assertRaises(ValueError):
                         live_camera.check_target('http://127.0.0.1:18767', expected)
+
+
+class ScreenCapture(unittest.TestCase):
+    @patch("emulator.adb")
+    def test_multiple_display_warning_before_png(self, adb):
+        buffer = io.BytesIO()
+        Image.new("RGB", (8, 4), "red").save(buffer, "PNG")
+        png = buffer.getvalue()
+        warning = b"[Warning] Multiple displays were found, but no display id was specified!\n"
+        for data in (png, warning + png):
+            adb.return_value = data
+            self.assertEqual(emulator.screenshot().getpixel((2, 1)), (255, 0, 0))
+            self.assertEqual(emulator.screen_png(), png)
+        for broken in (warning, b"unexpected" + png, warning + b"x" * 4096 + png):
+            adb.return_value = broken
+            with self.assertRaises(ValueError):
+                emulator.screen_png()
 
 
 class SetupLayout(unittest.TestCase):

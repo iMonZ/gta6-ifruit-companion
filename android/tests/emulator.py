@@ -222,8 +222,21 @@ def tap(node):
     shell('input', 'tap', (x1+x2)//2, (y1+y2)//2)
 
 
+def screen_png():
+    raw = adb('exec-out', 'screencap', '-p')
+    signature = b'\x89PNG\r\n\x1a\n'
+    if raw.startswith(signature):
+        return raw
+    # Some foldables write this warning to the same pipe as the PNG.
+    if raw.startswith(b'[Warning] Multiple displays were found,'):
+        offset = raw.find(signature, 0, 4096)
+        if offset > 0:
+            return raw[offset:]
+    raise ValueError('Unexpected screencap output, expected a PNG')
+
+
 def screenshot():
-    return Image.open(io.BytesIO(adb('exec-out', 'screencap', '-p'))).convert('RGB')
+    return Image.open(io.BytesIO(screen_png())).convert('RGB')
 
 
 def capture(name):
@@ -232,7 +245,7 @@ def capture(name):
     if output:
         folder = Path(output)
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / f'android-{name}.png').write_bytes(adb('exec-out', 'screencap', '-p'))
+        (folder / f'android-{name}.png').write_bytes(screen_png())
 
 
 def show_page(f, name, image):

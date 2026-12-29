@@ -1,0 +1,58 @@
+import copy
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from recording_exit import long_gaps, summarize, verify_clip
+
+
+class RecordingExit(unittest.TestCase):
+    def setUp(self):
+        path = Path(__file__).resolve().parents[2] / "docs/camera-exit-recording.json"
+        self.runs = json.loads(path.read_text())
+        self.run = next(run for run in self.runs if run["mode"] == "hidden")
+
+    def test_published_trials(self):
+        pairs = {(g, p, t) for g in ("PengVIn", "Vodka") for p in ("Fold7", "REDMAGIC")
+                 for t in (1, 2)}
+        self.assertCountEqual([(r["runner"], r["handset"], r["take"]) for r in self.runs], pairs)
+        self.assertEqual(len(set(run["sha256"] for run in self.runs)), 8)
+        for run in self.runs:
+            self.assertGreater(summarize(run)["commit_ms"], 0)
+
+    def test_missing_proof(self):
+        for key, bad in (("backs", 2), ("red", [0.9, 0.01]), ("camera", [0, 1]),
+                         ("portrait", [1, 4]), ("mode", "phone"), ("after", 0)):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                summarize(dict(self.run, **{key: bad}))
+        for key, bad in (("seconds", 1), ("changes", 0)):
+            with self.assertRaises(ValueError):
+                summarize(dict(self.run, media=dict(self.run["media"], **{key: bad})))
+
+    def test_stow_cannot_replace_a_picture(self):
+        for index in range(len(self.run["events"])):
+            run = copy.deepcopy(self.run)
+            del run["events"][index]
+            with self.subTest(index=index), self.assertRaises(ValueError):
+                summarize(run)
+
+    def test_record_must_precede_exit_on_same_camera(self):
+        for index, col, bad in ((0, 2, 0), (1, 1, 100000), (1, 0, "cancel"), (2, 2, 0)):
+            run = copy.deepcopy(self.run)
+            run["events"][index][col] = bad
+            with self.assertRaises(ValueError):
+                summarize(run)
+
+    def test_gap_boundary_and_held_last_frame(self):
+        packets = [(t, None) for t in [0, 250000, 500001, 520001, 820001]]
+        self.assertEqual(long_gaps(packets), [[250000, 250001, False], [520001, 300000, True]])
+        with self.assertRaises(ValueError):
+            summarize(dict(self.run, gaps=[]))
+
+    def test_wrong_clip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "wrong.mp4"
+            path.write_bytes(b"wrong clip")
+            with self.assertRaisesRegex(ValueError, "digest"):
+                verify_clip(self.run, path)
