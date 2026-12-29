@@ -1,6 +1,6 @@
 # Resuming a PC copy · build 55
 
-**Stay in Camera after Stop.** If the extra download breaks while the live camera connection is still open, Android makes one automatic attempt to finish it. No extra setting is necessary. You can still tap **Skip copy**. The phone saves and verifies your original before it requests the extra video.
+**Stay in Camera after Stop.** If the extra download breaks while the live camera connection is still open, Android makes one automatic attempt to finish it. No extra setting is necessary. You can still tap **Skip copy**. [Build 56](camera-progress.md) shows which stage the copy has reached. The phone saves and verifies your original before it requests the extra video.
 
 Use [secure Android pairing and PC copy setup](camera-pro.md#save-a-second-video-from-the-pc) with the build 55 app and matching native relay. On either older component the ordinary single download still works. The recording limit stays at 30 seconds, or 60 seconds with the extension enabled.
 

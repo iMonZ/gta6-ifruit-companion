@@ -87,6 +87,8 @@ final class CameraClip {
 
     int copyWindow() { return copy == null ? 0 : copy.windowSeconds(); }
 
+    SourceCopy.Progress copyProgress() { return copy == null ? null : copy.progress; }
+
     void manualStop(long elapsedMs) {
         if (copy != null) copy.stopped(elapsedMs);
         requested = true;

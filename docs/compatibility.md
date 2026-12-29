@@ -16,6 +16,8 @@ The [Vodka Exit measurements](vodka-control.md) cover faster confirmation after 
 
 ## What has been tested
 
+[Build 56](camera-progress.md) covers the PC recording limit and transfer feedback on Android. The [packaged upgrade and rollback check](releasing.md#verify-an-upgrade-from-a-previous-package) exercised build 55 and 56 on Linux in separate profiles for PengVIn, stock Vodka and experimental Bogdy. The tests used copies of runner files and synthetic user data. For live gameplay with both phones see the [build 55 interruption study](camera-resume-live.md).
+
 | Host | Live controls and Camera | Android tile and streaming | Dashboard and recording | Installation |
 | --- | --- | --- | --- | --- |
 | PengVIn, Linux | Prior physical handset tests | [Router Wi-Fi trials](flight-video.md) on Fold7 and REDMAGIC | [Driving](driving.md#live-driving-checks--build-26) and [vehicle switches](vehicle-switch.md) on both phones. 66 live Camera Pro clips in builds 20, 21, 22, 25 and 28. Four more with the [packaged relay](camera-embedded.md). | [Guided archive install](guide.md#pengvin), upgrade, rollback and removal verified. Both phones reconnected after a [PengVIn 0.3.3 upgrade test](pengvin-setup.md) with build 44. |

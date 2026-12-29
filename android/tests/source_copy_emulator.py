@@ -73,6 +73,18 @@ def large_text_versions():
         wait_for(lambda: 'camRecord' in views(), 15)
 
 
+def check_status(ui, button, expected):
+    status = ui['camCopyStatus']
+    text = ' '.join(status.get('text').split())
+    assert re.fullmatch(expected, text), (expected, text)
+    assert ui['camRecord'].get('bounds') == button.get('bounds')
+    assert ui['camRecord'].get('enabled') == 'true'
+    assert ui['camRecord'].get('text') == 'Skip copy'
+    assert ui['camRecord'].get('content-desc') == 'Original saved, skip PC copy'
+    assert int(re.findall(r'\d+', status.get('bounds'))[-1]) <= int(re.findall(r'\d+', button.get('bounds'))[1])
+    print('Stable controls and status', text)
+
+
 def recover_pair(before):
     require_avd()
     wait_for(lambda: len(saved() - before) == 1)
@@ -112,7 +124,8 @@ def recover_pair(before):
     print('Recovered the correct pair. Deleting the copy left the original playable.')
 
 
-def exercise(f, port, code, local, apk, *, slow=False, extended=False, hold=None, recover=False, resume=None):
+def exercise(f, port, code, local, apk, *, slow=False, extended=False, expired=False,
+             hold=None, recover=False, resume=None):
     shell('settings put secure immersive_mode_confirmations confirmed')
     shell('wm dismiss-keyguard')
     adb('install', '--no-incremental', '-r', apk)
@@ -166,9 +179,24 @@ def exercise(f, port, code, local, apk, *, slow=False, extended=False, hold=None
     try:
         tap(ui['connectBtn'])
         wait_for(lambda: 'camRecord' in views(), timeout=14)
-        button = views()['camRecord']
+        if expired:
+            require_avd()
+            # This emulator is discarded after the take. Exercise the limit
+            # notice at the largest standard Android text size.
+            shell('settings put system font_scale 2.0')
+            time.sleep(2)
+            wait_for(lambda: 'camRecord' in views(), timeout=14)
+        idle = views()
+        assert 'camCopyStatus' not in idle
+        button = idle['camRecord']
         before = saved()
+        if expired:
+            emulator.capture('large-idle')
         tap(button)
+        if expired:
+            time.sleep(2)
+            emulator.capture('large-start')
+            assert recording(button), 'Recording indicator obscured at start'
         if recover:
             # The recovered prefix should end before this late source gap.
             # Only the full original should offer a jump after restart.
@@ -180,8 +208,21 @@ def exercise(f, port, code, local, apk, *, slow=False, extended=False, hold=None
                 f.paused = False
             time.sleep(1.28)
         else:
-            time.sleep(32 if extended else 4 if slow else 2.5)
+            time.sleep(30 if expired else 32 if extended else 4 if slow else 2.5)
+        emulator.capture('copy-window')
         assert recording(button)
+        if expired:
+            # Reuse the button coordinates. UIAutomator can wait until the
+            # timer stops, so inspect the recording indicator on screen.
+            tap(button)
+            wait_for(lambda: len(saved() - before) == 1, 20)
+            wait_for(lambda: views()['camReview'].get('enabled') == 'true', 20)
+            assert 'camCopyStatus' not in views()
+            original, = saved() - before
+            stamps = decode(original, 'phone-only')
+            assert stamps[-1] >= 30 and not f.bad_auth
+            print('Expired PC limit preserved the longer phone recording')
+            return
         if hold:
             # Withhold an interior interval on the phone only so the two
             # playback buttons must use different gap information.
@@ -193,6 +234,16 @@ def exercise(f, port, code, local, apk, *, slow=False, extended=False, hold=None
             hold.touch()
             time.sleep(1.2)
         tap(button)
+        if resume:
+            wait_for(lambda: resume.with_suffix('.skip').exists(), 10)
+            time.sleep(.3)
+            emulator.capture('copy-retry')
+            check_status(views(), button, 'Original saved Reconnecting to PC…')
+            wait_for(lambda: resume.with_suffix('.accepted').exists(), 6)
+            time.sleep(.35)
+            emulator.capture('copy-resumed')
+            count = int(resume.read_text())
+            check_status(views(), button, f'Original saved PC copy resumed · {900 // count}%')
         if recover:
             recover_pair(before)
             return
@@ -213,6 +264,7 @@ def exercise(f, port, code, local, apk, *, slow=False, extended=False, hold=None
             assert views()['camRecord'].get('text') == 'Skip copy' or len(saved() - before) == 2, \
                 'Lost the PC copy when live controls were briefly unavailable'
         wait_for(lambda: len(saved() - before) == 2, timeout=60 if extended else 20)
+        wait_for(lambda: 'camCopyStatus' not in views())
         original, copy = sorted(saved() - before)
         stamps = decode(original, 'original')
         recovered = decode(copy, 'pc-copy')
@@ -243,12 +295,15 @@ def exercise(f, port, code, local, apk, *, slow=False, extended=False, hold=None
             wait_for(lambda: len(saved() - before) >= 1)
             original, = saved() - before
             digest = shell('sha256sum', original)
-            skip = views()['camRecord']
+            ui = views()
+            check_status(ui, button, r'Original saved PC copy · [0-9]{1,2}%')
+            skip = ui['camRecord']
             assert skip.get('text') == 'Skip copy' and skip.get('enabled') == 'true'
             tap(skip)
             wait_for(lambda: views()['camRecord'].get('content-desc') == 'Record silent game video')
             assert saved() - before == {original}
             assert shell('sha256sum', original) == digest
+            assert 'camCopyStatus' not in views()
             stamps = decode(original, 'skipped-copy-original')
             tap(views()['camReview'])
             wait_for(lambda: 'replay' in dialog().lower(), 15)
@@ -305,6 +360,7 @@ def tail_overlay(temp, hold):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--limit', action='store_true', help='record past the 30-second PC limit at 200% text')
     mode.add_argument('--long', action='store_true', help='verify a PC copy past the default 30 seconds')
     mode.add_argument('--recover', action='store_true', help='recover an interrupted PC copy and review both files')
     mode.add_argument('--slow', action='store_true', help='delay the test relay to exercise Skip copy')
@@ -332,6 +388,13 @@ if __name__ == '__main__':
                 }
                 if r.Header.Get(resumeHeader) != "ready" && index == 0 {
                     os.WriteFile(PATH+".skip", []byte(r.Header.Get(resumeHeader)), 0600)
+                    time.Sleep(2800 * time.Millisecond)
+                }
+                if r.Header.Get(resumeHeader) != "ready" && index == 2 {
+                    // Keep the UI stable for accessibility inspection below the 3.5 s read timeout.
+                    http.NewResponseController(w).Flush()
+                    os.WriteFile(PATH+".accepted", []byte("2"), 0600)
+                    time.Sleep(2800 * time.Millisecond)
                 }
             }
             """.replace('PATH', json.dumps(str(evidence)))
@@ -347,7 +410,7 @@ if __name__ == '__main__':
             os.environ['GOFLAGS'] = f'-overlay={tail_overlay(Path(tmp), hold)}'
             emulator.main(lambda *values: exercise(*values, hold=hold))
     elif not (args.slow or args.recover):
-        emulator.main(lambda *values: exercise(*values, extended=args.long))
+        emulator.main(lambda *values: exercise(*values, extended=args.long, expired=args.limit))
     else:
         # Apply only to the disposable test helper. Leave the signed app unchanged.
         source = emulator.ROOT / 'pengvin/ifruit-companion/native/camera_copy.go'
@@ -357,7 +420,16 @@ if __name__ == '__main__':
         with tempfile.TemporaryDirectory() as tmp:
             overlay, helper = Path(tmp) / 'overlay.json', Path(tmp) / source.name
             left, right = text.rsplit(loop, 1)
-            helper.write_text(left + loop + '\n time.Sleep(180 * time.Millisecond)\n' + right)
+            # A constantly changing percentage keeps UIAutomator waiting for
+            # idle until the transfer is already over. Give it stable windows
+            # during real reads, without exceeding the socket's read timeout.
+            helper.write_text(left + """for index, jpg := range frames {
+                if index == 5 || index == 18 {
+                    http.NewResponseController(w).Flush()
+                    time.Sleep(2500 * time.Millisecond)
+                }
+                time.Sleep(180 * time.Millisecond)
+            """ + right)
             overlay.write_text(json.dumps({'Replace': {str(source): str(helper)}}))
             os.environ['GOFLAGS'] = f'-overlay={overlay}'
             emulator.main(lambda *values: exercise(*values, slow=True, recover=args.recover))

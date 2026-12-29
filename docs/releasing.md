@@ -26,3 +26,16 @@ cmp "$work/a/SHA256SUMS.txt" "$work/b/SHA256SUMS.txt"
 Before the archive changes, two consecutive builds changed the PengVIn catalog checksum and the standalone Vodka kit checksum even when their contents were identical. The tar now uses a fixed timestamp and normalizes access modes. The source ZIPs use the earliest ZIP timestamp in UTC and omit host-specific extra fields. The standalone kit also sorts paths. Staging leaves source timestamps unchanged. The [release tests](../scripts/test_release.py) compare standalone archives under both sets of environment settings.
 
 The local build 46 repeat matched all nine assets. A fresh extraction also passed the PengVIn installer’s status, guided install, remove and rollback checks. This verifies repeated packaging on one build host. It does not cover an independently rebuilt APK, another compiler or a different operating system.
+
+## Verify an upgrade from a previous package
+
+Use two trusted local package directories, each with its original `SHA256SUMS.txt`, Linux mod archive and VISE ZIP. They must have different payloads and both must include guided installers. This Linux check executes the installers from those directories. Only use builds you trust independently of the checksum files.
+
+```sh
+python3 scripts/test_packaged_upgrade.py "$PREVIOUS_BUILD" "$CURRENT_BUILD" \
+  --vodka "$VODKA_APP" --bogdy "$BOGDY_APP"
+```
+
+Each optional runner argument points to a folder with the corresponding runner executable, VISE libraries and profiles. The test copies those inputs into temporary profiles. It never starts a game or runs an installer on the input folders. Omit both flags to check only PengVIn.
+
+The test starts with status on a fresh profile. It installs the previous build, upgrades to the current one twice, checks status again, rolls back and reinstalls. Both status checks must leave the profile files unchanged. It then removes, restores and removes the package. At every step it compares the entire active mod or plugin with the expected payload and checks the original runner files, dummy save, settings and unrelated mod files. The Android build 55 to 56 comparison passed on PengVIn and on copied stock Vodka and Bogdy inputs with VISE 0.9.8. This covers package operations on Linux. Native Windows, launch and live pairing require separate checks.

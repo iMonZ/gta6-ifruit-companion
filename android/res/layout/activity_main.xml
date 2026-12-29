@@ -297,6 +297,12 @@
         android:layout_height="wrap_content" android:layout_gravity="bottom|center_horizontal"
         android:orientation="vertical" android:paddingHorizontal="12dp" android:paddingBottom="18dp"
         android:visibility="gone" android:clickable="true" android:focusable="true">
+        <TextView android:id="@+id/camCopyStatus" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:layout_gravity="center_horizontal"
+            android:layout_marginBottom="5dp" android:gravity="center" android:visibility="gone"
+            android:paddingHorizontal="16dp" android:paddingVertical="7dp"
+            android:background="@drawable/notice" android:textColor="#FFF7FF"
+            android:textSize="14sp" android:textStyle="bold" android:accessibilityLiveRegion="none"/>
         <LinearLayout style="@style/Row">
             <Button android:id="@+id/camPhoto" style="@style/Primary" android:text="Photo"/>
             <Button android:id="@+id/camRecord" style="@style/CameraControl" android:layout_weight="1.45"

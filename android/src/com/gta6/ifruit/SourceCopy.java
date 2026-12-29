@@ -31,6 +31,35 @@ final class SourceCopy implements AutoCloseable {
     private volatile boolean cancelled;
     private boolean consumed, resumable;
 
+    // One writer (the encoder worker). The UI samples these counters instead
+    // of enqueuing a main-thread callback for every JPEG.
+    static final class Progress {
+        private volatile int total, accepted;
+        private volatile int retryAt = -1;
+
+        boolean retrying() { return retryAt == accepted; }
+
+        String label() {
+            int done = accepted;
+            int count = total;
+            if (retryAt == done) return "Reconnecting to PC…";
+            if (count == 0) return "Getting PC copy…";
+            if (done == count) return "Saving PC copy…";
+            String prefix = retryAt >= 0 ? "PC copy resumed" : "PC copy";
+            return prefix + " · " + (100 * done / count) + "%";
+        }
+    }
+
+    final Progress progress = new Progress();
+
+    static String recordingLabel(int window, long elapsedMs) {
+        if (window < 0) return "Phone only · PC unavailable";
+        if (window == 0) return "Checking PC copy…";
+        long left = window * 1000L - elapsedMs;
+        if (left <= 0) return "Phone only · PC limit reached";
+        return "PC copy · " + ((left + 999) / 1000) + " s left";
+    }
+
     int windowSeconds() { return seconds; }
 
     void stopped(long elapsedMs) { recordedMs = elapsedMs; }
@@ -100,7 +129,7 @@ final class SourceCopy implements AutoCloseable {
         DataInputStream in = request(raw, "finish",
                 "X-iFruit-First: " + from + "\r\nX-iFruit-Last: " + last + "\r\n" + tail, "ready");
         consumed = !resumable;
-        return new Frames(in, route, from, last, seconds, limit, resumable ? this::resume : null);
+        return new Frames(in, route, from, last, seconds, limit, resumable ? this::resume : null, progress);
     }
 
     private DataInputStream resume(int complete) throws IOException {
@@ -129,6 +158,7 @@ final class SourceCopy implements AutoCloseable {
     static final class Frames {
         private DataInputStream input;
         private Resume retry;
+        private final Progress progress;
         private int complete;
         private final long route, first, last, limit;
         private final long began = System.nanoTime();
@@ -152,6 +182,12 @@ final class SourceCopy implements AutoCloseable {
 
         Frames(DataInputStream input, long route, long first, long last, int seconds, long limit, Resume retry)
                 throws IOException {
+            this(input, route, first, last, seconds, limit, retry, new Progress());
+        }
+
+        Frames(DataInputStream input, long route, long first, long last, int seconds, long limit, Resume retry,
+               Progress progress) throws IOException {
+            this.progress = progress;
             this.retry = retry;
             this.limit = limit;
             this.input = input;
@@ -165,12 +201,14 @@ final class SourceCopy implements AutoCloseable {
                 remaining = this.input.readInt();
             }
             if (remaining < 2 || remaining > (seconds == 60 ? 1810 : 910)) throw new IOException("Invalid picture count");
+            progress.total = remaining;
         }
 
         private void reconnect(IOException lost) throws IOException {
             if (retry == null || System.nanoTime() - began > 60_000_000_000L) throw lost;
             Resume once = retry;
             retry = null;
+            progress.retryAt = complete;
             input = once.open(complete);
         }
 
@@ -213,6 +251,7 @@ final class SourceCopy implements AutoCloseable {
             if (--remaining == 0 && (overlap < 250_000 || overlap < (last - first) * 9 / 10))
                 throw new IOException("Incomplete camera span");
             complete++;
+            progress.accepted = complete;
             sample.bytes = jpeg.bytes;
             sample.length = length;
             sample.ptsUs = time - base;

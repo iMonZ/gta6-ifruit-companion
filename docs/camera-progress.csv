@@ -1,0 +1,5 @@
+device,version,frames,seconds,median_ms,p95_ms,max_ms,over250,changes,complete_before_retry,maximum_timestamp_error_us,sha256
+Fold7,original,143,9.692278,80.0,120.0,520.0,1,77,,,7e764e79dfd96135cb75b5edcbfe5743eddab2ebb905c46ea8d15a659ec4ba67
+Fold7,pc,241,9.64,40.0,40.0,40.0,0,105,120,0,6e15434f1c8350a437dfe6707594e4fd68953312d2731978b148a110472c41c5
+REDMAGIC,original,93,7.585867,80.0,120.0,440.0,1,43,,,f9f38fed31ea5c813539efb25263f619ef7a98904fe7d8002565200ef5c47076
+REDMAGIC,pc,177,7.08,40.0,40.0,40.0,0,68,88,0,0a61c597544ea455189dcaa73b405c7a0d4478b11d1704d8f5becaf9a07ce236

@@ -123,7 +123,8 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
     private Spinner cameraPacing;
     private CheckBox volumeShutter, volumeRecord, sourceCopy, longCopy;
     private boolean notifiedCopyLimit, notifiedWindow;
-    private boolean copying;
+    private boolean copying, notifiedRetry;
+    private TextView copyStatus;
     private boolean volumeRecordEnabled;
     private Button record, review, recoverDraft;
     private ClipPlayer playback;
@@ -455,6 +456,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         });
         cameraBar = findViewById(R.id.cameraBar);
         record = findViewById(R.id.camRecord);
+        copyStatus = findViewById(R.id.camCopyStatus);
         review = findViewById(R.id.camReview);
         recoverDraft = findViewById(R.id.recoverDraft);
         recoverDraft.setOnClickListener(v -> offerRecovery());
@@ -2183,9 +2185,10 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
             clip.requestCopy(session.client, source.viewer, prefs.getBoolean("long_copy", false), () -> {
                 if (isDestroyed()) return;
                 copying = true;
+                notifiedRetry = false;
+                main.postDelayed(clipTick, 250);
                 updateRecorder();
                 record.announceForAccessibility("Original saved. Getting PC copy. Tap to skip.");
-                Toast.makeText(this, "Original saved · copying from PC…", Toast.LENGTH_SHORT).show();
             });
         }
         recordingAt = now();
@@ -2262,19 +2265,25 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
 
     private final Runnable clipTick = new Runnable() {
         @Override public void run() {
-            if (clip == null || saving) return;
+            if (clip == null || isDestroyed()) return;
+            if (saving) {
+                if (copying) {
+                    updateCopyStatus();
+                    main.postDelayed(this, 250);
+                }
+                return;
+            }
             if (!recordable(clip.route)) { finishClip(); return; }
             int window = clip.copyWindow();
             if (window != 0 && !notifiedWindow) {
                 notifiedWindow = true;
                 String label = window > 0 ? "PC copy available for up to " + window + " seconds"
                         : "Recording on phone only · check secure pairing and PC relay";
-                Toast.makeText(MainActivity.this, label, Toast.LENGTH_SHORT).show();
+                copyStatus.announceForAccessibility(label);
             }
             if (window > 0 && !notifiedCopyLimit && now() - recordingAt > window * 1000L) {
                 notifiedCopyLimit = true;
-                Toast.makeText(MainActivity.this, "PC copy limit reached · still recording on phone",
-                        Toast.LENGTH_LONG).show();
+                copyStatus.announceForAccessibility("PC copy limit reached. Still recording on phone.");
             }
             updateRecorder();
             main.postDelayed(this, 250);
@@ -2293,7 +2302,25 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         if (!preparing) record.announceForAccessibility("Recording stopped");
     }
 
+    private void updateCopyStatus() {
+        SourceCopy.Progress progress = clip == null ? null : clip.copyProgress();
+        if (progress == null || (saving && !copying)) {
+            copyStatus.setVisibility(View.GONE);
+            return;
+        }
+        String text = copying ? "Original saved\n" + progress.label()
+                : SourceCopy.recordingLabel(clip.copyWindow(), now() - recordingAt);
+        if (!text.contentEquals(copyStatus.getText())) copyStatus.setText(text);
+        copyStatus.setVisibility(View.VISIBLE);
+        // Do not read out the changing counter four times per second.
+        if (copying && !notifiedRetry && progress.retrying() && copyStatus.isShown()) {
+            notifiedRetry = true;
+            copyStatus.announceForAccessibility("Original saved. Reconnecting to PC.");
+        }
+    }
+
     private void updateRecorder() {
+        updateCopyStatus();
         boolean active = clip != null && !preparing && !saving;
         long seconds = (now() - recordingAt) / 1000;
         String label = copying ? "Skip copy" : saving ? "Saving…" : preparing ? "Starting…" : active
