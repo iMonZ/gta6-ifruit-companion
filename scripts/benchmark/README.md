@@ -1356,3 +1356,17 @@ python3 scripts/benchmark/long_recording.py "$LAB/times.json.gz" "$LAB/times.csv
 Use a fresh archive name and non-identifying labels. FFprobe checks the silent H.264 track, dimensions and timestamps. FFmpeg decodes every frame and checks the frame count before a second pass on 32 × 32 grayscale thumbnails. The archive contains each file's duration, relative picture timestamps in microseconds and one sum of absolute pixel differences per adjacent pair. It omits filenames, video, image hashes and device identifiers. Only pairs within the same interval count toward the motion check. The final interval includes any extra time spent stopping.
 
 To include an independent desktop subscriber, add `--desktop LABEL FRAMES.csv START_US END_US ROUTE` for each matching video when creating the archive. Use the same host monotonic clock for the replay start, replay end and arrivals. The CSV needs `arrival_us`, `route`, `published_us` and `bytes` for every JPEG. The command rejects an untagged or changed route during the replay. It retains elapsed arrival times, JPEG byte counts and the length of the replay. The desktop starts at the first scheduled pan. Phone timing starts at the first recorded frame. These are separate windows. They cannot give one-way network delay or establish that two subscribers received an identical frame.
+
+### PengVIn memory limits during Camera Pro
+
+Use the game title PID in the disposable session above. The launcher's own service has different counters. On a Linux host with cgroup v2, PSI and swap accounting, start this before moving the camera and stop with Ctrl+C after the pan.
+
+```sh
+python3 scripts/benchmark/pengvin_pressure.py "$TITLE_PID" "$RAM/camera-pressure.csv" --camera
+python3 scripts/benchmark/camera_pressure.py "$RAM/camera-pressure.csv" "$RAM/frames.csv" \
+    --route "$CAMERA_ROUTE" --start-us "$PAN_START_US" --stop-us "$PAN_STOP_US"
+```
+
+Use host monotonic microseconds for the two inclusive bounds. The observer CSV must contain `arrival_us`, `published_us`, `timed` and `route`. Pick a window inside one continuous camera route. The analyzer ignores repeated publications and uses game publication intervals to count gaps strictly over 250 ms. It brackets each interval's host arrivals with complete pressure samples. Adjacent brackets can overlap, so the total comes from the outer samples. It rejects clock resets, incomplete coverage, intervals between samples over 75 ms and changes to the memory ceiling.
+
+`title_memory_full_ms` measures time when all active tasks in the title group were stalled on memory. Global pressure can reflect other services. `peak_sampled_bytes` uses memory.current including file cache. It can miss short spikes. `limit_events` shows local counter deltas for memory.high, memory.max and out-of-memory events. Zero limit events cannot rule out host pressure or allocation waits. Compare runs using the same scene and movement. These measurements cannot identify the cause of a single pause or measure phone latency.
