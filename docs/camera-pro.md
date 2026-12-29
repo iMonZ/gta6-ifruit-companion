@@ -13,7 +13,7 @@ See [gyro controls and build 30 measurements](camera-gyro-30.md) for sensitivity
 
 PengVIn now uses the same timing model as Vodka for continuous turns. Try a slow turn and a stop at the default sensitivity before adjusting it. See the [pan and hold comparison on both phones](camera-pan.md).
 
-The [Wi-Fi recording comparison](camera-wifi.md) found pauses longer than 250 ms in seven of eight phone clips. For shots you want to keep, consider enabling the extra PC copy before recording.
+The [Wi-Fi recording comparison](camera-wifi.md) found pauses longer than 250 ms in seven of eight phone clips. If you see pauses, close other viewers and try the same turn again. In [one Wi-Fi replay](camera-path.md), using a single viewer reduced the time spent on old pictures on both phones. For shots you want to keep, consider enabling the extra PC copy before recording.
 
 ## Save a second video from the PC
 

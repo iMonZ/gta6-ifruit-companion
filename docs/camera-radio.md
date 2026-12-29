@@ -2,7 +2,7 @@
 
 **The two viewfinders often fell behind together.** In 12 paired baseline windows both phones showed pictures older than 250 ms for an average of 37.1% of the time. If the delays on each phone occurred independently within each window, the expected overlap was 19.3%. We saw the same pattern with three different delivery changes.
 
-The Android low-latency request did not consistently improve either the preview or the saved recordings. We left the app unchanged. This test used a replay of moving Vodka pictures with two simultaneous viewers. Results need separate confirmation for a single phone, live gameplay and other networks.
+The Android low-latency request did not consistently improve either the preview or the saved recordings. We left the app unchanged. This test used a replay of moving Vodka pictures with two simultaneous viewers. A [follow-up with one and two phones](camera-path.md) checked router timing with the normal Android Wi-Fi setting. The lock still needs separate confirmation for a single phone, live gameplay and other networks.
 
 ## Android comparison
 

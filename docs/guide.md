@@ -300,6 +300,7 @@ Leave Android open on **Waiting for the game…**. It waits for the game and vid
 | HTTP 503 with `loading` or `unfocused` | Return focus to the game, dismiss desktop overlays and check whether the mission allows phone use. A rejected wake queues no input. |
 | Reconnecting or frozen picture | Wait through loading and check the network. A stall cancels active gestures and suspends camera input. Check the game before repeating an action after a lost reply. A 60 FPS capture limit can exceed the game's phone redraw rate. |
 | Blank BuckMe, News or Snapmatic page | Check the [renderer log](#optional-renderer-helper) and restart the launcher after activation. A failed patch can leave the stock renderer in use. |
+| The viewfinder or saved video pauses during a pan | Stop any second viewer and repeat the turn. In **Last clip**, tap **Details** and check the longest interval. For a take you want to keep, enable [Also save a copy from the PC](camera-pro.md#save-a-second-video-from-the-pc) before recording. Compare the two clips before deleting either one. |
 | PengVIn camera cannot aim, zoom or take photos | Keep the game focused and the in-game camera open. Check that no other mod is controlling the phone. Aim uses native look controls. Zoom and shutter use the game input queue. No extra Linux input permissions are needed. |
 | Duplicate or missing Vodka controls | Use stock `vodka.exe` with only one companion. Enable SDL3 and check `vise.log` for positional touch and virtual gamepad readiness. |
 

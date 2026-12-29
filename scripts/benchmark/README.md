@@ -798,3 +798,21 @@ python3 scripts/benchmark/gyro_summary.py docs/camera-pan --offset 200
 ```
 
 Each pair of recordings has one delivery total repeated on three rows. Desktop covers all observed pictures, selected uses the source pictures admitted by the phone and video uses their decoded MP4 counterparts. The full desktop table exists only at the default 100 ms offset. Speed columns are in pixels per second. Valid counts show how many of the four pans contributed. A missing step removes that pan from the median or leaves the affected hold total blank. The optional match table supplies `outside_100us`, the number of queued timestamps outside the strict matching tolerance per pair. A blank means there is no validation table. The report checks for both recording orders, a complete set of windows and agreement between gap counts and the pause list.
+
+### Separate desktop delivery from Wi-Fi delays
+
+[Camera path results](../../docs/camera-path.md) compare router response times, the local relay stream, Android decoder handoffs and saved movies. Reproduce the checks and combine the three repeats per condition with
+
+```bash
+python3 scripts/benchmark/camera_path.py docs/camera-path.json.gz
+python3 scripts/benchmark/camera_path.py --summary docs/camera-path.json.gz
+python3 scripts/benchmark/camera_path_plot.py docs/camera-path.json.gz > camera-window.svg
+```
+
+Each series uses three blocks of three 22-second recordings. Run Fold7 alone, both phones, REDMAGIC alone, then REDMAGIC, Fold7, both, then both, REDMAGIC, Fold7. Start a fresh native relay, 44 Hz timed JPEG replay and separate instrumented Android preview for each window. Use router Wi-Fi and pinned HTTPS. Collect clock probes, handoffs, TCP counters and file timing as in the [clock experiment](#camera-pro-recording-clock-and-viewfinder-freshness). Set `IFRUIT_CAMERA_TRACE=1`. For the first series set `IFRUIT_CAMERA_PACING=0`. For the second series unset it. Between series run three desktop-only windows with pacing off and the phone previews stopped.
+
+For every window, keep a separate authenticated viewer on the desktop using its local route to the test relay. Read complete JPEGs and store the scheduled publication and monotonic receipt time of each. Use temporary test credentials and discard the images. In parallel, send one small echo request every 200 ms to the desktop's own default router using Linux `ping -n -D -i 0.2`. Begin before the window and continue past its end. Record the difference between the desktop's wall and monotonic clocks before and after. Subtract the mean offset from the printed reply timestamps, then subtract the same monotonic window start used for the local viewer. Round trips are in milliseconds in the ping output. Strip addresses and convert to microseconds for analysis.
+
+The gzipped JSON contains one entry per window, with all desktop timestamps relative to zero at recording request. Each `local` pair is [scheduled, received]. Each `gateway` triple is [sequence, received, round trip]. `offset_change` is the change in host clock offset. `paced` contains one frame count from each handset stream's full relay log, including warmup. `phones` contains the relative traces accepted by [camera_ack.py](camera_ack.py). The analyzer checks receipt times and permits reordered replies. It reports missing sequence numbers across the entire probe train separately and never assigns a round trip to a missing reply. A control window with no handsets leaves phone statistics blank. In paired windows the two CSV rows share the router observations. Count those once per trial.
+
+Use `--shift -40` through `--shift 40` in steps of 10 ms to check the effect of clock error. A positive value samples the phone later. Only reply-aligned age counts change. The analyzer drops positions outside the phone window and retains the original router statistics. The two sample counts give the denominators for `old_prompt` and `old_slow`.
