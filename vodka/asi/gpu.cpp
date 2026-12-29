@@ -17,7 +17,7 @@ extern "C" void portrait_seen();
 extern "C" bool android_presenting();
 extern "C" uint64_t android_frame(uint64_t, uint64_t, void *, bool (*)(void *, const uint8_t *, size_t));
 extern "C" unsigned stream_mode();
-extern "C" unsigned viewfinder_route();
+extern "C" unsigned capture_route(bool camera);
 extern "C" bool stage_hook(uintptr_t, uintptr_t, uintptr_t *);
 extern "C" void report(const char *);
 namespace {
@@ -117,6 +117,9 @@ void copy(List *list, Resource *src, bool camera, const Barrier *barrier, D3D12_
     const unsigned mode = stream_mode();
     if (!mode || camera != bool(mode & 256))
         return;
+    const unsigned route = capture_route(camera);
+    if (!route)
+        return;
     auto now = GetTickCount64();
     if (!app && now < nextCopy.load() && lastFps.load() == (mode & 255))
         return;
@@ -151,7 +154,7 @@ void copy(List *list, Resource *src, bool camera, const Barrier *barrier, D3D12_
         s.capacity = size;
     }
     s.camera = camera;
-    s.route = camera ? viewfinder_route() : 0;
+    s.route = route;
     s.format = d.Format;
     s.pitch = pitch;
     s.width = w;
@@ -301,6 +304,7 @@ extern "C" int read_frame(uint8_t *out, unsigned *route) {
             continue;
         s.busy = false;
         if (done == UINT64_MAX || !stream_mode() || s.camera != bool(stream_mode() & 256) ||
+            s.route != capture_route(s.camera) ||
             GetTickCount64() - s.stamp > 500)
             continue;
         // A stock draw can complete after the custom page in the same batch.
@@ -321,7 +325,7 @@ extern "C" int read_frame(uint8_t *out, unsigned *route) {
     lock.lock();
     *route = best->route;
     best->busy = false;
-    return ok ? (best->app ? 2 : 1) : 0;
+    return ok ? (best->camera ? 3 : best->app ? 2 : 1) : 0;
 }
 bool graphics() {
     ComPtr<ID3D12Device> device;

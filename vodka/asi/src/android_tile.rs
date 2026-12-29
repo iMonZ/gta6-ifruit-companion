@@ -95,7 +95,10 @@ extern "C" fn android_open() -> u64 {
         OWNER.store(owner, Ordering::Release);
         crate::phone_touch::set_active(false);
         if let Some(bridge) = ifruit::INSTANCE.get() {
-            bridge.latest.send_replace(None);
+            let mut pending = bridge.commands.lock().unwrap_or_else(|e| e.into_inner());
+            bridge.retire_capture(&mut pending);
+            ifruit::PORTRAIT_ROUTE.store(0, Ordering::Release);
+            ifruit::VIEWFINDER_ROUTE.store(0, Ordering::Release);
             bridge.app_screen.store(false, Ordering::Release);
         }
     }

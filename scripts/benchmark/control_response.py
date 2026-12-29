@@ -13,7 +13,7 @@ def response(trial):
     action = trial["action"]
     if action not in ("open", "exit") or min(before, after) < 1 or before == after:
         raise ValueError("Missing change of route")
-    # Vodka marks only viewfinder JPEGs. Its status still carries a nonzero
+    # Earlier Vodka builds marked only viewfinder JPEGs. Status still carries a nonzero
     # generation on exit, but a zero JPEG tag proves only the end of camera.
     camera_only = trial.get("camera_only", False)
     if "returned_mode" in trial:
@@ -49,6 +49,16 @@ def response(trial):
     commit, drawn_route = events["commit"]
     if mode != int(action == "open") or drawn_route != picture:
         raise ValueError("Wrong camera or drawn route")
+    # Some games automatically stow after returning to portrait. Keep the
+    # separate hidden status so it cannot stand in for a picture or a tap.
+    if "stowed" in trial:
+        event, when, route, detail = trial["stowed"]
+        if (camera_only or action != "exit" or trial.get("returned_mode") != "hidden" or
+                event != "status" or when <= previous or route < 1 or
+                route in (before, after) or detail != 0):
+            raise ValueError("Invalid stow after return")
+    elif not camera_only and trial.get("returned_mode") == "hidden":
+        raise ValueError("Missing stow after return")
     # A newer decoded frame can replace the first staged picture before traversal.
     if not (0 <= start <= down <= up and start <= release <= up and
             up <= status and up <= first <= stage <= draw <= commit and first <= decoded <= draw):
@@ -76,7 +86,12 @@ def analyze(data):
             if trial["after"] in seen:
                 raise ValueError("Reused response route")
             seen.add(trial["after"])
-            if previous and previous["events"][-1][1] >= trial["events"][0][3]:
+            if "stowed" in trial:
+                hidden = trial["stowed"][2]
+                if hidden in seen:
+                    raise ValueError("Reused stow route")
+                seen.add(hidden)
+            if previous and previous.get("stowed", previous["events"][-1])[1] >= trial["events"][0][3]:
                 raise ValueError("Duplicate or overlapping taps")
             action = trial["action"]
             if trial.get("camera_only", False) and action == "exit":

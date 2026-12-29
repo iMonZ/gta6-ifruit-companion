@@ -63,6 +63,19 @@ class ControlResponseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             response(entry)
 
+    def test_stow_must_follow_the_returned_picture(self):
+        leave = dict(sample(300, 2, 0), returned_mode="hidden")
+        with self.assertRaises(ValueError):
+            response(leave)
+        valid = dict(leave, stowed=["status", 500, 4, 0])
+        self.assertEqual(response(valid)["draw"], 94)
+        for change in (["status", 399, 4, 0], ["status", 500, 3, 0],
+                       ["status", 500, 4, 1], ["down", 500, 4, 0]):
+            with self.assertRaises(ValueError):
+                response(dict(leave, stowed=change))
+        with self.assertRaises(ValueError):
+            analyze(dict(game=[sample(), valid, sample(480, 5), sample(650, 6, 0)]))
+
     def test_pairs(self):
         rows = analyze(dict(game=[sample(), sample(300, 2, 0)]))
         self.assertEqual([s["draw_p95"] for s in summary(rows)], [94, 94])
@@ -72,17 +85,21 @@ class ControlResponseTests(unittest.TestCase):
                 analyze(dict(game=trials))
 
     def test_recorded_windows(self):
+        self.check_windows("control", True)
+        self.check_windows("control-route", False)
+
+    def check_windows(self, prefix, camera_only):
         docs = Path(__file__).resolve().parents[2] / "docs"
-        data = json.loads((docs / "control-traces.json").read_text())
+        data = json.loads((docs / f"{prefix}-traces.json").read_text())
         for game in ["pg", "vod"]:
             self.assertEqual(len(data[game]), 40)
             for trial in data[game]:
                 self.assertIn("observer", trial)
-                self.assertEqual(trial.get("camera_only", False), game == "vod")
+                self.assertEqual(trial.get("camera_only", False), camera_only and game == "vod")
         events = analyze(data)
         with tempfile.TemporaryDirectory() as temp:
-            for file, rows in [("control-events.csv", events),
-                               ("control-summary.csv", list(summary(events)))]:
+            for file, rows in [(f"{prefix}-events.csv", events),
+                               (f"{prefix}-summary.csv", list(summary(events)))]:
                 result = Path(temp) / file
                 write(result, rows)
                 self.assertEqual(result.read_bytes(), (docs / file).read_bytes())

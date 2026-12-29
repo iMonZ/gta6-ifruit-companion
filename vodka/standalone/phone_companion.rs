@@ -264,6 +264,12 @@ pub fn publish_jpeg(jpeg: Vec<u8>) {
 }
 
 /// Wait for a frame newer than `last_seq`, timing out after `timeout_ms`.
+pub const FRAME_ROUTES: bool = false;
+
+pub fn wait_frame_routed(last_seq: u64, timeout_ms: u64) -> Option<(u64, u32, Arc<Vec<u8>>)> {
+    wait_frame(last_seq, timeout_ms).map(|(seq, jpeg)| (seq, 0, jpeg))
+}
+
 pub fn wait_frame(last_seq: u64, timeout_ms: u64) -> Option<(u64, Arc<Vec<u8>>)> {
     let bus = frame_bus();
     let guard = bus.state.lock().unwrap_or_else(|e| e.into_inner());

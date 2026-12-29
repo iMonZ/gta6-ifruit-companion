@@ -1,5 +1,7 @@
 # Android Camera controls and the returning picture
 
+This baseline predates [Vodka portrait tagging and the desktop control runs](control-routes.md).
+
 ## What the numbers mean
 
 A tap traveled from a Fold7 to the game. The game changed the in-game phone, and the Fold7 decoded and drew the new picture. This complements the [opposite direction](touch-response.md), where Android shares its screen with the game.

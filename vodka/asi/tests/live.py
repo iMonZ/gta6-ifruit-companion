@@ -65,6 +65,7 @@ class Viewer:
     def __init__(self, headers):
         self.headers = headers
         self.image = None
+        self.picture = None
         self.count = 0
         self.stop = False
         self.reader = threading.Thread(target=self.stream, daemon=True)
@@ -82,9 +83,15 @@ class Viewer:
                     assert 0 < size < 4_000_000
                     while response.readline().strip():
                         pass
-                    image = Image.open(io.BytesIO(response.read(size))).convert("RGB")
+                    jpeg = response.read(size)
+                    assert jpeg.startswith(b"\xff\xd8\xff\xef\x00\x10IFRT1:")
+                    route = int(jpeg[12:20], 16)
+                    assert route > 0
+                    timed = jpeg[20:30] == b"\xff\xef\x00\x14IFTS1:"
+                    image = Image.open(io.BytesIO(jpeg)).convert("RGB")
                     assert image.size == (512, 1024)
                     self.image = image
+                    self.picture = route, timed
                     self.count += 1
 
 
@@ -120,6 +127,7 @@ def main():
     assert (
         s["version"] == (Path(__file__).resolve().parents[3] / "VERSION").read_text().strip() and s["third_person_phone"] and s["touch"] and s["ws"]
     )
+    assert s["frame_routes"] and s["scoped_input"]
     if "LARP_PHONE_FPS" in os.environ:
         expected = min(60, max(10, int(os.environ["LARP_PHONE_FPS"])))
         assert s["stream_fps"] == expected
@@ -138,10 +146,17 @@ def main():
     wait(lambda: status()["viewer"])
     try:
         wake()
-        wait(lambda: viewer.count >= 1)
+        home = status()["route_id"]
+        wait(lambda: viewer.picture == (home, False))
         print("Live phone and wake passed")
         tap(93, 493)
         wait(lambda: status()["camera"])
+        camera = status()["route_id"]
+        assert camera != home
+        wait(lambda: viewer.picture == (camera, True))
+        with request(RELAY + f"/api/look?dx=0&dy=0&route_id={home}", headers, True) as stale:
+            assert stale.status == 409
+        assert post(f"look?dx=0&dy=0&route_id={camera}")["ok"]
         time.sleep(0.6)
         start = viewer.count
         wait(lambda: viewer.count >= start + 8)
@@ -156,6 +171,9 @@ def main():
         time.sleep(1)
         stow()
         wake()
+        reopened = status()["route_id"]
+        assert reopened not in (home, camera)
+        wait(lambda: viewer.picture == (reopened, False))
         tap(410, 493)
         # A slow host can still be animating the home screen at 1.3 seconds.
         def gallery_ready():

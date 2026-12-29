@@ -907,3 +907,28 @@ python3 scripts/benchmark/build_control_probe.py "$work/preview"
 3. For each tap, bracket the input with the active game's authenticated status checks. Confirm the starting mode, the expected new mode, and record their route IDs as `before` and `after`. Use the preview PID and log tag `IFControl` with raw logcat output. Store only numeric fields and event names. Never include pairing data, screenshots or unrelated logs.
 4. Use the trace file above as a template. Each event contains a name, Android uptime milliseconds, route and detail. For down and up, detail is the event timestamp. For stage and draw it is the time the decoded bitmap entered the app's presentation queue. For status it is the camera flag and for commit it is the last drawn route. Subtract the same starting uptime from all time fields within one run. For an independent local viewer, group contiguous JPEG parts by the IFRT1 marker and supply `observer` counts of timed and untimed pictures from the response group. On a host with camera-only markers set `camera_only` to true throughout. Use the first unmarked group immediately after each tagged camera group for Exit. It may also include the following wake. The analyzer separates these untagged exits. Save failed windows separately with the reason. The analyzer requires complete alternating pairs and a matching commit. It will not infer missing responses.
 5. Remove the test preview after verifying its package and signature. Restore the original test profiles and compare hashes. Physical contact and panel scanout require separate instrumentation.
+
+### Matching the return before automatic stow
+
+For the [routed run](../../docs/control-routes.md), both hosts advertised `frame_routes`. Require nonzero IDs on both sides of a tap. On Vodka the ordinary portrait may appear briefly before automatic stow. Use the first confirmed portrait generation as `after`. Keep the later hidden status event in `stowed` with the same time origin and set `returned_mode` to the final mode observed by the host. Preserve incomplete and extra events as failures. The analyzer checks the hidden ID and order separately.
+
+```sh
+python3 scripts/benchmark/control_response.py docs/control-route-traces.json /tmp/route-events.csv /tmp/route-summary.csv
+cmp docs/control-route-events.csv /tmp/route-events.csv
+cmp docs/control-route-summary.csv /tmp/route-summary.csv
+```
+
+### Desktop control reference
+
+Use a disposable Linux game profile on foot. Confirm a stock home grid with Camera at 19% across and 47.7% down, the in-game handset stowed, and no Android clients. This script sends real wake, touch, camera exit and lock commands. Only use a local interface address for the game relay and verify the route stays on the host. Use Node 22 or newer and a fresh private directory. The disposable pairing file goes on standard input. Keep it out of the captures and logs.
+
+Start an independent local authenticated MJPEG viewer first. For each complete JPEG in arrival order, log `arrival_us,route,published_us` in a CSV. Use Linux monotonic microseconds at receipt, parse the eight hex digits after IFRT1, and parse the twelve hex digits after IFTS1 or record zero when absent. Warm up with one pair before recording to avoid a zero initial publication timestamp. The viewer and Node must share the same monotonic clock. Stop the viewer after the run.
+
+```sh
+umask 077
+node scripts/benchmark/control_host.cjs --disposable "$LOCAL_IPV4_PORT" 1 <"$LAB_CONFIG"
+node scripts/benchmark/control_host.cjs --disposable "$LOCAL_IPV4_PORT" 10 <"$LAB_CONFIG" >commands.jsonl
+python3 scripts/benchmark/control_host.py commands.jsonl frames.csv times.csv
+```
+
+Check the exit status of each step. The report lists action, count and median milliseconds to status, complete JPEG and independent receipt. In the saved tables, start is relative to the first command. The three delays are relative to their own command. See [PengVIn](../../docs/control-host-pg.csv) and [Vodka](../../docs/control-host-vod.csv). The desktop ends before decode. Android ends at draw or commit.

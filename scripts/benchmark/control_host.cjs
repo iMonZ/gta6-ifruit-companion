@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Local game control, Node 22+. Supply the disposable profile's pairing JSON on stdin.
+// Test only on foot, on the stock home grid with the phone closed. Does not take photos.
+const fs = require('node:fs');
+const os = require('node:os');
+const {setTimeout: sleep} = require('node:timers/promises');
+const [flag, address, count] = process.argv.slice(2);
+const n = Number(count);
+if (flag !== '--disposable' || !Number.isInteger(n) || n < 1 || n > 30 ||
+    !/^\d+\.\d+\.\d+\.\d+:\d+$/.test(address) ||
+    !Object.values(os.networkInterfaces()).flat().some(a => a.address === address.split(':')[0])) {
+    throw Error('Expected --disposable LOCAL_IPV4:PORT PAIRS');
+}
+const now = () => Number(process.hrtime.bigint() / 1000n);
+let socket, status, pending, picture;
+let phase = "connect";
+const stopVideo = new AbortController();
+async function observe(token, pin) {
+    const res = await fetch('http://' + address + '/stream', {
+        headers: {'X-iFruit-Token':token, 'X-iFruit-Pin':pin, 'X-iFruit-Camera-Timing':'1'},
+        signal:stopVideo.signal, redirect:'error'
+    });
+    if (!res.ok) throw Error('Stream unavailable');
+    let buffer = Buffer.alloc(0);
+    for await (const chunk of res.body) {
+        buffer = Buffer.concat([buffer, chunk]);
+        if (buffer.length > 5*1024*1024) throw Error('Oversized part');
+        for (;;) {
+            const split = buffer.indexOf('\r\n\r\n');
+            if (split < 0) break;
+            const header = buffer.toString('ascii', 0, split);
+            const size = Number(header.match(/content-length: (\d+)/i)?.[1]);
+            if (!Number.isInteger(size) || size < 21 || size > 4*1024*1024) throw Error('Bad size');
+            const end = split+4+size;
+            if (buffer.length < end+2) break;
+            const at = now();
+            const jpg = buffer.subarray(split+4,end);
+            buffer = buffer.subarray(end+2);
+            const id = jpg.toString('ascii',12,20);
+            if (jpg.readUInt32BE() !== 0xffd8ffef || jpg.toString('ascii',6,12) !== 'IFRT1:' ||
+                !/^[A-F0-9]{8}$/.test(id) || jpg.readUInt16BE(size-2) !== 0xffd9) throw Error('Bad picture');
+            const route = parseInt(id,16);
+            if (route !== picture?.route) picture = {route, at, timed:jpg.toString('ascii',24,30)==='IFTS1:'};
+        }
+    }
+}
+function send(cmd) {
+    socket.send(JSON.stringify(cmd));
+}
+async function waitFor(predicate) {
+    const stop = now() + 6000000;
+    while (!predicate()) {
+        if (now() > stop) throw Error('Missing game response');
+        await sleep(10);
+    }
+}
+function ready(mode) {
+    return status?.game_hooked && status.viewer && status.frame_routes && status.scoped_input &&
+        status.mode === mode && !status.stowing && !status.android_tile && status.route_id > 0;
+}
+async function measure(action) {
+    phase = action;
+    const open = action === 'open';
+    if (!ready(open ? 'phone' : 'camera') || status.view_only) throw Error('Unexpected start screen');
+    const route = status.route_id;
+    pending = {action, before: route, start: now()};
+    if (open) {
+        for (const down of [1, 0]) send({t:'touch', x:0.19, y:0.477, down, route_id:route});
+    } else send({t:'camera', action:'exit', route_id:route});
+    await waitFor(() => pending.after !== undefined && picture?.route === pending.after);
+    if (picture.at < pending.start || picture.timed !== open) throw Error('Wrong picture');
+    pending.jpeg = picture.at;
+    pending.timed = picture.timed;
+    console.log(JSON.stringify(pending));
+    pending = null;
+}
+async function main() {
+    const {token, pin} = JSON.parse(fs.readFileSync(0, 'utf8'));
+    if (!token || !pin) throw Error('Missing credentials');
+    const query = new URLSearchParams({t:token, pin});
+    observe(token, pin).catch(() => {
+        if (!stopVideo.signal.aborted) { console.error('Video failed'); process.exit(1); }
+    });
+    socket = new WebSocket('ws://' + address + '/api/ws?' + query);
+    socket.onerror = () => { console.error('WebSocket failed'); process.exit(1); };
+    socket.onmessage = event => {
+        const at = now();
+        const s = JSON.parse(event.data);
+        if (typeof s.phone_visible !== 'boolean') return;
+        status = s;
+        if (pending && !pending.after && s.route_id !== pending.before &&
+            s.camera === (pending.action === 'open')) {
+            pending.after = s.route_id;
+            pending.status = at;
+        }
+    };
+    await waitFor(() => ready('hidden'));
+    for (let i = 0; i < n; i++) {
+        phase = "standby";
+        await waitFor(() => ready('hidden'));
+        phase = "wake";
+        send({t:'unlock'});
+        await waitFor(() => ready('phone') && status.touch && picture?.route === status.route_id);
+        await sleep(1300);
+        await measure('open');
+        await sleep(1300);
+        await measure('exit');
+        await sleep(2600);
+        if (ready('phone')) send({t:'lock'});
+    }
+    stopVideo.abort();
+    socket.close();
+}
+main().catch(() => {
+    console.error('Stopped during', phase, 'with game route', status?.route_id, 'and picture', picture?.route);
+    process.exit(1);
+});

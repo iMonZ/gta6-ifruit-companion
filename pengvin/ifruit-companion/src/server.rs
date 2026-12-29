@@ -495,6 +495,9 @@ pub struct Bridge {
     config_path: Option<PathBuf>,
     pub(crate) auth_epoch: AtomicU64,
     pub(crate) auth_tx: watch::Sender<u64>,
+    // Enable both capabilities only for capture backends which stamp every
+    // picture at capture time. The standalone Windows source kit does not.
+    pub(crate) frame_routes: bool,
     pub commands: Mutex<PendingControls>,
     // The HTTP fallback can take over a gesture before the old socket closes.
     pointer: Mutex<Pointer>,
@@ -548,7 +551,6 @@ pub struct Bridge {
     frames: AtomicU64,
     pub back_presses: AtomicU64,
     pub latest: watch::Sender<Option<Bytes>>,
-    #[cfg(unix)]
     published_route: AtomicU32,
     #[cfg(unix)]
     pub(crate) preview: crate::preview::Preview,
@@ -626,6 +628,7 @@ impl Bridge {
             grid: Mutex::default(),
             #[cfg(unix)]
             gallery: Mutex::default(),
+            frame_routes: cfg!(unix),
             commands: Mutex::new(PendingControls {
                 route_id: Arc::new(AtomicU32::new(1)),
                 #[cfg(unix)]
@@ -654,7 +657,6 @@ impl Bridge {
                 quick_messages_select_at: None,
             }),
             latest,
-            #[cfg(unix)]
             published_route: AtomicU32::new(0),
             status_tx,
             sounds: cues::Sounds::default(),
@@ -742,8 +744,8 @@ impl Bridge {
             return Err(CommandError(StatusCode::CONFLICT, "stale_route"));
         }
         self.camera_mouse_allowed().map_err(camera_error)?;
-        #[cfg(unix)]
-        if route_id.is_some()
+        if self.frame_routes
+            && route_id.is_some()
             && (!self.has_viewer() || self.picture_current(pending.route()) != Some(true))
         {
             return Err(CommandError(StatusCode::CONFLICT, "stale_route"));
@@ -751,7 +753,6 @@ impl Bridge {
         Ok(pending)
     }
 
-    #[cfg(unix)]
     pub(crate) fn capture_route(&self) -> Arc<AtomicU32> {
         Arc::clone(
             &self
@@ -1044,8 +1045,8 @@ impl Bridge {
             "swipe_pages": snap.swipe_pages,
             "back_only": snap.back_only,
             "key_capture": snap.key_capture,
-            "scoped_input": cfg!(unix),
-            "frame_routes": cfg!(unix),
+            "scoped_input": self.frame_routes,
+            "frame_routes": self.frame_routes,
             "managed_app": snap.managed_app,
             "landscape": snap.landscape,
             "app_controls": snap.app_controls,
@@ -1117,6 +1118,29 @@ impl Bridge {
             || now_ms < self.suppress_until_ms.load(Ordering::Relaxed)
     }
 
+    // The generation travels with the pixels, never sampled from a newer
+    // screen at delivery. Check again inside the same watch lock as stow.
+    #[cfg(any(windows, test))]
+    pub(crate) fn publish_captured(&self, jpeg: &[u8], route: u32, active: &AtomicU32) -> bool {
+        if route == 0 || active.load(Ordering::Acquire) != route || !jpeg.starts_with(&[0xff, 0xd8])
+        {
+            return false;
+        }
+        self.publish_if(jpeg, route, || active.load(Ordering::Acquire) == route)
+    }
+
+    #[cfg(any(windows, test))]
+    pub(crate) fn retire_capture(&self, pending: &mut PendingControls) {
+        let retired = pending.route();
+        pending.advance_route();
+        pending.queue.retain(|control| !control.is_button());
+        let mut pointer = self.pointer.lock().unwrap_or_else(|e| e.into_inner());
+        if pointer.interrupt(Some(retired)) {
+            self.cancel_touch();
+        }
+        self.latest.send_replace(None);
+    }
+
     #[cfg(any(windows, test))]
     pub fn publish(&self, jpeg: &[u8]) -> bool {
         #[cfg(unix)]
@@ -1179,7 +1203,6 @@ impl Bridge {
                 return false;
             }
             *frame = Some(Bytes::from(part));
-            #[cfg(unix)]
             self.published_route.store(route, Ordering::Release);
             self.frames.fetch_add(1, Ordering::Relaxed);
             true
@@ -1519,6 +1542,10 @@ impl Bridge {
         // must always match, even when the new target is the stock grid.
         if route_id.is_some_and(|id| id != pending.route() || !self.visible.load(Ordering::Relaxed))
             || (managed && route_id.is_none())
+            || (cfg!(windows)
+                && self.frame_routes
+                && route_id.is_some()
+                && self.picture_current(pending.route()) != Some(true))
         {
             return Err(CommandError(StatusCode::CONFLICT, "stale_route"));
         }
@@ -1760,6 +1787,12 @@ impl Drop for ViewerStream {
         let mut pending = bridge.commands.lock().unwrap_or_else(|e| e.into_inner());
         drop(self.frames.take());
         if !bridge.has_viewer() {
+            #[cfg(windows)]
+            if bridge.frame_routes {
+                bridge.retire_capture(&mut pending);
+                crate::ifruit::PORTRAIT_ROUTE.store(0, Ordering::Release);
+                crate::ifruit::VIEWFINDER_ROUTE.store(0, Ordering::Release);
+            }
             #[cfg(unix)]
             {
                 // A new viewer can connect before the next game tick.
@@ -2236,7 +2269,6 @@ impl Bridge {
             && self.has_viewer()
     }
 
-    #[cfg(unix)]
     pub(crate) fn picture_current(&self, route: u32) -> Option<bool> {
         self.latest
             .borrow()
@@ -2615,7 +2647,10 @@ fn apply_touch(
     // Hold the route lock through dispatch, including cancellation. Lock
     // order is the same as switch_route (commands, pointer, handset).
     let mut pending = bridge.commands.lock().unwrap_or_else(|e| e.into_inner());
-    if route_id.is_some_and(|sent| sent != pending.route()) {
+    if route_id.is_some_and(|sent| {
+        sent != pending.route()
+            || (cfg!(windows) && bridge.frame_routes && bridge.picture_current(sent) != Some(true))
+    }) {
         // The switch already cancelled this contact. Acknowledge its
         // cleanup without touching the new owner's pointer.
         if cancel == Some(1) && down == Some(0) {
@@ -2650,7 +2685,6 @@ fn apply_touch(
     // Serialize the entire event (including wheel-only input) with route
     // changes. A request may have waited here while the phone lost focus.
     let mut pointer = bridge.pointer.lock().unwrap_or_else(|e| e.into_inner());
-    #[cfg(unix)]
     if pointer.interrupted(id)
         && route_id.is_some()
         && pointer.interrupted != Some((id, route_id))
@@ -5720,6 +5754,51 @@ mod tests {
         );
         assert!(viewer.has_changed().unwrap());
         assert_eq!(*viewer.borrow(), Some(shown));
+    }
+
+    #[test]
+    fn capture_generation_follows_pixels_and_retires_input() {
+        let (bridge, _) = paired();
+        let viewer = bridge.latest.subscribe();
+        bridge.visible.store(true, Ordering::Release);
+        let active = bridge.capture_route();
+        let original = active.load(Ordering::Acquire);
+        let image = &[0xff, 0xd8, 0xff, 0xd9];
+        assert!(!bridge.publish_captured(image, 0, &active));
+        assert!(!bridge.publish_captured(b"truncated", original, &active));
+        assert!(bridge.publish_captured(image, original, &active));
+        let part = viewer.borrow().clone().unwrap();
+        assert!(part.windows(6).any(|b| b == b"IFRT1:"));
+        assert!(!part.windows(6).any(|b| b == b"IFTS1:"));
+        {
+            let mut pending = bridge.commands.lock().unwrap();
+            pending
+                .queue
+                .push_back(Control::Button(0x0d, Duration::from_millis(65)));
+            pending.queue.push_back(Control::Stow);
+            bridge.pointer.lock().unwrap().owner = Some(HTTP_TOUCH);
+            bridge.retire_capture(&mut pending);
+            assert_eq!(pending.queue.len(), 1);
+            assert_eq!(pending.queue.front(), Some(&Control::Stow));
+            assert!(bridge.pointer.lock().unwrap().owner.is_none());
+        }
+        let next = active.load(Ordering::Acquire);
+        assert_ne!(original, next);
+        assert!(viewer.borrow().is_none());
+        assert!(!bridge.publish_captured(image, original, &active));
+        assert!(
+            bridge
+                .try_routed(&[Control::Open], false, Some(original))
+                .is_err()
+        );
+        bridge.camera_active.store(true, Ordering::Release);
+        assert!(bridge.publish_captured(image, next, &active));
+        assert_eq!(bridge.picture_current(next), Some(true));
+        let part = viewer.borrow().clone().unwrap();
+        assert!(part.windows(6).any(|b| b == b"IFTS1:"));
+        assert_eq!(part.windows(6).filter(|b| *b == b"IFRT1:").count(), 1);
+        assert!(!bridge.publish_captured(image, original, &active));
+        assert_eq!(*viewer.borrow(), Some(part));
     }
 
     #[test]

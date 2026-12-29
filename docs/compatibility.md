@@ -8,6 +8,8 @@ Current browser clients also show [speed and directions on standby](web-driving.
 
 See [changing the browser and installer port during play](web-port.md) for the game-managed relay on both runners.
 
+Both packaged plugins now identify the returning portrait after Camera closes. See the [Fold7 and desktop control tests](control-routes.md) for the supported screen transitions and the limits of this check.
+
 ## What has been tested
 
 | Host | Live controls and Camera | Android tile and streaming | Dashboard and recording | Installation |
