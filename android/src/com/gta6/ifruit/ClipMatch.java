@@ -1,62 +1,80 @@
 package com.gta6.ifruit;
 
-/**
- * Relate the original's longest saved gap to the PC copy in the same recording.
- * Only the game's publication clock is shared. The first phone picture comes
- * from the preview and has no reliable stamp. Discard ambiguous matches without
- * interrupting either save. Only the resulting player position and count persist.
- */
+/** Find the longest saved phone gap with extra pictures in the paired PC copy. */
 final class ClipMatch {
-    // PC copies cover up to 60 s at 30 Hz plus timing jitter. Reuse the same
-    // 32 KiB for both tracks. A longer phone recording still saves normally.
-    private final long[] pts = new long[2048], source = new long[2048];
-    private int inputs, samples, inside;
-    private long from = -1, until;
+    // The two tracks share a 32 KiB budget. Keep absolute game times at full
+    // precision. Relative microseconds fit in an int for over 35 minutes.
+    private final long[] source = new long[2048];
+    private final int[] phone = new int[2048], copy = new int[2048];
+    private int inputs, samples, phoneCount, inside;
+    private long base = -1, position = -1, phonePosition = -1;
     private boolean valid = true;
 
     void submitted(long ptsUs, long sourceUs) {
         if (!valid) return;
+        boolean pc = phoneCount > 0;
+        int[] pts = pc ? copy : phone;
         boolean first = inputs == 0;
-        boolean missing = sourceUs < 0 && !(first && from < 0);
+        // Only the opening preview on the phone can lack a game timestamp.
+        boolean missing = sourceUs < 0 && !(first && !pc);
         boolean unordered = first ? ptsUs != 0
-                : ptsUs <= pts[inputs - 1] || sourceUs <= source[inputs - 1];
-        // SourceCopy uses the first returned publication as its own time zero.
-        boolean shifted = from >= 0 && !first && ptsUs != sourceUs - source[0];
-        if (inputs == pts.length || missing || unordered || shifted) {
+                : ptsUs <= pts[inputs - 1] || (!pc && sourceUs <= source[inputs - 1]);
+        // SourceCopy uses the first returned publication as time zero. This
+        // relation also ensures its publication times strictly increase.
+        if (pc && first) base = sourceUs;
+        if (inputs == pts.length || ptsUs > Integer.MAX_VALUE || missing || unordered
+                || (pc && ptsUs != sourceUs - base)) {
             valid = false;
             return;
         }
-        pts[inputs] = ptsUs;
-        source[inputs++] = sourceUs;
+        if (!pc) source[inputs] = sourceUs;
+        pts[inputs++] = (int) ptsUs;
     }
 
-    // Called from the existing MediaExtractor pass, after all codec submissions.
+    // MediaExtractor runs after all submissions for each track. Rank gaps by
+    // actual phone MP4 times, but compare pictures on the shared game clock.
     void saved(long timeUs) {
         if (!valid) return;
-        if (samples >= inputs || timeUs < 0 || Math.abs(pts[samples] - timeUs) > 1000) {
+        int[] pts = phoneCount == 0 ? phone : copy;
+        if (samples >= inputs || timeUs < 0 || timeUs > Integer.MAX_VALUE
+                || Math.abs(pts[samples] - timeUs) > 1000) {
             valid = false;
             return;
         }
-        long stamp = source[samples++];
-        if (from >= 0 && stamp > from && stamp < until) inside++;
+        if (phoneCount == 0) phone[samples] = (int) timeUs;
+        samples++;
+        if (phoneCount > 0 && samples == inputs) select();
     }
 
     void beginCopy(ClipPolicy.Timeline original) {
-        int start = original.gapIndex();
-        if (!valid || samples != inputs || start < 0 || start + 1 >= samples || source[start] < 0) {
+        if (!valid || samples != inputs || original.gapMs() < 0) {
             valid = false;
             return;
         }
-        from = source[start];
-        until = source[start + 1];
+        phoneCount = samples;
         inputs = samples = 0;
     }
 
-    long positionMs() {
-        if (!valid || from < 0 || samples != inputs || inside == 0
-                || source[0] > from || source[samples - 1] < until) return -1;
-        return (from - source[0]) / 1000;
+    private void select() {
+        int next = 0, longest = ClipPolicy.PAUSE_US;
+        for (int i = 1; i < phoneCount; i++) {
+            int duration = phone[i] - phone[i - 1];
+            if (duration <= longest || source[i - 1] < base) continue;
+            long start = source[i - 1] - base, end = source[i] - base;
+            if (end > copy[samples - 1]) break;
+            // Phone intervals are ordered and disjoint. Exclude both endpoints.
+            while (next < samples && copy[next] <= start) next++;
+            int first = next;
+            while (next < samples && copy[next] < end) next++;
+            if (next == first) continue;
+            longest = duration;
+            inside = next - first;
+            position = start / 1000;
+            phonePosition = phone[i - 1] / 1000;
+        }
     }
 
-    int inside() { return positionMs() < 0 ? 0 : inside; }
+    long positionMs() { return valid && samples == inputs ? position : -1; }
+    long phoneMs() { return positionMs() >= 0 ? phonePosition : -1; }
+    int inside() { return positionMs() >= 0 ? inside : 0; }
 }

@@ -2367,8 +2367,13 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
         int frames = prefs.getInt(ClipStore.MATCH_FRAMES, 0);
         if (phoneGap >= 0 && match >= 0 && frames > 0) {
             TextView info = versions.findViewById(R.id.matchInfo);
+            long at = prefs.getLong(ClipStore.MATCH_PHONE_MS, -1);
+            // Older clips only matched the longest interval.
+            String where = at < 0 ? "the longest gap in the phone recording"
+                    : String.format(Locale.US, "the phone gap at %d:%02d.%02d",
+                            at / 60000, at / 1000 % 60, at / 10 % 100);
             info.setText("The PC copy has " + frames + (frames == 1 ? " frame" : " frames")
-                    + " during the longest gap in the phone recording.");
+                    + " during " + where + ".");
             info.setVisibility(View.VISIBLE);
             View button = versions.findViewById(R.id.playMatch);
             button.setVisibility(View.VISIBLE);

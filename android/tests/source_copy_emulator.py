@@ -41,13 +41,22 @@ def markers(remote, count):
 
 
 def review_match(original, copy, stamps, recovered, replay, area):
-    # Withhold only live pictures. The unbroken copy has one picture every
-    # 80 ms. Endpoints belong to the phone recording and must not count.
-    gap, at = max((round((b - a) * 1e6), a) for a, b in zip(stamps, stamps[1:]))
+    # Only the phone misses the first interval. In the shared-gap fixture
+    # both files then miss a longer interval, which must not win.
+    gaps = [(round((b - a) * 1e6), a) for a, b in zip(stamps, stamps[1:]) if b - a > .6]
+    shared = max(b - a for a, b in zip(recovered, recovered[1:])) > .9
+    assert len(gaps) == (2 if shared else 1), gaps
+    gap, at = gaps[0]
+    if shared:
+        assert gaps[1][0] > gap
+        print('Shared gap skipped', gaps[1], 'reviewing', gaps[0])
     frames = round(gap / 80_000) - 1
     assert frames > 0
     ui = views()
-    assert f'has {frames} frames during' in ui['matchInfo'].get('text'), (frames, ui['matchInfo'].get('text'))
+    ticks = round(at * 1_000_000) // 10_000
+    clock = f'{ticks // 6000}:{ticks // 100 % 60:02d}.{ticks % 100:02d}'
+    info = ui['matchInfo'].get('text')
+    assert info == f'The PC copy has {frames} frames during the phone gap at {clock}.', info
     assert ui['playMatch'].get('text') == 'Review phone gap in PC copy'
     tap(ui['playMatch'])
     # The positive button occupies the same location as Replay in the PC
@@ -65,7 +74,7 @@ def review_match(original, copy, stamps, recovered, replay, area):
     text = dialog()
     emulator.capture('match-paused')
     labels = [n.get('text') for n in ET.fromstring(text).iter('node') if n.get('text')]
-    assert 'PC copy' in labels and 'play' in [v.lower() for v in labels] and 'clipGap' not in text, labels
+    assert 'PC copy' in labels and 'play' in [v.lower() for v in labels] and ('clipGap' in text) == shared, labels
     minutes, seconds = re.search(r'text="(\d+):(\d+) / ', text).groups()
     elapsed = int(minutes) * 60 + int(seconds)
     video = next(n for n in ET.fromstring(text).iter('node') if n.get('class') == 'android.widget.VideoView')
@@ -210,7 +219,7 @@ def recover_pair(before):
 
 
 def exercise(f, port, code, local, apk, *, slow=False, extended=False, expired=False,
-             hold=None, recover=False, resume=None, packed=False):
+             hold=None, recover=False, resume=None, packed=False, shared=False):
     shell('settings put secure immersive_mode_confirmations confirmed')
     shell('wm dismiss-keyguard')
     adb('install', '--no-incremental', '-r', apk)
@@ -330,6 +339,12 @@ def exercise(f, port, code, local, apk, *, slow=False, extended=False, expired=F
             time.sleep(.72)
             hold.unlink()
             time.sleep(1.2)
+            if shared:
+                # Withhold upstream of both recordings, then restore movement.
+                hold.with_suffix('.both').touch()
+                time.sleep(1.12)
+                hold.with_suffix('.both').unlink()
+                time.sleep(1.2)
             # Also withhold the tail through Stop.
             hold.touch()
             time.sleep(1.2)
@@ -383,7 +398,8 @@ def exercise(f, port, code, local, apk, *, slow=False, extended=False, expired=F
             compare_versions(original, copy, stamps, recovered)
         if hold:
             assert max(b - a for a, b in zip(stamps, stamps[1:])) > .60
-            assert max(b - a for a, b in zip(recovered, recovered[1:])) <= .25
+            largest = max(b - a for a, b in zip(recovered, recovered[1:]))
+            assert (largest > 1 if shared else largest <= .25), largest
             assert .8 <= recovered[-1] - stamps[-1] <= 1.6, (stamps[-1], recovered[-1])
         if hold or packed:
             compare_versions(original, copy, stamps, recovered, match=bool(hold))
@@ -466,6 +482,8 @@ def tail_overlay(temp, hold):
     marker = 'flow.capture.observe(part, route)'
     assert text.count(marker) == 1 and text.count('import (') == 1
     text = text.replace('import (', 'import (\n    "os"')
+    both = json.dumps(str(hold.with_suffix('.both').resolve()))
+    text = text.replace(marker, f'if _, err := os.Stat({both}); err == nil {{ continue }}\n ' + marker)
     path = json.dumps(str(hold.resolve()))
     text = text.replace(marker, marker + f'\n if _, err := os.Stat({path}); err == nil {{ continue }}')
     helper = temp / source.name
@@ -484,6 +502,7 @@ if __name__ == '__main__':
     mode.add_argument('--recover', action='store_true', help='recover an interrupted PC copy and review both files')
     mode.add_argument('--slow', action='store_true', help='delay the test relay to exercise Skip copy')
     mode.add_argument('--resume', action='store_true', help='cut the connection during picture eight')
+    mode.add_argument('--shared-gap', action='store_true', help='skip a longer pause shared by both copies')
     mode.add_argument('--tail', action='store_true', help='withhold the last 1.2 seconds of live delivery')
     args = parser.parse_args()
     if args.packed:
@@ -534,11 +553,11 @@ if __name__ == '__main__':
             overlay.write_text(json.dumps({'Replace': {str(source): str(helper)}}))
             os.environ['GOFLAGS'] = f'-overlay={overlay}'
             emulator.main(lambda *values: exercise(*values, resume=evidence))
-    elif args.tail:
+    elif args.tail or args.shared_gap:
         with tempfile.TemporaryDirectory() as tmp:
             hold = Path(tmp) / 'hold'
             os.environ['GOFLAGS'] = f'-overlay={tail_overlay(Path(tmp), hold)}'
-            emulator.main(lambda *values: exercise(*values, hold=hold))
+            emulator.main(lambda *values: exercise(*values, hold=hold, shared=args.shared_gap))
     elif not (args.slow or args.recover):
         emulator.main(lambda *values: exercise(*values, extended=args.long, expired=args.limit))
     else:

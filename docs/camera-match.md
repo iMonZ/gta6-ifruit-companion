@@ -1,12 +1,16 @@
 # Review the same moment in the PC copy
 
-In Android build 61, open **Camera → Last clip** after saving [both versions](camera-pro.md#save-a-second-video-from-the-pc). If the phone held a frame longer than 250 ms, look below the PC copy’s timing. **Review phone gap in PC copy** starts playback up to one second before the corresponding moment in the PC video. Close the player to compare the original. The regular playback buttons still start at the beginning.
+Open **Camera → Last clip** after saving [both versions](camera-pro.md#save-a-second-video-from-the-pc). If the phone held a frame longer than 250 ms, look below the PC copy’s timing. **Review phone gap in PC copy** starts playback up to one second before the corresponding moment in the PC video. In build 63 the app chooses the **longest gap with extra PC pictures**. The time beside the count refers to the phone recording. A larger pause may appear in the timing summary if both files held the same picture. Close the player to compare the original. The regular playback buttons still start at the beginning.
 
-| Comparison | Scrolled to the shortcut with 200% text |
+| Build 63 comparison | Build 63 with 200% text |
 | --- | --- |
-| ![The phone has an 800 ms gap. The PC copy includes nine frames during that time.](images/compare-61.png) | ![The frame count and two-line Review phone gap in PC copy button at 200% text size](images/compare-61-large.png) |
+| ![The PC copy includes nine frames during the shorter phone gap at 0:02.84. Both videos have a longer pause.](images/compare-63.png) | ![The frame count and two-line Review phone gap in PC copy button at 200% text size](images/compare-63-large.png) |
 
 A frame count alone cannot establish whether the scene changed. Watch both versions before deciding which to keep. The shortcut plays a separate file. It leaves the original and live stream unchanged.
+
+## When both videos pause
+
+One 45.83-second [Fold7 recording on PengVIn](camera-pressure.md) had two pauses. Both files held a picture for 349 ms near the beginning. At 39.15 s the phone held a picture for 311 ms while the PC saved six more pictures. Builds 61 and 62 checked only the first pause and offered no shortcut. Build 63 skips shared pauses when another interval has extra pictures. It still reports the full timing of each recording.
 
 ## Pausing playback
 
@@ -16,10 +20,10 @@ In build 61 the paused image could be ahead of the clock. A test showed the PC p
 
 The first frame on the phone is a snapshot of the live preview. The PC copy starts with the first picture the relay returns. Using the same player time in both files can miss the scene.
 
-1. While recording with PC copies enabled, the app keeps a small list of encoder input times and the corresponding game publication timestamps. The same 32 KiB of array storage serves both tracks. The index holds up to 2,048 samples per track. Exceeding it disables the shortcut and leaves recording available.
-2. The app checks each saved MP4 sample against the input times within 1 ms and checks the count. It locates the longest phone interval in the saved track, choosing the first in a tie. Both ends must have known publication timestamps.
-3. The PC video must span both endpoints and contain at least one picture strictly between them. The count excludes both endpoints. The app subtracts the first PC publication time from the start of the phone gap to locate the scene. It saves only the resulting position and count with the pair’s existing shortcuts.
-4. The app leaves the button out if the match is uncertain. Examples include an opening gap at the untimed snapshot, a changed clock, a short copy, a recovered draft without its live index or an older recording. [Review gap](camera-review-54.md) still uses the selected file’s own timing.
+1. With PC copies enabled, the app keeps up to 2,048 timestamps per track in 32 KiB of arrays. It retains full game timestamps for the phone and relative microseconds for the saved video timelines. A mismatched sample count, an out-of-range time or a difference above 1 ms between the encoder and the saved MP4 disables the shortcut. Each video can still be saved.
+2. The app checks each phone interval over 250 ms. Both ends need known game timestamps. The PC copy has to span the entire interval and contain at least one picture strictly inside it. Pictures at the endpoints do not count.
+3. The longest eligible interval wins. A tie goes to the first one. The app subtracts the first PC publication time from the start of the selected gap. It saves the two playback positions and the frame count with the pair’s existing shortcuts.
+4. A recovered draft without its live index has no match. Older saved matches still open at their original location. The separate [Review gap](camera-review-54.md) control continues to use the longest interval in the selected video.
 
 ## What the tests showed
 
@@ -50,5 +54,6 @@ Follow the [Android test setup](../android/README.md#tests). Use the matching pi
 bash android/tests/run.sh
 export IFRUIT_TEST_BUNDLED_APK=1
 python3 android/tests/source_copy_emulator.py --tail
+python3 android/tests/source_copy_emulator.py --shared-gap
 python3 android/tests/source_copy_emulator.py --recover
 ```

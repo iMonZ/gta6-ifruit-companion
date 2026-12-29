@@ -28,6 +28,7 @@ final class ClipStore {
     private static final String PHONE = "draft_phone", PHONE_DETAILS = "draft_phone_details";
     private static final String PHONE_GAP = "draft_phone_gap_ms";
     static final String LAST_GAP = "last_clip_gap_ms", ORIGINAL_GAP = "last_clip_phone_gap_ms";
+    static final String MATCH_PHONE_MS = "last_clip_match_phone_ms";
     static final String MATCH_MS = "last_clip_match_ms", MATCH_FRAMES = "last_clip_match_frames";
     private static final Uri VIDEOS = MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
     private final Context app;
@@ -194,6 +195,7 @@ final class ClipStore {
             if (match != null && !paired) match.beginCopy(saved);
             if (!prefs.edit().putString("last_clip", row.toString())
                     .putLong(MATCH_MS, paired && match != null ? match.positionMs() : -1)
+                    .putLong(MATCH_PHONE_MS, paired && match != null ? match.phoneMs() : -1)
                     .putInt(MATCH_FRAMES, paired && match != null ? match.inside() : 0)
                     .putString("last_clip_details", saved.details())
                     .putLong(LAST_GAP, saved.gapMs())

@@ -29,7 +29,34 @@ public final class ClipMatchTest {
         check(m.positionMs() == expected);
     }
 
+    private static ClipMatch compare(long[] times, long... copy) {
+        ClipPolicy.Timeline timeline = new ClipPolicy.Timeline();
+        ClipMatch match = new ClipMatch();
+        for (long t : times) match.submitted(t, t == 0 ? -1 : t);
+        for (long t : times) {
+            check(timeline.add(t, 1, t == 0));
+            match.saved(t);
+        }
+        match.beginCopy(timeline);
+        for (long t : copy) match.submitted(t - copy[0], t);
+        for (long t : copy) match.saved(t - copy[0]);
+        return match;
+    }
+
     public static void main(String[] args) {
+        // A stall shared with the PC used to hide a shorter, useful match.
+        long[] two = {0, 100_000, 450_000, 500_000, 810_000, 900_000};
+        ClipMatch later = compare(two, 50_000, 100_000, 450_000, 500_000, 610_000, 750_000, 810_000);
+        check(later.positionMs() == 450 && later.phoneMs() == 500 && later.inside() == 2);
+        // The biggest eligible interval wins, keeping the first in a tie.
+        check(compare(two, 50_000, 120_000, 520_000, 710_000, 900_000).positionMs() == 50);
+        check(compare(new long[]{0, 100_000, 400_000, 700_000},
+                90_000, 200_000, 500_000, 700_000).positionMs() == 10);
+        // Skip unknown opening timestamps and trimmed intervals.
+        check(compare(new long[]{0, 500_000, 800_000}, 0, 600_000, 900_000).positionMs() == 500);
+        check(compare(two, 450_000, 700_000, 820_000).positionMs() == 50);
+        check(compare(two, 450_000, 700_000, 809_999).positionMs() == -1);
+        check(compare(new long[]{0, 100_000, 350_000}, 0, 250_000, 400_000).positionMs() == -1);
         verify(200, 2_200_000, 2_400_000, 2_500_000, 2_990_000, 3_000_000, 3_500_000);
         verify(0, 2_400_000, 2_900_000, 3_100_000);
         verify(-1, 2_400_000, 3_000_000); // Neither endpoint counts.
