@@ -2,9 +2,11 @@
 
 When the phone comes up, let the controls become available before tapping a tile. If you pressed early, lift your finger and tap again. A short wait matters even after the home screen appears. In the baseline on Bogdy a tap could highlight Camera without opening it, or open a different app.
 
+**Follow-up** · The [selection-based wake checks](selection-wake.md) now let controls become available sooner. They also confirm that a conversation can open before any Camera tap. The measurements below describe the earlier fixed wait.
+
 ## What changed
 
-The VISE plugin on Bogdy and stock Vodka now keeps the preview live and makes the opening screen view-only. The minimum wait is 900 ms from the game first reporting a visible portrait. After that point two consecutive game ticks must report focus, readiness and an interactive phone. The timer is an empirical safeguard. The game does not acknowledge which tile it will activate.
+The fixed-wait VISE plugin on Bogdy and stock Vodka keeps the preview live and makes the opening screen view-only. The minimum wait is 900 ms from the game first reporting a visible portrait. After that point two consecutive game ticks must report focus, readiness and an interactive phone. The timer is an empirical safeguard. The game does not acknowledge which tile it will activate.
 
 The server rejects early button presses. A routed touch that begins during the wait stays rejected through release. A new screen ID retires the wait, and Stow remains available. Returning directly from Camera to an already visible phone does not restart the timer. The browser shows “Waiting for phone controls…” and Android uses the existing temporary view-only status. The timing change applies to the packaged VISE plugin. PengVIn and the legacy source kit do not start this timer.
 

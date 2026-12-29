@@ -4,11 +4,14 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const {setTimeout: sleep} = require('node:timers/promises');
-const [flag, address, count, option, value] = process.argv.slice(2);
+const [flag, address, count, option, value, check, file] = process.argv.slice(2);
 const sweep = option === '--after-ready-ms';
-const delay = sweep ? Number(value) : 1300;
+const delay = sweep && /^\d+$/.test(value) ? Number(value) : sweep ? NaN : 1300;
 if (option !== undefined && (!sweep || !Number.isInteger(delay) || delay < 0 || delay > 2000 ||
-    process.argv.length !== 7)) throw Error('Expected --after-ready-ms 0..2000');
+    (process.argv.length !== 7 && !(process.argv.length === 9 && check === '--home-jpeg' && file)))) {
+    throw Error('Expected --after-ready-ms 0..2000 [--home-jpeg FILE]');
+}
+const compare = file ? require('./home_grid.cjs').homeCheck(file) : null;
 const n = Number(count);
 if (flag !== '--disposable' || !Number.isInteger(n) || n < 1 || n > 30 ||
     !/^\d+\.\d+\.\d+\.\d+:\d+$/.test(address) ||
@@ -16,7 +19,7 @@ if (flag !== '--disposable' || !Number.isInteger(n) || n < 1 || n > 30 ||
     throw Error('Expected --disposable LOCAL_IPV4:PORT PAIRS');
 }
 const now = () => Number(process.hrtime.bigint() / 1000n);
-let socket, status, pending, picture, wake;
+let socket, status, pending, picture, wake, latest;
 let phase = "connect";
 const stopVideo = new AbortController();
 async function observe(token, pin) {
@@ -44,6 +47,7 @@ async function observe(token, pin) {
             if (jpg.readUInt32BE() !== 0xffd8ffef || jpg.toString('ascii',6,12) !== 'IFRT1:' ||
                 !/^[A-F0-9]{8}$/.test(id) || jpg.readUInt16BE(size-2) !== 0xffd9) throw Error('Bad picture');
             const route = parseInt(id,16);
+            if (compare) latest = {route, jpeg:Buffer.from(jpg)};
             if (route !== picture?.route) picture = {route, at, timed:jpg.toString('ascii',24,30)==='IFTS1:'};
         }
     }
@@ -67,13 +71,27 @@ async function measure(action) {
     const open = action === 'open';
     if (!ready(open ? 'phone' : 'camera') || status.view_only) throw Error('Unexpected start screen');
     const route = status.route_id;
+    let difference, checkUs;
+    if (open && compare) {
+        phase = 'home check';
+        const start = now();
+        if (latest?.route !== route) throw Error('Missing home picture');
+        difference = compare(latest.jpeg);
+        checkUs = now() - start;
+        if (!(difference < 0.075) || checkUs > 100000) {
+            console.error(JSON.stringify({skipped:true,route,difference,checkUs,
+                opened:wake.start,first:picture.at,waitAt:wake.waiting,readyAt:wake.ready}));
+            throw Error('Unconfirmed home screen');
+        }
+        phase = action;
+    }
     pending = {action, before: route, start: now()};
     if (open && sweep) {
         if (picture?.route !== route || !status.touch || wake.route !== route ||
             !wake.ready || picture.at < wake.start) throw Error('Phone changed before input');
         // Keep a record even if the game never opens Camera. No automatic retry.
         console.error(JSON.stringify({opened:wake.start, first:picture.at, route, at:pending.start,
-                                      waitAt:wake.waiting, readyAt:wake.ready}));
+                                      waitAt:wake.waiting, readyAt:wake.ready, difference, checkUs}));
     }
     if (open) {
         for (const down of [1, 0]) send({t:'touch', x:0.19, y:0.477, down, route_id:route});

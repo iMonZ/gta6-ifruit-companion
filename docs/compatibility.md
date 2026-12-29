@@ -10,7 +10,7 @@ See [changing the browser and installer port during play](web-port.md) for the g
 
 Both packaged plugins now identify the returning portrait after Camera closes. See the [Fold7 and desktop control tests](control-routes.md) for the supported screen transitions and the limits of this check.
 
-The [Vodka Exit measurements](vodka-control.md) cover faster confirmation after closing Camera with the stock VISE plugin. See the [first-tap checks on stock Vodka and Bogdy](bogdy-wake.md) for the wait after waking the phone and the remaining wrong-page case.
+The [Vodka Exit measurements](vodka-control.md) cover faster confirmation after closing Camera with the stock VISE plugin. See the [first-tap checks](bogdy-wake.md) and the [faster wake path on stock Vodka and Bogdy](selection-wake.md) for input timing and remaining limitations.
 
 ## What has been tested
 

@@ -223,7 +223,7 @@ If the app cannot confirm unpairing, **other devices may still have access**. A 
 
 ## Controls
 
-Open the paired app or tap the standby wallpaper to wake iFruit. Keep the game focused. On Vodka and Bogdy with the VISE plugin, the picture can appear while the phone is still opening. Wait for controls to become available. If you touched the screen early, lift your finger and tap again. **Tap or swipe up on the bottom handle** to open the controls sheet. It shows the actions available on the current page, stream presets and **Setup**.
+Open the paired app or tap the standby wallpaper to wake iFruit. Keep the game focused. On Vodka and Bogdy with the VISE plugin, the picture can appear while the phone is still opening. Wait for controls to become available. If you touched the screen early, lift your finger and check which page opened. If a conversation appears, return to the home grid before tapping Camera. **Tap or swipe up on the bottom handle** to open the controls sheet. It shows the actions available on the current page, stream presets and **Setup**.
 
 With the [optional Garage Lens build](../pengvin/ifruit-companion/sdk/README.md#garage-lens), open **Scooter Bros → My Vehicles**. Tap **Preview** on the bottom handle to expand the vehicle card. Tap **Previous** or **Next** below the picture to move the highlight without choosing a vehicle. Dimmed buttons mark unavailable directions. If only the picture appears, use the original controls. Close the sheet to return to the full list.
 
@@ -318,6 +318,7 @@ Leave Android open on **Waiting for the game…**. It waits for the game and vid
 
 | What you see | What to try |
 | --- | --- |
+| Blank game window before the menu on Vodka or Bogdy | Check `vise.log` beside the game executable for `loaded plugin 'ifruit-companion.asi'`. If the log stops at `game ui map sprites: ready` before the plugin loads, save a copy of the log. Once the game has fully closed, try starting it again with the same settings. Keep your pairing and saves. See the [startup observations](selection-wake.md#setup-and-controls). |
 | No QR on the PC | After pairing, the browser usually stays closed. Open [desktop setup](http://127.0.0.1:18767/) while the game runs. Check port 18767, PengVIn's network permission and any old Python relay. |
 | Expired, replaced or used code | Choose **Pair Android securely** for the installed app or **Pair a browser** for a browser. Scan the fresh QR. |
 | Phone cannot connect | Check the selected PC address, firewall and port shown on the PC. See [Android connection help](#if-android-pairing-times-out). The defaults are TCP 8768 for web and TCP 9768 for secure Android, with optional UDP 9768 for video. On the handset, `127.0.0.1` points to the phone itself unless you set up forwarding. |

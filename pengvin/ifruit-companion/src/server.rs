@@ -358,6 +358,53 @@ struct EditorRequest {
     at: Instant,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct WakeSelection {
+    // Opaque UI identities for equality only. Never expose these on the wire.
+    pub identity: [u64; 4],
+    pub centre: [i32; 2],
+    pub painted_us: u64,
+}
+
+struct HomeWait {
+    started: Instant,
+    selection: Option<(WakeSelection, u64)>,
+    confirmed: bool,
+}
+
+impl HomeWait {
+    fn ready(&mut self, now: Instant, live: bool, sample: Option<WakeSelection>) -> bool {
+        // Distinct paints of one selection, not repeated reads of one sample.
+        // A focus change, missing view or stalled paint clock loses that proof.
+        let sample = sample.filter(|_| live);
+        self.selection = sample.map(|current| {
+            let since = match self.selection {
+                Some((last, since))
+                    if current.identity == last.identity
+                        && current.centre == last.centre
+                        && current.painted_us >= last.painted_us
+                        && current.painted_us - last.painted_us <= 80_000 =>
+                {
+                    since
+                }
+                _ => current.painted_us,
+            };
+            (current, since)
+        });
+        let stable = self
+            .selection
+            .is_some_and(|(last, since)| last.painted_us - since >= 120_000);
+        let elapsed = now.saturating_duration_since(self.started);
+        // Keep the conservative path for button-only pages and absent hooks.
+        let eligible = live
+            && (elapsed >= Duration::from_millis(900)
+                || (stable && elapsed >= Duration::from_millis(450)));
+        let ready = eligible && self.confirmed;
+        self.confirmed = eligible;
+        ready
+    }
+}
+
 pub struct PendingControls {
     #[cfg(unix)]
     editor: Option<Route>,
@@ -385,7 +432,7 @@ pub struct PendingControls {
     pub opening_until: Option<Instant>,
     // VISE can paint the home screen while its opening animation still
     // dispatches Select to the previously focused widget.
-    home_wait: Option<(Instant, bool)>,
+    home_wait: Option<HomeWait>,
     pub quick_messages_until: Option<Instant>,
     pub quick_messages_select_at: Option<Instant>,
 }
@@ -406,23 +453,36 @@ impl PendingControls {
 
     #[cfg(any(windows, test))]
     pub(crate) fn begin_home_wait(&mut self, now: Instant) {
-        // The header and highlight can settle before the title accepts
-        // Select on the right tile. Keep the live preview during that time.
-        // On Bogdy even a 600 ms wait opened the wrong app on a fast wake.
-        self.home_wait = Some((now + Duration::from_millis(900), false));
+        #[cfg(windows)]
+        crate::phone_touch::CHECK_WAKE.store(true, Ordering::Relaxed);
+        self.home_wait = Some(HomeWait {
+            started: now,
+            selection: None,
+            confirmed: false,
+        });
     }
 
     pub(crate) fn poll_home_wait(&mut self, now: Instant, interactive: bool) {
-        // Require two consecutive focused samples after the deadline so
-        // a pause or delayed wake cannot enable controls on the first tick.
-        if let Some((deadline, seen)) = self.home_wait {
-            let live = interactive && now >= deadline;
-            self.home_wait = (!(live && seen)).then_some((deadline, live));
+        let Some(wait) = &mut self.home_wait else {
+            return;
+        };
+        #[cfg(windows)]
+        let sample = crate::phone_touch::wake_selection();
+        #[cfg(unix)]
+        let sample = None;
+        if wait.ready(now, interactive, sample) {
+            self.end_home_wait();
         }
     }
 
-    pub(crate) fn advance_route(&mut self) {
+    fn end_home_wait(&mut self) {
+        #[cfg(windows)]
+        crate::phone_touch::CHECK_WAKE.store(false, Ordering::Relaxed);
         self.home_wait = None;
+    }
+
+    pub(crate) fn advance_route(&mut self) {
+        self.end_home_wait();
         // Writers hold commands. The capture callbacks only need the ID.
         self.route_id
             .store(self.route().wrapping_add(1).max(1), Ordering::Release);
@@ -3802,6 +3862,56 @@ mod tests {
         bridge.switch_route(Route::Protected);
         bridge.set_visible(true);
         assert!(!bridge.status_snapshot().landscape);
+    }
+
+    #[test]
+    fn vise_wake_fast_path_requires_recent_paints_of_the_same_item() {
+        let start = Instant::now();
+        let init = || HomeWait {
+            started: start,
+            selection: None,
+            confirmed: false,
+        };
+        let at = |ms| start + Duration::from_millis(ms);
+        let paint = |id, us| {
+            Some(WakeSelection {
+                identity: [1, 2, 3, id],
+                centre: [100, 150],
+                painted_us: us,
+            })
+        };
+        let mut wait = init();
+        for ms in [280, 340, 400, 449, 450] {
+            assert!(!wait.ready(at(ms), true, paint(4, ms * 1000)));
+        }
+        assert!(wait.ready(at(470), true, paint(4, 470_000)));
+
+        for (live, changed) in [
+            (false, paint(4, 460_000)),
+            (true, None),
+            (true, paint(5, 460_000)),
+            (
+                true,
+                Some(WakeSelection {
+                    centre: [100, 151],
+                    ..paint(4, 460_000).unwrap()
+                }),
+            ),
+            (true, paint(4, 200_000)),
+            (true, paint(4, 531_000)),
+        ] {
+            let mut wait = init();
+            for ms in [330, 390, 450] {
+                assert!(!wait.ready(at(ms), true, paint(4, ms * 1000)));
+            }
+            assert!(!wait.ready(at(532), live, changed));
+            assert!(!wait.ready(at(550), true, paint(4, 550_000)));
+        }
+        let mut frozen = init();
+        for ms in [300, 465, 510, 670, 899, 900] {
+            assert!(!frozen.ready(at(ms), true, paint(4, 300_000)));
+        }
+        assert!(frozen.ready(at(920), true, None));
     }
 
     #[test]

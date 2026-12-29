@@ -937,6 +937,15 @@ Check the exit status of each step. The report lists action, count and median mi
 
 For the [Bogdy wake study](../../docs/bogdy-wake.md), append `--after-ready-ms N` after the pair count. Use an integer from 0 to 2000. Without this option the probe keeps its usual 1300 ms delay. With it, timing starts once the probe has both touch readiness and a complete JPEG for that screen. Zero still includes polling and scheduling. Redirect stderr separately. One JSON line per attempted tap records the local monotonic times in microseconds of unlock, first matching picture, first wait and ready statuses, and tap. The wait field is zero if the status was missed. The route identifies that wake.
 
+Check the game page before automating Camera. A portrait ID can also belong to a message thread. For the [follow-up](../../docs/selection-wake.md), save a clean 512 × 1024 JPEG of the local stock home grid from the independent viewer. Inspect it and confirm Camera is under the expected point. Keep the file private. With ImageMagick 7 on PATH, use the following command.
+
+```sh
+node scripts/benchmark/control_host.cjs --disposable "$LOCAL_IPV4_PORT" 1 \
+    --after-ready-ms 0 --home-jpeg "$HOME_JPEG" <"$LAB_CONFIG" >commands.jsonl 2>wake.log
+```
+
+The probe compares the latest complete picture with the reference before each open. It stops before sending touch if the central rows differ too much, the check takes over 100 ms or the image cannot be decoded. This comparison is optional and specific to the test layout. A match cannot establish which list has input. Inspect unexpected results and stow manually. Keep a skipped wake separate from a tap timeout. A `skipped` record has no tap timestamp. When a tap is sent, `at` follows the image check and `checkUs` reports the added time. The production plugin has no image comparison dependency.
+
 Use one pair per process with delays of 0, 150, 350, 50, 250, 100, 100, 250, 50, 350, 150 and 0 ms. Follow with ten zero-delay pairs on one connection. Use 20 for the final Bogdy stress run. A timeout ends the process. Inspect the route and actual game screen, preserve partial results, and return to standby before continuing. An open row without an Exit row is an incomplete pair. Keep it separate from a failed open. The normal paired report rejects both.
 
 To audit the saved numbers, run `python3 scripts/benchmark/wake_report.py docs/bogdy-wake.csv` or substitute `docs/vodka-wake.csv`. The report splits each build at 12 planned taps, then groups follow-ups by immediate or delayed input. Medians for a response use only completed transitions. Read the open and exit counts alongside the times.
