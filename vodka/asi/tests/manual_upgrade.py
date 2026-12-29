@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Test a packaged VISE installer against the released manual 0.8.0 archive."""
+"""Test a packaged VISE installer against the released manual 0.8.0 or 0.9.0 archive."""
 import argparse
 from pathlib import Path
 import unittest
@@ -7,8 +7,11 @@ from zipfile import ZipFile
 
 import installer
 
-# Full ZIP digest from the v0.8.0 aVIary release entry.
-OLD_ZIP = "3b5d1f3f2361c4d83a54ad8a390011514618888068ecaf825d7b61ec8e214053"
+# Full VISE ZIP digests from the aVIary 0.8.0 listing and GitHub 0.9.0 release.
+RELEASES = {
+    "3b5d1f3f2361c4d83a54ad8a390011514618888068ecaf825d7b61ec8e214053": "0.8.0",
+    "cf0739d97970b4ba6006a7f8260bcda6dba14c97773ba5cfdece5bd5e364fd4b": "0.9.0",
+}
 PLUGIN = "plugins/ifruit-companion.asi"
 
 
@@ -19,7 +22,9 @@ class ArchiveUpgrade(installer.Installer):
         self.archive = package
 
     def runTest(self):
-        self.assertEqual(installer.digest(self.previous.read_bytes()), OLD_ZIP)
+        checksum = installer.digest(self.previous.read_bytes())
+        self.assertIn(checksum, RELEASES, "Unknown VISE ZIP. Supply the unmodified release archive.")
+        version = RELEASES[checksum]
         with ZipFile(self.previous) as old, ZipFile(self.archive) as new:
             self.assertEqual(new.namelist().count(PLUGIN), 1)
             self.assertEqual(new.namelist().count("install.py"), 1)
@@ -33,7 +38,16 @@ class ArchiveUpgrade(installer.Installer):
             self.script.write_bytes(source)
             self.payload.write_bytes(payload)
         self.target.write_bytes(previous)
-        self.assertIn("Unmanaged 0.8.0", self.invoke("status"))
+        self.assertIn(f"Unmanaged {version}", self.invoke("status"))
+        marker = self.root / ".viper-vise-store.toml"
+        marker.touch()
+        self.invoke("upgrade-manual", False)
+        marker.unlink()
+        self.assertEqual(self.target.read_bytes(), previous)
+        self.target.write_bytes(previous + b"modified")
+        self.invoke("upgrade-manual", False)
+        self.assertEqual(self.target.read_bytes(), previous + b"modified")
+        self.target.write_bytes(previous)
         self.invoke("install", False)
         self.assertFalse(self.vault.exists())
         self.guide(f'"{self.root}"\nupgrade-manual\nyes\n')
@@ -47,7 +61,7 @@ class ArchiveUpgrade(installer.Installer):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("previous", type=Path, help="Original v0.8.0 VISE ZIP")
+    parser.add_argument("previous", type=Path, help="Original v0.8.0 or v0.9.0 VISE ZIP")
     parser.add_argument("package", type=Path, help="VISE ZIP built from this checkout")
     args = parser.parse_args()
     result = unittest.TextTestRunner().run(ArchiveUpgrade(args.previous, args.package))

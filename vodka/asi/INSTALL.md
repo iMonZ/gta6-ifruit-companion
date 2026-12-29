@@ -44,10 +44,10 @@ python3 install.py install "/path/to/runner"
 
 - **Mod manager** — Update through the same manager. If a VIper store is present, the manual upgrade option is disabled. Leave the store in place.
 - **Previous checked install** — Run the new package's **install** command. It keeps the last managed plugin for rollback.
-- **I copied the 0.8.0 plugin myself** — Keep your original ZIP. Run **status** with the new package. If it reports **Unmanaged 0.8.0 plugin matches the original release**, use guided setup, type `upgrade-manual`, check the folder and confirm with `yes`. The command-line equivalent is `python3 install.py upgrade-manual "/path/to/runner"`. Use this only for an installation you manage by hand. A checksum cannot tell who installed a file.
+- **I copied the 0.8.0 or 0.9.0 plugin myself** — Keep your original ZIP. Run **status** with the new package. If it identifies the unmanaged plugin as an exact match for your original release, use guided setup, type `upgrade-manual`, check the folder and confirm with `yes`. The command-line equivalent is `python3 install.py upgrade-manual "/path/to/runner"`. Use this only for an installation you manage by hand. A checksum cannot tell who installed a file.
 - **Another unmanaged file** — Stop and check its origin. FruitBowl uses the same filename. For a manual installation, back it up and move the original outside the active plugins folder before a fresh install. Do not move files owned by a manager.
 
-The manual upgrade checks the entire plugin against the exact 0.8.0 release. It saves and verifies the original before replacing it. **Rollback** restores the 0.8.0 file byte for byte. The installer continues to manage that copy, so use **install** for later upgrades. If interrupted, check **status**. A recorded upgrade appears as an interrupted **install**. Repeating `upgrade-manual` with the same package can also finish a pending upgrade.
+The manual upgrade checks the entire plugin against the published 0.8.0 and 0.9.0 builds. It saves and verifies the original before replacing it. **Rollback** restores your original file byte for byte. The installer continues to manage that copy, so use **install** for later upgrades. If interrupted, check **status**. A recorded upgrade appears as an interrupted **install**. Repeating `upgrade-manual` with the same package can also finish a pending upgrade.
 
 ### Undo or recover a change
 

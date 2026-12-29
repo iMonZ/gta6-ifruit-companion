@@ -14,9 +14,11 @@ import tempfile
 from typing import NamedTuple, Optional
 
 EXPECTED = "@ASI_SHA256@"
-# SHA-256 of plugins/ifruit-companion.asi inside the v0.8.0 VISE release.
+# SHA-256 of plugins/ifruit-companion.asi inside the original VISE releases.
 # This identifies the build only. The user must opt into taking over a manual copy.
 MANUAL_080 = "aa9a56dc1a61594c78073f68f2513dd6a138e391048082d541dc40d454ad2214"
+MANUAL_090 = "d9212243a0fc5879e36f53de8ce76534c0a40844e11f83a9a8ac53e42afc2d94"
+MANUAL_RELEASES = {MANUAL_080: "0.8.0", MANUAL_090: "0.9.0"}
 PLUGIN = "ifruit-companion.asi"
 RUNNERS = ("vodka.exe", "victory-amd.exe")
 
@@ -284,10 +286,10 @@ def manual_upgrade_allowed(root):
           "VIper store found. Use the mod manager to upgrade this plugin.")
 
 
-def guide(target, current, previous, resume, manual=False):
+def guide(target, current, previous, resume, manual=None):
     choices = {}
     if manual:
-        choices["upgrade-manual"] = "Back up my manual 0.8.0 copy and install this package."
+        choices["upgrade-manual"] = f"Back up my manual {manual} copy and install this package."
     elif current != EXPECTED:
         choices["install"] = "Use the plugin in this package."
     if previous:
@@ -320,18 +322,18 @@ def manage(action, root):
     target, vault, receipt = locations(root)
     old = read(target) if plain(target) else None
     current = digest(old) if old is not None else None
-    manual = current == MANUAL_080 and not plain(receipt)
+    manual = MANUAL_RELEASES.get(current) if not plain(receipt) else None
     if manual:
         check(action in ("setup", "status", "upgrade-manual"),
-              "Unmanaged 0.8.0 plugin. Use upgrade-manual only for your own manual copy.")
+              f"Unmanaged {manual} plugin. Use upgrade-manual only for your own manual copy.")
         manual_upgrade_allowed(root)
         record = Receipt(current, None)
     else:
         record = state(receipt, current)
     if action == "upgrade-manual":
-        check(manual or (record.operation == "install" and record.installed == MANUAL_080
+        check(manual or (record.operation == "install" and record.installed in MANUAL_RELEASES
                          and record.pending == EXPECTED),
-              "Expected an unmanaged copy of the released 0.8.0 plugin.")
+              "Expected an unmanaged copy of the released 0.8.0 or 0.9.0 plugin.")
         action = "install"
 
     def recheck():
@@ -361,7 +363,7 @@ def manage(action, root):
         if previous:
             verified_backup(vault, previous)
         if manual:
-            print("Unmanaged 0.8.0 plugin matches the original release.")
+            print(f"Unmanaged {manual} plugin matches the original release.")
             print("Use upgrade-manual only if you copied it yourself. If a mod manager installed it, "
                   "cancel and update through that manager.")
         else:
