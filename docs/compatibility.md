@@ -10,6 +10,8 @@ See [changing the browser and installer port during play](web-port.md) for the g
 
 Both packaged plugins now identify the returning portrait after Camera closes. See the [Fold7 and desktop control tests](control-routes.md) for the supported screen transitions and the limits of this check.
 
+The [three-minute Camera Pro recordings](long-recording.md) checked both phones on stock Vodka, including how the game handles a recording beyond the PC copy limit.
+
 The [Camera Exit checks](camera-exit.md) count game inputs when a player taps Exit twice. They also cover a missed first press on PengVIn and the longer single press used there. The [single-Exit recording tests](camera-exit-recording.md) and [build 52 double taps during recording](camera-double-record.md) cover both phones on PengVIn and stock Vodka with the Android preview.
 
 The [Vodka Exit measurements](vodka-control.md) cover faster confirmation after closing Camera with the stock VISE plugin. See the [first-tap checks](bogdy-wake.md) and the [faster wake path on stock Vodka and Bogdy](selection-wake.md) for input timing and remaining limitations.

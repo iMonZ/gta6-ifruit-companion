@@ -522,6 +522,14 @@ public final class TransportTest {
     }
 
     private static void resumeMovieChecks() throws Exception {
+        for (int window : new int[]{30, 60}) {
+            assert !SourceCopy.pastLimit(window, window * 1000L - 1);
+            assert !SourceCopy.pastLimit(window, window * 1000L);
+            assert SourceCopy.pastLimit(window, window * 1000L + 1);
+            assert SourceCopy.pastLimit(window, 180_000);
+        }
+        assert !SourceCopy.pastLimit(-1, 180_000);
+        assert !SourceCopy.pastLimit(0, 180_000);
         assert SourceCopy.recordingLabel(0, 250).equals("Checking PC copy…");
         assert SourceCopy.recordingLabel(-1, 250).equals("Phone only · PC unavailable");
         assert SourceCopy.recordingLabel(30, 0).equals("PC copy · 30 s left");

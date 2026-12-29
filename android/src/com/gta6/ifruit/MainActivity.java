@@ -2281,7 +2281,7 @@ public final class MainActivity extends Activity implements MjpegStream.Listener
                         : "Recording on phone only · check secure pairing and PC relay";
                 copyStatus.announceForAccessibility(label);
             }
-            if (window > 0 && !notifiedCopyLimit && now() - recordingAt > window * 1000L) {
+            if (!notifiedCopyLimit && SourceCopy.pastLimit(window, now() - recordingAt)) {
                 notifiedCopyLimit = true;
                 copyStatus.announceForAccessibility("PC copy limit reached. Still recording on phone.");
             }

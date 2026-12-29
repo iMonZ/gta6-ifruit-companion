@@ -60,6 +60,14 @@ final class SourceCopy implements AutoCloseable {
         return "PC copy · " + ((left + 999) / 1000) + " s left";
     }
 
+    // The PC accepts a Stop at the exact deadline. A pending negotiation
+    // or failed start is not evidence that the user exceeded the limit.
+    static boolean pastLimit(int window, long elapsedMs) {
+        return window > 0 && elapsedMs > window * 1000L;
+    }
+
+    boolean pastLimit() { return pastLimit(seconds, recordedMs); }
+
     int windowSeconds() { return seconds; }
 
     void stopped(long elapsedMs) { recordedMs = elapsedMs; }
@@ -111,7 +119,7 @@ final class SourceCopy implements AutoCloseable {
 
     Frames open(long first, long last, ClipQueue.Anchor anchor) throws Exception {
         if (first < 0 || last - first < 250_000 || !start.get(4, TimeUnit.SECONDS)
-                || recordedMs > seconds * 1000L) throw new IOException("Outside capture window");
+                || pastLimit()) throw new IOException("Outside capture window");
         // The first network read can predate Record. Trim a stale leading
         // picture instead of losing an on-time Stop near the limit.
         long from = Math.max(first, last - seconds * 1_000_000L);

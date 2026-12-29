@@ -227,7 +227,16 @@ def exercise(f, port, code, local, apk, *, slow=False, extended=False, expired=F
             original, = saved() - before
             stamps = decode(original, 'phone-only')
             assert stamps[-1] >= 30 and not f.bad_auth
-            print('Expired PC limit preserved the longer phone recording')
+            # Build 57 also saved the original, but reported an ordinary
+            # deadline as a failed request. Require evidence from this process.
+            pid = shell('pidof', '-s', emulator.APP)
+            assert pid.isdigit()
+            logs = adb('logcat', '-d', '-b', 'main', '--pid=' + pid, '-v', 'raw',
+                       'iFruit:I', '*:S').decode()
+            assert 'Camera clip received=' in logs
+            assert 'PC copy failed stage=' not in logs
+            assert 'Camera copy recoveredUs=' not in logs
+            print('Expired PC limit preserved the longer phone recording without a copy error')
             return
         if hold:
             # Withhold an interior interval on the phone only so the two

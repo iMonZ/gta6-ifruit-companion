@@ -28,6 +28,7 @@ final class CameraClip {
         SAVED("Saved in Movies/iFruit"),
         COPIED("Saved both videos · compare them in Last clip"),
         ORIGINAL("Original saved · PC copy unavailable"),
+        LIMIT("Original saved · PC copy limit reached"),
         SKIPPED("Original saved · PC copy skipped"),
         PARTIAL("Low storage · clip saved in Movies/iFruit"),
         NO_SPACE("Storage low · no new clip was saved"),
@@ -162,8 +163,14 @@ final class CameraClip {
             store.publish(encoded);
             outcome = lowSpace ? Outcome.PARTIAL : Outcome.SAVED;
             if (copy != null && requested && !lowSpace) {
-                main.post(copying);
-                outcome = saveCopy(store);
+                // A normal long recording has no second transfer. Avoid
+                // offering Skip or announcing a download that cannot start.
+                if (copy.pastLimit()) {
+                    outcome = Outcome.LIMIT;
+                } else {
+                    main.post(copying);
+                    outcome = saveCopy(store);
+                }
             }
         } catch (LowStorage | TooShort stopped) {
             if (created && !store.draft.delete()) android.util.Log.w("iFruit", "Short draft retained");

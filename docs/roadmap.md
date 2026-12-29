@@ -63,6 +63,7 @@ Test the updated controller with live hand movement and mechanical volume keys. 
 | Saving and recovery | [Build 27](camera-pro.md#blocked-saves-and-finalization--build-27) passed an Android 16 media access denial, repeated save failure and forced stops on either side of the final MediaStore update. [Build 46](camera-recovery-46.md) recovered a renamed recording on both phones and the signed emulator with matching timestamps and decoded pictures. |
 | PC copy | The [build 34 PC copy](camera-source.md) tests a second recording from the game feed before Wi-Fi delivery. [Build 35](camera-budget.md) keeps a sample across the recording when memory fills and offers up to 60 seconds. [Build 36](camera-transfers.md) retained all eight requested copies in the completed live recording sweeps. The two Vodka copies on REDMAGIC were about 1.2 seconds shorter than the originals. |
 | Start and stop | [Build 37](camera-start.md) corrects the recording start when an old picture arrives after Record. [Build 38](camera-stop.md) can recover pictures still in transit at Stop for the optional PC copy. |
+| Long recordings | [Build 58 on stock Vodka](long-recording.md) checks the PC copy deadline, the saved phone video and movement in each minute. |
 | Camera bandwidth | [Build 57](camera-pack.md) removed repeated bytes from timed camera pictures and reconstructed 8,120 archived JPEGs exactly. Wi-Fi replay lowered average TCP data rate on both phones. Long pauses remain, so the feature is optional. |
 | Camera delivery | [Build 57 socket timing](camera-socket.md) measured 137 preview pauses across eight controlled recordings. The desktop usually saw slow acknowledgement progress while Android waited for bytes. The affected wireless hop remains unknown. |
 | Retry and progress | The [build 55 transfer test](camera-resume.md) recovered from a cut in the middle of a picture on both phones. The [live transfer checks](camera-resume-live.md) verified four interrupted copies on both runners and found 21 long gaps in the originals. The [build 56 progress display](camera-progress.md) shows the PC limit during recording, then the retry and save stages. |
@@ -72,7 +73,7 @@ Test the updated controller with live hand movement and mechanical volume keys. 
 
 **Still to verify**
 
-Check longer Vodka recordings, cold startup, installation on native Windows and feature parity across additional hosts. Keep Bogdy experimental and VIvidia unsupported until their results justify a change.
+Check longer recordings on additional Vodka hosts, cold startup, installation on native Windows and feature parity across additional hosts. Keep Bogdy experimental and VIvidia unsupported until their results justify a change.
 
 | Area | Evidence so far |
 | --- | --- |

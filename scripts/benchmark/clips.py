@@ -72,29 +72,35 @@ def match_recovery(original, recovered):
 
 def motion_pairs(stream, frames):
     """Count changes larger than three grayscale levels in 32x32 thumbnails."""
+    return sum(delta > 3 * 1024 for delta in thumbnail_deltas(stream, frames))
+
+
+def thumbnail_deltas(stream, frames):
+    """Yield the sum of absolute differences for each adjacent pair."""
     previous = None
-    changes = 0
     for _ in range(frames):
         image = stream.read(1024)
         if len(image) != 1024:
             raise ValueError("Missing or incomplete thumbnail")
         if previous is not None:
-            changes += sum(abs(a - b) for a, b in zip(previous, image)) > 3 * len(image)
+            yield sum(abs(a - b) for a, b in zip(previous, image))
         previous = image
     if stream.read(1):
         raise ValueError("Extra thumbnail data")
-    return changes
 
 
 def movement(path, frames):
+    return sum(delta > 3 * 1024 for delta in video_deltas(path, frames))
+
+
+def video_deltas(path, frames):
     cmd = ["ffmpeg", "-v", "error", "-xerror", "-threads", "2", "-i", path,
            "-vf", "scale=32:32", "-pix_fmt", "gray", "-enc_time_base", "demux",
            "-fps_mode", "passthrough", "-f", "rawvideo", "-"]
     with subprocess.Popen(cmd, stdout=subprocess.PIPE) as decoder:
-        changes = motion_pairs(decoder.stdout, frames)
+        yield from thumbnail_deltas(decoder.stdout, frames)
         if decoder.wait():
             raise ValueError("Could not decode thumbnails")
-        return changes
 
 
 if __name__ == "__main__":

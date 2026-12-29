@@ -1325,3 +1325,24 @@ python3 scripts/benchmark/pengvin_control.py "$LAB/session.json.gz" "$LAB/sessio
 ```
 
 Each point records host microseconds relative to the first USB probe, event number, route, detail and cumulative dropped events. In order, 1–10 denote exit request, validation, game tick, press, release, mode change, portrait watcher registration attempt, portrait pixels, compression start and JPEG publication. The private probe queues events without waiting for the file writer. A nonzero loss count invalidates the trace. Pressure samples contain relative sample start and end, followed by the game's cumulative memory and I/O “some” totals in microseconds. Blank cells indicate missing coverage.
+
+## Long Camera Pro recordings
+
+The [Vodka duration check](../../docs/long-recording.md) follows the phone recording through the optional PC copy deadline. Rebuild the published timing table and run the timeline tests.
+
+```sh
+python3 scripts/benchmark/long_recording.py docs/long-recording.json.gz /tmp/long-recording.csv
+cmp docs/long-recording.csv /tmp/long-recording.csv
+python3 -m unittest discover -s scripts/benchmark -p 'test_long_recording.py'
+```
+
+For a new test use a private profile with a copy of the save. Record the game camera on foot using a verified Wi-Fi connection and leave ADB port mappings empty. Enable the PC copy and extended window. Check the negotiated countdown, red Stop control, transition to phone-only recording, elapsed time after the deadline and final save result. Keep the view moving for at least three minutes. Check that exactly one new original belongs to the test app, verify its checksum against the pulled file and confirm Last clip remains available. Run a shorter control to check that a timely Stop can still produce two playable files.
+
+```sh
+python3 scripts/benchmark/long_recording.py "$LAB/times.json.gz" "$LAB/times.csv" \
+  --video Fold7 "$LAB/fold.mp4" --video REDMAGIC "$LAB/redmagic.mp4"
+```
+
+Use a fresh archive name and non-identifying labels. FFprobe checks the silent H.264 track, dimensions and timestamps. FFmpeg decodes every frame and checks the frame count before a second pass on 32 × 32 grayscale thumbnails. The archive contains each file's duration, relative picture timestamps in microseconds and one sum of absolute pixel differences per adjacent pair. It omits filenames, video, image hashes and device identifiers. Only pairs within the same interval count toward the motion check. The final interval includes any extra time spent stopping.
+
+To include an independent desktop subscriber, add `--desktop LABEL FRAMES.csv START_US END_US ROUTE` for each matching video when creating the archive. Use the same host monotonic clock for the replay start, replay end and arrivals. The CSV needs `arrival_us`, `route`, `published_us` and `bytes` for every JPEG. The command rejects an untagged or changed route during the replay. It retains elapsed arrival times, JPEG byte counts and the length of the replay. The desktop starts at the first scheduled pan. Phone timing starts at the first recorded frame. These are separate windows. They cannot give one-way network delay or establish that two subscribers received an identical frame.

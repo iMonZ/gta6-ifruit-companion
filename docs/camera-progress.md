@@ -7,7 +7,7 @@ Turn on [Also save a copy from the PC](camera-pro.md#save-a-second-video-from-th
 | Checking PC copy… | Wait for confirmation from the PC. |
 | PC copy · 28 s left | Stop before the countdown expires to request a second movie. The PC confirms a 30 or 60 second limit. |
 | Phone only · PC unavailable | Keep recording on your phone. Check secure pairing and the native relay before the next take. |
-| Phone only · PC limit reached | The original keeps recording. Stop when you’re ready to save it. |
+| Phone only · PC limit reached | The original keeps recording. Stop when you’re ready to save it. [Build 58](long-recording.md) confirms the save after you tap Stop. |
 | Original saved | Stay in Camera for the PC copy. **Skip copy** cancels the extra transfer and keeps the original. |
 | Reconnecting to PC… | Keep Camera open. The phone makes [one retry](camera-resume.md) while the live camera connection is available. |
 | PC copy resumed | Watch the percentage continue from the last complete picture. |
