@@ -1,10 +1,11 @@
 package com.gta6.ifruit;
 
+import static com.gta6.ifruit.ClipPolicy.PERIOD_US;
+
 /** A private recording lane. The live decoder continues to take only the newest JPEG. */
 final class ClipQueue {
     static final int CAPACITY = 12;
     private static final int MAX_BYTES = 384 * 1024;
-    private static final long PERIOD_US = 33_333;
 
     // A single blocked read can approach the socket timeout. A late picture
     // is useful in a movie even when a newer one is ready for the live view.
@@ -81,6 +82,29 @@ final class ClipQueue {
         return new Anchor(stamps[best], wallUs - arrivals[best] - PERIOD_US);
     }
 
+    // A manual Stop can overtake a burst still in transit. Only admit
+    // already-published pictures, using exactly the PC copy's clock margin.
+    // Freeze the original range and history for that independent request.
+    private static final long DRAIN_US = 1_000_000;
+    private long deadlineNs, cutoffUs, tailSource;
+    int tailFrames;
+    long stopSpanUs = -1;
+
+    synchronized void requestStop(long elapsedUs) {
+        if (closed || wallUs >= 0) return;
+        wallUs = elapsedUs;
+        stopSpanUs = lastUs;
+        Anchor end = anchor();
+        if (end == null || wallUs - lastUs < 2 * PERIOD_US) {
+            close();
+            return;
+        }
+        cutoffUs = end.source + end.elapsed;
+        tailSource = lastSource;
+        deadlineNs = System.nanoTime() + DRAIN_US * 1000;
+        notifyAll();
+    }
+
     static final class Sample {
         byte[] bytes = new byte[0];
         int length;
@@ -134,9 +158,20 @@ final class ClipQueue {
             close();
             return;
         }
+        long source = frame.publishedUs();
+        if (stopSpanUs >= 0) {
+            long mapped = startUs + (source - baseUs);
+            if (source < tailSource || source > cutoffUs || mapped > wallUs
+                    || elapsedUs - mapped > MAX_LATE_US || elapsedUs - wallUs >= DRAIN_US
+                    || System.nanoTime() - deadlineNs >= 0) {
+                close();
+                return;
+            }
+            if (source == tailSource) return;
+            tailSource = source;
+        }
         received++;
         long pts = elapsedUs;
-        long source = frame.publishedUs();
         if (source >= 0) {
             if (baseUs < 0) {
                 baseUs = source;
@@ -167,15 +202,7 @@ final class ClipQueue {
                 continuous = false;
                 calibrated = false;
             }
-            if (firstSource < 0) firstSource = source;
-            if (source < lastSource) continuous = false;
-            if (continuous && source > lastSource) {
-                stamps[nextStamp] = source;
-                arrivals[nextStamp] = elapsedUs;
-                nextStamp = (nextStamp + 1) % stamps.length;
-                history = Math.min(history + 1, stamps.length);
-            }
-            lastSource = source;
+            if (stopSpanUs < 0) remember(source, elapsedUs);
         } else {
             baseUs = -1;
             continuous = false;
@@ -184,6 +211,7 @@ final class ClipQueue {
         // Keep the 30 Hz phase through minor scheduling jitter. A slightly early
         // picture must not cost a full interval. Never manufacture duplicate frames.
         if (pts - lastUs < PERIOD_US / 2 || pts < dueUs - 5_000) return;
+        if (stopSpanUs >= 0) tailFrames++;
         lastUs = pts;
         dueUs = Math.max(dueUs + PERIOD_US, pts + PERIOD_US - 5_000);
         if (count == ring.length) {
@@ -202,9 +230,29 @@ final class ClipQueue {
         notifyAll();
     }
 
+    private void remember(long source, long elapsedUs) {
+        if (firstSource < 0) firstSource = source;
+        if (source < lastSource) continuous = false;
+        if (continuous && source > lastSource) {
+            stamps[nextStamp] = source;
+            arrivals[nextStamp] = elapsedUs;
+            nextStamp = (nextStamp + 1) % stamps.length;
+            history = Math.min(history + 1, stamps.length);
+        }
+        lastSource = source;
+    }
+
     // Return the previous slot only after the encoder has finished using it.
     synchronized Sample take(Sample spare) throws InterruptedException {
-        while (!closed && count == 0) wait();
+        while (!closed && count == 0) {
+            if (stopSpanUs < 0) {
+                wait();
+            } else {
+                long remaining = deadlineNs - System.nanoTime();
+                if (remaining <= 0) close();
+                else wait(remaining / 1_000_000, (int) (remaining % 1_000_000));
+            }
+        }
         if (count == 0) return null;
         Sample sample = ring[first];
         ring[first] = spare;

@@ -94,6 +94,33 @@ def summarize(rows, times, desktop, decisions):
                 max_arrival_us=max(arrivals, default=0), pauses=pauses)
 
 
+def manual_stop(rows, times, counters, desktop):
+    """Check build 59's manual Stop boundary against admitted samples and MP4 PTS."""
+    validate_samples(rows, counters, allow_heartbeat=True)
+    summarize(rows, times, desktop, [])
+    wall, stop, span = (counters[key] for key in ("wallUs", "stopSpanUs", "spanUs"))
+    if (counters["encoded"] != len(times) or abs(times[-1] - span) > 1000
+            or stop < 0 or wall < 0):
+        raise ValueError("Expected a complete manual recording")
+    selected = [(s, a, p) for s, a, p in rows if p >= 0]
+    after = [(s, a, p) for s, a, p in selected if p > stop]
+    if (len(after) != counters["tailFrames"]
+            or max((p for _, _, p in selected if p <= stop), default=0) != stop
+            or any(a > wall for _, a, p in selected if p <= stop)):
+        raise ValueError("Stop counter does not match selected samples")
+    if not after:
+        return dict(gained_us=0, late_us=0, matched=0)
+    # Use only arrivals known by Stop. The best recent offset gives an
+    # upper bound even if the recorder discarded an older timing sample.
+    offsets = [s - a for s, a, _ in rows if 33_333 < wall - a <= 3_500_000]
+    if (not offsets or after[-1][0] > max(offsets) + wall - 33_333
+            or after[-1][2] > wall or after[-1][1] >= wall + 1_000_000):
+        raise ValueError("Recovered picture outside the Stop window")
+    observed = set(desktop)
+    return dict(gained_us=after[-1][2] - stop, late_us=max(0, after[-1][1] - wall),
+                matched=sum(s in observed for s, _, _ in after))
+
+
 def pressure_windows(rows, desktop, arrivals, pressure):
     """Bracket publication intervals by host PSI samples on the observer clock."""
     if len(desktop) != len(arrivals) or len(pressure) < 2:
@@ -153,10 +180,18 @@ def verify(run, clips=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("evidence", type=Path)
-    parser.add_argument("--clips", type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--clips", type=Path)
+    mode.add_argument("--manual-stop", action="store_true", help="Verify manual Stop timing evidence")
     args = parser.parse_args()
     trials = json.loads(gzip.decompress(args.evidence.read_bytes()))
     if not trials:
         parser.error("Empty evidence")
     for trial in trials:
-        print(trial["runner"], trial["handset"], trial["take"], json.dumps(verify(trial, args.clips)))
+        if args.manual_stop:
+            metrics = manual_stop(trial["rows"], trial["times"], trial["counters"], trial["desktop"])
+            if trial["build"] >= 60 and abs(trial["final_us"] - 33_333) > 1000:
+                raise ValueError("Unexpected MP4 final sample duration")
+            print(trial["build"], trial["trial"], trial["phone"], json.dumps(metrics))
+        else:
+            print(trial["runner"], trial["handset"], trial["take"], json.dumps(verify(trial, args.clips)))

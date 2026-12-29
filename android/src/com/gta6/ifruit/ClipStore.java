@@ -205,6 +205,10 @@ final class ClipStore {
                 info.set(0, reader.length, reader.time, reader.key ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0);
                 mux.writeSampleData(track, ByteBuffer.wrap(reader.data, 0, reader.length), info);
             }
+            // Without an explicit end time the MP4 muxer repeats the previous
+            // interval, including any delivery stall, on the final picture.
+            info.set(0, 0, reader.time + ClipPolicy.PERIOD_US, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+            mux.writeSampleData(track, ByteBuffer.wrap(reader.data), info);
             mux.stop();
         } finally {
             mux.release();

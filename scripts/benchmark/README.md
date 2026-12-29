@@ -1079,6 +1079,16 @@ python3 scripts/benchmark/record_timeline.py docs/camera-timeline.json.gz --clip
 python3 scripts/benchmark/record_timeline.py docs/camera-timeline-followup.json.gz
 ```
 
+To audit [manual Stop](../../docs/camera-phone-stop.md), use the numeric evidence from the paired phone runs.
+
+```sh
+python3 scripts/benchmark/record_timeline.py docs/camera-phone-stop.json.gz --manual-stop
+```
+
+For a new trial, retain the integer clip counters, the selected route’s publication times from the desktop observer in ascending order, the decoded MP4 packet timestamps in microseconds, and the final packet duration. Pass the probe batches through `read_samples(..., allow_heartbeat=True)`. Normalize the desktop and phone source stamps with the same offset. Leave the phone arrival and encoder clocks relative to Record. A repeated timestamp is valid only on an unselected heartbeat.
+
+`stopSpanUs` is the last admitted presentation time when the user pressed Stop, or −1 for an automatic finish. `tailFrames` counts later admissions. The audit compares their timestamps with the packet times, the best observed source offset before Stop, and the one-second receive deadline. It reports the gain in presentation time, how late the final read completed and how many recovered publications the desktop also saw. Run `python3 scripts/benchmark/clips.py --motion <file.mp4>` separately to check the video itself. The numeric file contains no pictures.
+
 For optional Linux memory measurements, record the monotonic time and the cumulative `full total` microseconds from `/proc/pressure/memory` and the game process group's `memory.pressure` at about 100 ms intervals. Store each series as `[time, cumulative]` pairs under `pressure.system` and `pressure.game`. Subtract the first cumulative value of each series. For sample times and the aligned `observer_us` list use the first nonzero-stamped picture's local arrival as the common origin. Include only windows fully bracketed by samples. Windows can overlap.
 
 A phone read interval includes time spent waiting for data and buffering. A relay selection can still wait for a write. Neither measures one-way Wi-Fi latency. The opening picture has no measured source time. For later gaps the analyzer reports the intervening pictures, including those observed only on the desktop. It leaves missing relay decisions unattributed.

@@ -93,7 +93,7 @@ final class CameraClip {
     void manualStop(long elapsedMs) {
         if (copy != null) copy.stopped(elapsedMs);
         requested = true;
-        stop();
+        source.requestStop(queue);
     }
 
     void cancelCopy() {
@@ -223,7 +223,7 @@ final class CameraClip {
         MediaFormat format = MediaFormat.createVideoFormat("video/avc", SIDE, SIDE);
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         format.setInteger(MediaFormat.KEY_BIT_RATE, 3_000_000);
-        format.setInteger(MediaFormat.KEY_FRAME_RATE, 30);
+        format.setInteger(MediaFormat.KEY_FRAME_RATE, ClipPolicy.FPS);
         format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
         format.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0);
         MediaCodec codec = MediaCodec.createEncoderByType("video/avc");
@@ -278,6 +278,7 @@ final class CameraClip {
                         + " handoffsOver100ms=" + queue.slowHandoffs
                         + " wallUs=" + queue.wallUs + " spanUs=" + (output.last - output.first)
                         + " firstReadUs=" + queue.firstReadUs + " firstMappedUs=" + queue.firstMappedUs
+                        + " stopSpanUs=" + queue.stopSpanUs + " tailFrames=" + queue.tailFrames
                         + " beforeStart=" + queue.beforeStart + " correctedUs=" + queue.correctedUs);
                 return low;
             }

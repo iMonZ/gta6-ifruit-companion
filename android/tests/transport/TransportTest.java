@@ -672,6 +672,56 @@ public final class TransportTest {
         assert q.timed == 3;
     }
 
+    private static ClipQueue stalledClip() {
+        ClipQueue q = new ClipQueue(49);
+        // First read took 10 ms. The last picture at Stop is already 820 ms old.
+        for (long pts : new long[]{40_000, 4_200_000, 5_170_000})
+            q.offer(cameraFrame(17_000_000 + pts), pts + 10_000);
+        q.requestStop(6_000_000);
+        return q;
+    }
+
+    private static void delayedStop() throws Exception {
+        ClipQueue q = stalledClip();
+        // Complete the last read after Stop, then receive a queued burst.
+        for (long pts : new long[]{5_400_000, 5_400_000, 5_700_000, 5_950_000, 5_960_000, 6_100_000})
+            q.offer(cameraFrame(17_000_000 + pts), 6_550_000);
+        ClipQueue.Sample slot = new ClipQueue.Sample();
+        for (long pts : new long[]{50_000, 4_210_000, 5_180_000, 5_410_000, 5_710_000, 5_960_000}) {
+            slot = q.take(slot);
+            assert slot != null && slot.ptsUs == pts;
+        }
+        assert q.take(slot) == null && q.tailFrames == 3 && q.wallUs == 6_000_000;
+        // Freeze the PC copy request at the original Stop boundary.
+        assert q.lastSource == 22_170_000 && q.anchor().limit(q.firstSource, q.lastSource, 30) == 22_956_667;
+
+        for (int reason = 0; reason < 6; reason++) {
+            q = stalledClip();
+            MjpegStream.Jpeg frame = cameraFrame(22_700_000);
+            if (reason == 0) frame.bytes[18] = '2'; // changed route
+            if (reason == 1) frame = cameraFrame(-1);
+            if (reason == 2) frame = cameraFrame(22_100_000); // clock went backwards
+            if (reason == 3) frame = cameraFrame(22_956_668); // exceeds conservative cutoff by 1 us
+            if (reason == 4) q.close(); // disconnect
+            q.offer(frame, reason == 5 ? 7_000_001 : 6_100_000);
+            q.offer(cameraFrame(22_800_000), 6_200_000);
+            assert q.sampled == 3 && q.tailFrames == 0 : reason;
+        }
+        for (long last : new long[]{-1, 5_990_000}) {
+            q = new ClipQueue(49);
+            q.offer(cameraFrame(40_000), 40_000);
+            q.offer(cameraFrame(last), 5_990_000);
+            q.requestStop(6_000_000);
+            q.offer(cameraFrame(6_020_000), 6_020_000);
+            assert q.received == 2;
+        }
+        // A silent socket must never wedge the encoder, even with no further read.
+        q = stalledClip();
+        long start = System.nanoTime();
+        while ((slot = q.take(new ClipQueue.Sample())) != null) { }
+        assert System.nanoTime() - start < 2_000_000_000L;
+    }
+
     private static void cameraStopClock() throws Exception {
         ClipQueue q = new ClipQueue(49);
         q.offer(cameraFrame(10_000), 30_000);
@@ -1763,6 +1813,7 @@ public final class TransportTest {
         delayedCameraPictures();
         cameraStartClock();
         cameraStopClock();
+        delayedStop();
         clipBurst();
         assert body(CHUNKED + "2;ext=1\r\n{}\r\n0\r\nTrailer: ok\r\n\r\n").equals("{}");
         reject(() -> body("HTTP/1.1 200 OK\r\nContent-Length: 100000\r\n\r\n" + "a".repeat(100000)));

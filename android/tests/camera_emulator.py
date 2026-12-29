@@ -56,6 +56,10 @@ def decode(path, label):
         assert (stream['codec_name'], stream['width'], stream['height']) == ('h264', 512, 512)
         stamps = [float(p['pts_time']) for p in metadata['packets']]
         assert stamps[0] == 0 and stamps[-1] >= 1.0 and all(b > a for a, b in zip(stamps, stamps[1:])), stamps
+        if label in ('manual', 'delayed-stop', 'route-change', 'background'):
+            # A long previous interval must not turn into a frozen last frame.
+            final = float(metadata['packets'][-1]['duration_time'])
+            assert abs(final - 1 / 30) < .001, (label, final)
         if label in ('manual', 'route-change'):
             # Missed draws may skip ticks, but arrival jitter must not shift the host timeline.
             gaps = [b - a for a, b in zip(stamps[1:], stamps[2:])]
@@ -571,6 +575,9 @@ def exercise(f, port, code, local, apk, *, storage=False, interruption=False, de
     skip = threading.Event()
     delay = threading.Event()
     caught_up = threading.Event()
+    hold_tail = threading.Event()
+    held = threading.Event()
+    release_tail = threading.Event()
 
     def animate():
         i = 0
@@ -583,6 +590,12 @@ def exercise(f, port, code, local, apk, *, storage=False, interruption=False, de
                 if done.wait(1.28):
                     break
                 recovering = 8
+            if hold_tail.is_set():
+                hold_tail.clear()
+                held.set()
+                if not release_tail.wait(4):
+                    return
+                recovering = 5
             if recovering:
                 i += 2  # 240 ms of source time per 80 ms of delivery
                 recovering -= 1
@@ -644,6 +657,27 @@ def exercise(f, port, code, local, apk, *, storage=False, interruption=False, de
         choose('done')
         choose('close')
         wait_for(lambda: 'camRecord' in views())
+        # Freeze the source before Stop, then release previously published
+        # pictures only after the Android input command has returned.
+        before = saved()
+        tap(buttons['camRecord'])
+        time.sleep(1.6)
+        caught_up.clear()
+        hold_tail.set()
+        assert held.wait(2)
+        time.sleep(.8)
+        shell('input keyevent KEYCODE_VOLUME_DOWN')
+        release_tail.set()
+        assert caught_up.wait(3)
+        wait_for(lambda: len(saved() - before) == 1)
+        path, = saved() - before
+        stamps = decode(path, 'delayed-stop')
+        log = shell("logcat -d -s iFruit:I | grep 'Camera clip received=' | tail -1")
+        stats = {k: int(v) for k, v in re.findall(r'(\w+)=(-?\d+)', log)}
+        assert stats['tailFrames'] >= 2 and stats['overflow'] == 0, stats
+        assert stats['stopSpanUs'] + 400_000 <= stats['spanUs'] <= stats['wallUs'], stats
+        assert abs(stamps[-1] * 1e6 - stats['spanUs']) <= 1000, stats
+        print('Recovered delayed pictures after Stop within the original time window')
         before = saved()
         shell('input keyevent --longpress KEYCODE_VOLUME_DOWN')
         time.sleep(1.4)

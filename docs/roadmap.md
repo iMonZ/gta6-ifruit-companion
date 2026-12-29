@@ -48,7 +48,7 @@ Repeat the physical fold transition during gameplay, calibrate speed independent
 
 **Still to verify**
 
-Test the updated controller with live hand movement and mechanical volume keys. Check device-specific access restrictions and longer runs on additional drivers. Investigate delivery stalls under Wi-Fi congestion and the short paired recordings in the [Camera stall tests](camera-render-gap.md).
+Test the updated controller with live hand movement and mechanical volume keys. Check device-specific access restrictions and longer runs on additional drivers. Trace per-viewer delivery during the remaining [paired recording gaps](camera-phone-stop.md). Repeat longer takes on PengVIn and Vodka with the signed packages.
 
 | Area | Evidence so far |
 | --- | --- |

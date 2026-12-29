@@ -3,6 +3,8 @@ package com.gta6.ifruit;
 /** A video belongs to one displayed camera, including on unscoped Vodka input. */
 final class ClipPolicy {
     static final int SIDE = 512;
+    static final int FPS = 30;
+    static final long PERIOD_US = 1_000_000L / FPS;
     static final long RESERVE = 64L * 1024 * 1024;
 
     // After a manual Stop the transfer contains only pictures already captured.

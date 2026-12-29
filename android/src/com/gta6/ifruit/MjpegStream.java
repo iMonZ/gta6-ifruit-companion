@@ -195,9 +195,13 @@ public final class MjpegStream implements Runnable {
             recording = queue;
         }
 
+        synchronized void requestStop(ClipQueue queue) {
+            if (recording == queue) queue.requestStop((System.nanoTime() - recordingStart) / 1000);
+        }
+
         synchronized void detach(ClipQueue queue) {
             if (recording == queue) {
-                queue.wallUs = (System.nanoTime() - recordingStart) / 1000;
+                if (queue.wallUs < 0) queue.wallUs = (System.nanoTime() - recordingStart) / 1000;
                 recording = null;
             }
             queue.close();

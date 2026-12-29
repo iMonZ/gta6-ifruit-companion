@@ -2,7 +2,7 @@
 
 Use the in-game phone camera on your Android handset. The app records the moving game picture. It never opens the handset camera or microphone. The preview saves silent H.264 video at 512 × 512. The available detail and motion depend on the game's viewfinder and stream.
 
-**Recording with two phones at once** can leave the saved movie shorter than the timer. In the [six-second tests on stock Vodka and Bogdy](camera-render-gap.md), some paired recordings lost up to 0.8 seconds. For an important shot, use one phone and review the clip after saving.
+**After you tap Stop**, keep Camera open until the save finishes. Android can spend up to one extra second receiving [pictures from before Stop](camera-phone-stop.md). The recording timer stops immediately. A weak connection or a pause in the game can still leave a gap. For an important shot, try one phone first and review the ending in **Last clip**.
 
 ## Make your first clip
 

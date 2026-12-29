@@ -21,6 +21,27 @@ class TimelineTests(unittest.TestCase):
         self.assertEqual(out["relay_matches"], 1)
         self.assertEqual(out["pauses"], [])
 
+    def test_stop_checks_cutoff_and_real_packet_times(self):
+        from record_timeline import manual_stop
+        rows = [(8_000_000, 30_000, 30_000), (9_000_000, 1_040_000, 1_030_000),
+                (9_200_000, 1_700_000, -1), (9_800_000, 2_050_000, 1_830_000)]
+        times = [0, 30_000, 1_030_000, 1_830_000]
+        counts = dict(received=4, timed=4, beforeStart=0, overflow=0, sampled=3, encoded=4,
+                      wallUs=2_000_000, spanUs=1_830_000, stopSpanUs=1_030_000, tailFrames=1)
+        result = manual_stop(rows, times, counts, [8_000_000, 9_800_000])
+        self.assertEqual(result, dict(gained_us=800_000, late_us=50_000, matched=1))
+        self.assertEqual(manual_stop(rows, times, dict(counts, wallUs=2_100_000,
+                         stopSpanUs=1_830_000, tailFrames=0), [])['gained_us'], 0)
+        for changed in [dict(stopSpanUs=-1), dict(stopSpanUs=30_000), dict(tailFrames=0),
+                        dict(spanUs=1_840_000), dict(overflow=1), dict(wallUs=1_830_000)]:
+            with self.assertRaises(ValueError):
+                manual_stop(rows, times, counts | changed, [])
+        for last in [(9_950_000, 2_050_000, 1_830_000), (9_800_000, 3_000_000, 1_830_000)]:
+            with self.assertRaises(ValueError):
+                manual_stop(rows[:-1] + [last], times, counts, [])
+        with self.assertRaises(ValueError):
+            manual_stop(rows, [0, 30_000, 1_300_000, 1_830_000], counts, [])
+
     def test_missing_batch_repeated_route_overflow_and_wrong_clock(self):
         for lines in [self.lines[:2], self.lines * 2, self.lines + ["samples 7 3 40 123"],
                       [*self.lines[:2], "samples 7 2 30 99 30000"]]:
