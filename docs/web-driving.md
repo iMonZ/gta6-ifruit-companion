@@ -39,4 +39,4 @@ The two local package runs in UTC and Pacific/Honolulu produced identical checks
 | Managed Linux relay | `d580c55a6c52f62dce98e22424c3f7d7768e6df12616515825ed740315b34cca` |
 | Vodka VISE archive | `2172296992ea2bc3573256d164e744c72739b258c751bc148af5bd9ddff50450` |
 
-We checked one completed live sequence per runner. The browser sizes simulate narrow and wide displays. Physical handsets, hinge transitions, mobile browser sleep, screen-reader announcements, Safari, Firefox, Bogdy and a Windows desktop remain unverified for this browser feature. The [Android app checks](drive-fold.md) cover a different client.
+The checksums and coverage above describe the original dashboard test. See [browser video recovery](browser-video.md) for subsequent builds and Firefox and WebKit checks. We checked one completed live sequence per runner. The browser sizes simulate narrow and wide displays. Physical handsets, hinge transitions, mobile browser sleep, screen-reader announcements, Safari, Firefox, Bogdy and a Windows desktop were outside the original route test. The [Android app checks](drive-fold.md) cover a different client.

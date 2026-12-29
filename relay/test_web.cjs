@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const html = readFileSync(__dirname + '/ifruit-relay.py', 'utf8');
 const source = html.split('<script>')[1].split('</script>')[0];
 
-function page(onRequest) {
+function page(onRequest, browser = {}) {
   const storage = new Map([['ifruit_t','fixture'],['ifruit_pin','fixture']]);
   const ids = {}, timers = new Map(), sent = [], requests = [], streams = [];
   let ws, now = 0, seq = 0;
@@ -68,7 +68,7 @@ function page(onRequest) {
       if (response) return response;
       return {ok:true, json:async () => ({phone_visible:true})};
     },
-    AbortSignal, performance:{now:() => now}, setTimeout:schedule,
+    ...browser, AbortSignal, performance:{now:() => now}, setTimeout:schedule,
     clearTimeout:id => timers.delete(id), requestAnimationFrame:cb => schedule(cb, 16)
   });
   function message(value) { ws.onmessage({data:JSON.stringify(value)}); }
@@ -99,12 +99,12 @@ test('video recovers with a live socket, backs off and drops old retries on re-p
   screen.onerror();
   assert.ok(screen.hidden && p.ids.handle.hidden && p.ids['cam-bar'].hidden);
   await p.advance(350);
-  assert.equal(p.streams.length, 2);
+  assert.equal(p.streams.filter(Boolean).length, 2);
   screen.onerror();
   await p.advance(699);
-  assert.equal(p.streams.length, 2);
+  assert.equal(p.streams.filter(Boolean).length, 2);
   await p.advance(1);
-  assert.equal(p.streams.length, 3);
+  assert.equal(p.streams.filter(Boolean).length, 3);
   screen.onload();
   assert.ok(!screen.hidden && !p.ids.handle.hidden);
   const oldError = screen.onerror;
@@ -115,7 +115,7 @@ test('video recovers with a live socket, backs off and drops old retries on re-p
   await p.ids['setup-form'].submit({preventDefault() {}});
   oldError();
   await p.advance(1000);
-  assert.equal(p.streams.length, 4);
+  assert.equal(p.streams.filter(Boolean).length, 4);
   assert.match(p.streams.at(-1), /replacement/);
 });
 
@@ -1341,4 +1341,90 @@ test('HTTP drive readings survive failed socket retries and expire against the r
   resolve({ok:true,json:async()=>({drive:trip})});
   await pending;
   assert.ok(q.ids.drive.hidden);
+});
+
+test('socket idle checks accept pong, recover from silence and stop on forget', async () => {
+  const p = page();
+  p.open();
+  await p.advance(4000);
+  assert.deepEqual(p.sent, [{t:'ping'}]);
+  p.message({t:'pong'});
+  await p.advance(3999);
+  assert.equal(p.sent.length, 1);
+  await p.advance(2001);
+  await p.advance(1500);
+  assert.equal(p.requests.length, 1);
+  assert.equal(p.requests[0].url, '/api/status');
+  p.open();
+  p.ids['btn-forget'].click();
+  await p.advance(10000);
+  assert.equal(p.requests.length, 1);
+  assert.equal(p.sent.length, 2);
+});
+
+function part(bytes) {
+  return Buffer.concat([Buffer.from('--frame\r\nContent-Type: image/jpeg\r\nContent-Length: '+bytes.length+'\r\n\r\n'),
+    bytes, Buffer.from('\r\n')]);
+}
+
+test('jpeg-v1 handles every split, multiple frames, and a stationary last frame', () => {
+  const makeReader = vm.runInNewContext(source.slice(source.indexOf('function jpegReader('),
+    source.indexOf('async function readVideo(')) + '\njpegReader');
+  const first = Buffer.from([255,216,13,10,45,45,255,217]), last = Buffer.from([42]);
+  const bytes = Buffer.concat([Buffer.from('\r\n'), part(first), part(last).subarray(0,-2)]);
+  for (let i = 0; i <= bytes.length; ++i) {
+    const seen = [];
+    const read = makeReader(b => seen.push(Buffer.from(b)));
+    read(bytes.subarray(0,i));
+    read(bytes.subarray(i));
+    assert.deepEqual(seen,[first,last]);
+  }
+  for (const length of ['0','-1','4194305','1.2','1\r\nContent-Length: 2']) {
+    assert.throws(() => makeReader(()=>{})(Buffer.from(
+      '--frame\r\nContent-Type: image/jpeg\r\nContent-Length: '+length+'\r\n\r\n')), /Invalid frame/);
+  }
+  assert.throws(() => makeReader(()=>{})(Buffer.alloc(257)), /Oversized/);
+});
+
+test('slow browser decodes skip superseded pictures and revoke all blob URLs on EOF and forget', async () => {
+  const revoked=[], signals=[], bodies=[];
+  const p = page(null, {
+    AbortController, ReadableStream, Blob,
+    URL:{createObjectURL:blob=>'blob:'+blob.size,revokeObjectURL:url=>revoked.push(url)},
+    fetch:async (url, {signal,headers})=>{
+      assert.equal(url,'/stream');
+      assert.equal(headers.Accept,'application/octet-stream');
+      assert.equal(headers.Authorization,'Bearer fixture:fixture');
+      signals.push(signal);
+      return {ok:true,body:new ReadableStream({start(controller){bodies.push(controller)}})};
+    }
+  });
+  const tick = () => new Promise(setImmediate);
+  bodies[0].enqueue(Buffer.concat([1,2,3].map(n=>part(Buffer.alloc(n)))));
+  await tick();
+  assert.deepEqual(p.streams,['blob:1']);
+  p.open();
+  assert.deepEqual(p.streams,['blob:1','blob:3']);
+  p.ids.screen.pointerdown(first);
+  bodies[0].close();
+  await tick();
+  p.ids.screen.pointerup(first);
+  assert.deepEqual(p.sent, [
+    {t:'touch', x:.25, y:.25, down:1},
+    {t:'touch', x:.25, y:.25, down:0, cancel:1}
+  ]);
+  assert(signals[0].aborted && p.ids.screen.hidden);
+  assert.deepEqual(revoked,['blob:1','blob:3']);
+  await p.advance(350);
+  bodies[1].enqueue(part(Buffer.alloc(4)));
+  await tick();
+  const stale = p.ids.screen.onload;
+  p.ids['btn-forget'].click();
+  stale();
+  bodies[1].close();
+  await tick();
+  await p.advance(8000);
+  assert(signals[1].aborted && p.ids.screen.hidden);
+  assert.deepEqual(revoked,['blob:1','blob:3','blob:4']);
+  assert.equal(signals.length,2);
 });

@@ -461,3 +461,36 @@ func TestDesktopTicketOwnership(t *testing.T) {
 	issue("/qr")
 	status("/state", web, true, false)
 }
+
+func TestBrowserVideoMediaType(t *testing.T) {
+	const mime = "multipart/x-mixed-replace; boundary=frame"
+	game := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", mime)
+		w.Header().Set("X-iFruit-Framing", "jpeg-v1")
+		w.Write(testPart(3))
+	}))
+	defer game.Close()
+	s := new(relay)
+	proxy := httptest.NewUnstartedServer(s)
+	s.public = proxy.Listener.Addr().String()
+	s.connect("tcp4", game.Listener.Addr().String())
+	proxy.Start()
+	defer proxy.Close()
+	for accept, want := range map[string]string{
+		"multipart/x-mixed-replace": mime,
+		"*/*":                       mime,
+		"application/octet-stream":  "application/octet-stream",
+	} {
+		req, _ := http.NewRequest("GET", proxy.URL+"/stream", nil)
+		req.Header.Set("Accept", accept)
+		res, err := (&http.Client{Timeout: 3 * time.Second}).Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := io.ReadAll(res.Body)
+		res.Body.Close()
+		if err != nil || res.Header.Get("Content-Type") != want || string(b) != string(testPart(3)) {
+			t.Fatalf("Accept %s: got %s, %d bytes, %v", accept, res.Header.Get("Content-Type"), len(b), err)
+		}
+	}
+}

@@ -443,6 +443,10 @@ func (s *relay) connect(network, address string) {
 			p.Out.Host = host
 		},
 		ModifyResponse: func(resp *http.Response) error {
+			// WebKit cannot fetch multipart responses as a readable byte stream.
+			if resp.StatusCode == http.StatusOK && resp.Request.URL.Path == "/stream" && resp.Request.Header.Get("Accept") == "application/octet-stream" {
+				resp.Header.Set("Content-Type", "application/octet-stream")
+			}
 			if resp.StatusCode == http.StatusOK && resp.Request.URL.Path == "/stream" && resp.Header.Get("X-iFruit-Framing") == "jpeg-v1" {
 				// Limit bytes already queued in the kernel as well as pending JPEGs.
 				camera := resp.Request.Header.Get("X-iFruit-Camera-Timing") == "1"

@@ -110,7 +110,7 @@ PWA_ICON_SVG = (
     b'</svg>'
 )
 
-WEB_COMPANION_HTML = """<!doctype html>
+WEB_COMPANION_HTML = r"""<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -460,8 +460,8 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
     }
     history.replaceState(null, '', '/');
   }
-  let ws = null, wsTimer = null, pollTimer = null, pollGeneration = 0;
-  let streamLive = false, streaming = false, retryTimer = null, retryDelay = 350;
+  let ws = null, wsTimer = null, heartbeat = null, pollTimer = null, pollGeneration = 0;
+  let streamLive = false, video = null, retryTimer = null, retryDelay = 350;
   let noticeTimer;
   function declined(reason) {
     const messages = new Map([
@@ -568,39 +568,131 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
       }
     });
   };
-  function ensureStream() {
-    if (!creds.t || streaming || retryTimer !== null) return;
-    streaming = true;
-    const owner = creds;
-    screen.onload = () => {
-      if (owner !== creds) return;
-      retryDelay = 350;
-      if (!streamLive) {
-        streamLive = true;
-        renderStatus();
+  // Both relays normalize jpeg-v1. Consume each exact length immediately,
+  // including a final static frame with no following boundary.
+  function jpegReader(publish) {
+    let header = '', jpeg = null, used = 0;
+    return bytes => {
+      let i = 0;
+      while (i < bytes.length) {
+        if (!jpeg) {
+          header += String.fromCharCode(bytes[i++]);
+          if (header === '\r\n') header = '';
+          if (header.length > 256) throw Error('Oversized frame header');
+          if (!header.endsWith('\r\n\r\n')) continue;
+          const match = /^--frame\r\nContent-Type: image\/jpeg\r\nContent-Length: ([0-9]+)\r\n\r\n$/i.exec(header);
+          const size = Number(match?.[1]);
+          if (!size || size > 4 * 1024 * 1024) throw Error('Invalid frame');
+          header = '';
+          jpeg = new Uint8Array(size);
+          used = 0;
+        }
+        const count = Math.min(bytes.length - i, jpeg.length - used);
+        jpeg.set(bytes.subarray(i, i + count), used);
+        used += count;
+        i += count;
+        if (used === jpeg.length) {
+          publish(jpeg);
+          jpeg = null;
+        }
       }
     };
-    screen.onerror = () => {
-      if (owner !== creds || retryTimer !== null) return;
+  }
+  async function readVideo(signal, publish) {
+    // WebKit rejects multipart fetches. Ask for the same bytes as binary.
+    const r = await fetch('/stream', {headers:{...authHeaders(), Accept:'application/octet-stream'}, signal});
+    if (!r.ok) throw Error('Video unavailable');
+    const reader = r.body.getReader(), consume = jpegReader(publish);
+    for (;;) {
+      const {done, value} = await reader.read();
+      if (done || signal.aborted) return;
+      consume(value);
+    }
+  }
+  function stopVideo() {
+    const old = video;
+    video = null;
+    streamLive = false;
+    screen.onload = screen.onerror = null;
+    if (old) {
+      clearTimeout(old.timer);
+      old.controller?.abort();
+      screen.removeAttribute('src');
+      if (old.url) URL.revokeObjectURL(old.url);
+    }
+  }
+  function ensureStream() {
+    if (!creds.t || video || retryTimer !== null) return;
+    const owner = creds, session = video = {last:performance.now()};
+    function lost() {
+      if (session !== video) return;
       cancelTouches();
-      streaming = streamLive = false;
+      stopVideo();
       retryTimer = setTimeout(() => {
         retryTimer = null;
         if (owner === creds) ensureStream();
       }, retryDelay);
       retryDelay = Math.min(5000, retryDelay * 2);
       renderStatus();
+    }
+    // Keep only the latest waiting frame while the browser decodes one.
+    function display(bytes) {
+      if (session !== video) return;
+      if (session.url) { session.next = bytes; return; }
+      session.url = URL.createObjectURL(new Blob([bytes], {type:'image/jpeg'}));
+      screen.src = session.url;
+    }
+    screen.onload = () => {
+      if (session !== video) return;
+      if (session.url) URL.revokeObjectURL(session.url);
+      session.url = null;
+      session.last = performance.now();
+      retryDelay = 350;
+      if (!streamLive) {
+        streamLive = true;
+        renderStatus();
+      }
+      const next = session.next;
+      session.next = null;
+      if (next) display(next);
     };
-    screen.src = `/stream?${qs()}&r=${Date.now()}`;
+    screen.onerror = lost;
+    if (typeof ReadableStream === 'undefined' || typeof AbortController === 'undefined') {
+      screen.src = '/stream?' + qs() + '&r=' + Date.now();
+      return;
+    }
+    session.controller = new AbortController();
+    // An <img> multipart stream can finish without firing error or load.
+    readVideo(session.controller.signal, display).then(lost, lost);
+    // During a silent half-open connection only restart if the game is
+    // publishing new pictures. A static phone can be silent indefinitely.
+    async function checkVideo() {
+      const stamp = session.last;
+      if (st.phone_visible && !document.hidden && performance.now() - stamp >= 3500) {
+        try {
+          const r = await fetch('/api/status', {headers:authHeaders(), signal:AbortSignal.timeout?.(3000)});
+          const sample = r.ok && await r.json();
+          if (session !== video) return;
+          if (st.phone_visible && sample.phone_visible && stamp === session.last && Number.isFinite(sample.frames)) {
+            if (session.probe === stamp && sample.frames > session.frames) return lost();
+            session.probe = stamp;
+            session.frames = sample.frames;
+          }
+        } catch {}
+      }
+      if (session === video) session.timer = setTimeout(checkVideo, 1500);
+    }
+    session.timer = setTimeout(checkVideo, 3500);
   }
   function changePairing(t, pin) {
     cancelTouches();
     stopPoll();
     clearTimeout(wsTimer);
+    clearTimeout(heartbeat);
     clearTimeout(retryTimer);
     retryTimer = null;
     retryDelay = 350;
-    streaming = streamLive = false;
+    stopVideo();
     clearDrive();
     st = {phone_visible:false, camera:false, stream_fps:60, jpeg_quality:62};
     renderStatus();
@@ -724,6 +816,7 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
     if (!creds.t) { setup.classList.remove('hidden'); return; }
     if (!retrying) setup.classList.add('hidden');
     ensureStream();
+    clearTimeout(heartbeat);
     if (ws) {
       ws.onopen = ws.onmessage = ws.onclose = null;
       ws.close();
@@ -736,16 +829,37 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
     };
     try { ws = new WebSocket(`${proto}//${location.host}/api/ws?${qs()}`); }
     catch { ws = null; retry(); return; }
+    // The game sends changes, not periodic snapshots. A quiet socket
+    // deserves a ping before we switch to HTTP and retry the upgrade.
     let opened = false;
-    ws.onopen = () => { opened = true; stopPoll(); ensureStream(); };
+    const socket = ws;
+    function armHeartbeat() {
+      clearTimeout(heartbeat);
+      heartbeat = setTimeout(() => {
+        if (ws !== socket || socket.readyState !== 1) return;
+        heartbeat = setTimeout(() => {
+          if (ws !== socket) return;
+          // Closing a half-open TCP socket can itself take many seconds.
+          socket.onopen = socket.onmessage = socket.onclose = null;
+          ws = null;
+          disconnected();
+          socket.close();
+        }, 2000);
+        send({t:'ping'});
+      }, 4000);
+    }
+    ws.onopen = () => { opened = true; stopPoll(); ensureStream(); armHeartbeat(); };
     ws.onmessage = ev => {
+      armHeartbeat();
       try {
         const msg = JSON.parse(ev.data);
         if (msg.t === 'status') applyStatus(msg, ev.timeStamp > 0 ? Math.max(0, performance.now() - ev.timeStamp) : 0);
         else if (msg.t === 'error') declined(msg.error);
       } catch {}
     };
-    ws.onclose = () => {
+    ws.onclose = disconnected;
+    function disconnected() {
+      clearTimeout(heartbeat);
       // A failed upgrade must not discard a fresh HTTP fallback reading.
       if (opened) clearDrive();
       if (!httpContact) {
@@ -754,7 +868,7 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
         cancelTouches();
       }
       retry();
-    };
+    }
     schedulePoll();
   }
   function norm(ev) {
@@ -1167,13 +1281,12 @@ input{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--borde
     cancelTouches();
     stopPoll();
     clearTimeout(wsTimer);
+    clearTimeout(heartbeat);
     clearTimeout(retryTimer);
     retryTimer = null;
-    streaming = streamLive = false;
+    stopVideo();
     if (ws) { ws.onopen = ws.onmessage = ws.onclose = null; ws.close(); ws = null; }
     creds = {t:'', pin:''};
-    screen.onload = screen.onerror = null;
-    screen.removeAttribute('src');
     $('btn-unpair').disabled = $('btn-forget').disabled = true;
     $('in-token').value = '';
     $('in-pin').value = '';
@@ -1783,11 +1896,12 @@ class ChunkedStreamReader:
         return data
 
 
-def format_mjpeg_response_head(raw_resp):
+def format_mjpeg_response_head(raw_resp, *, binary=False):
     """Strip Transfer-Encoding / Content-Length / Connection and enforce Connection: close."""
     lines = raw_resp.decode("latin-1").split("\r\n")
     status_line = lines[0]
     out_headers = []
+    media = "application/octet-stream" if binary else "multipart/x-mixed-replace; boundary=frame"
     saw_content_type = False
     for hdr in lines[1:]:
         if not hdr or ":" not in hdr:
@@ -1798,11 +1912,11 @@ def format_mjpeg_response_head(raw_resp):
             continue
         if name == "content-type":
             saw_content_type = True
-            out_headers.append("Content-Type: multipart/x-mixed-replace; boundary=frame")
+            out_headers.append("Content-Type: " + media)
             continue
         out_headers.append(f"{k.strip()}: {v.strip()}")
     if not saw_content_type:
-        out_headers.append("Content-Type: multipart/x-mixed-replace; boundary=frame")
+        out_headers.append("Content-Type: " + media)
     out_headers.append("Connection: close")
     return (status_line + "\r\n" + "\r\n".join(out_headers) + "\r\n\r\n").encode("latin-1")
 
@@ -1906,6 +2020,7 @@ async def proxy_mjpeg_latest(
     initial_body=b"",
     on_response_start=None,
     retryable=False,
+    binary=False,
 ):
     """Forward /stream with a single-slot latest-frame-wins buffer to eliminate TCP backlog."""
     try:
@@ -1949,7 +2064,7 @@ async def proxy_mjpeg_latest(
     if on_response_start is not None:
         on_response_start()
     tune_stream_output(writer, client_sock)
-    writer.write(format_mjpeg_response_head(raw_resp))
+    writer.write(format_mjpeg_response_head(raw_resp, binary=binary))
     await _drain_with_timeout(writer, STREAM_WRITE_TIMEOUT_S)
 
     is_chunked = "chunked" in resp_headers.get("transfer-encoding", "").lower()
@@ -2647,6 +2762,7 @@ async def handle_http_keepalive(
                             source, upstream, reader, writer, client_sock, upstream_sock,
                             raw_req, req_body, on_response_start=on_response_start,
                             retryable=reused and attempt == 0,
+                            binary=req_headers.get("accept") == "application/octet-stream",
                         )
                         break
                     except _StaleUpstreamError:
