@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package main
+
+import (
+	"errors"
+	"log"
+	"net"
+	"os"
+	"syscall"
+)
+
+// Test build only. Set the class on the accepted IPv4 socket after
+// authenticating the timed stream. Never change the listener or route.
+func cameraClass(tcp *net.TCPConn, enabled bool) (int, func(), error) {
+	if tcp.RemoteAddr().(*net.TCPAddr).IP.To4() == nil {
+		return 0, nil, errors.New("expected an IPv4 peer")
+	}
+	conn, err := tcp.SyscallConn()
+	if err != nil {
+		return 0, nil, err
+	}
+	var old, priority, selected int
+	var failure error
+	rollback := func(fd int) {
+		_ = syscall.SetsockoptInt(fd, syscall.IPPROTO_IP, syscall.IP_TOS, old)
+		_ = syscall.SetsockoptInt(fd, syscall.SOL_SOCKET, syscall.SO_PRIORITY, priority)
+	}
+	err = conn.Control(func(raw uintptr) {
+		fd := int(raw)
+		old, failure = syscall.GetsockoptInt(fd, syscall.IPPROTO_IP, syscall.IP_TOS)
+		if failure != nil {
+			return
+		}
+		selected = old
+		if !enabled {
+			return
+		}
+		priority, failure = syscall.GetsockoptInt(fd, syscall.SOL_SOCKET, syscall.SO_PRIORITY)
+		if failure != nil {
+			return
+		}
+		// CS4, preserving the two ECN bits.
+		failure = syscall.SetsockoptInt(fd, syscall.IPPROTO_IP, syscall.IP_TOS, 128|(old&3))
+		if failure != nil {
+			return
+		}
+		selected, failure = syscall.GetsockoptInt(fd, syscall.IPPROTO_IP, syscall.IP_TOS)
+		if failure != nil || selected>>2 != 32 {
+			rollback(fd)
+			failure = errors.New("camera traffic class unavailable")
+		}
+	})
+	if err != nil {
+		return 0, nil, err
+	}
+	if failure != nil {
+		return 0, nil, failure
+	}
+	return selected >> 2, func() {
+		if enabled {
+			_ = conn.Control(func(raw uintptr) { rollback(int(raw)) })
+		}
+	}, nil
+}
+
+func (f *cameraFlow) testClass(tcp *net.TCPConn) {
+	class, restore, err := cameraClass(tcp, os.Getenv("IFRUIT_TEST_CAMERA_CS4") == "1")
+	if err != nil {
+		log.Printf("camera class unavailable")
+		return
+	}
+	f.restoreClass = restore
+	log.Printf("camera dscp=%d", class)
+}

@@ -1,11 +1,13 @@
 """Replay 300 game pictures at a fixed rate, optionally releasing six at a time.
 
 This is a synthetic loopback game endpoint for the native relay. Supply a private
-test config and a square MP4. Never use a live game config or a public listener.
+test config and a square MP4 or numbered native JPEGs. Never use a live game
+config or a public listener.
 """
 import argparse
 import io
 import json
+import re
 import socket
 import subprocess
 import time
@@ -31,6 +33,31 @@ def pictures(path):
             yield jpeg.getvalue()[2:]
         if decoder.wait():
             raise RuntimeError("Failed to decode clip")
+
+
+def native_pictures(folder):
+    """Replay an uninterrupted set of timed camera JPEGs without transcoding."""
+    route = None
+    previous = -1
+    for index in range(300):
+        path = folder / f"{index:03d}.jpg"
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 4 << 20:
+            raise ValueError(f"Missing or invalid camera frame {index}")
+        data = path.read_bytes()
+        header = re.match(rb"\xff\xd8\xff\xef\x00\x10IFRT1:([0-9A-F]{8})"
+                          rb"\xff\xef\x00\x14IFTS1:([0-9A-F]{12})\xff", data)
+        if not header or not data.endswith(b"\xff\xd9"):
+            raise ValueError(f"Expected a timed JPEG at frame {index}")
+        current, stamp = (int(value, 16) for value in header.groups())
+        if not current or (route is not None and current != route) or stamp <= previous:
+            raise ValueError(f"Camera route or timestamp changed at frame {index}")
+        with Image.open(io.BytesIO(data)) as frame:
+            if frame.format != "JPEG" or frame.size != (512, 1024):
+                raise ValueError(f"Unexpected camera canvas at frame {index}")
+            frame.load()
+        route, previous = current, stamp
+        # part() inserts SOI, fixture route and scheduled publication time.
+        yield data[42:]
 
 
 def part(jpeg, us):
@@ -89,6 +116,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("clip", type=Path)
     parser.add_argument("config", type=Path)
+    parser.add_argument("--native", action="store_true",
+                        help="read 000.jpg through 299.jpg from a timed camera folder")
     parser.add_argument("--burst", type=Path, default=Path("burst"))
     parser.add_argument("--port", type=int, default=28768)
     parser.add_argument("--host-clock", action="store_true",
@@ -102,7 +131,7 @@ if __name__ == "__main__":
         game.fps = args.fps
         game.host_clock = args.host_clock
         game.auth = "Bearer " + creds["token"] + ":" + creds["pin"]
-        game.images = list(pictures(args.clip))
+        game.images = list(native_pictures(args.clip) if args.native else pictures(args.clip))
         game.burst = args.burst
         print("300 frames ready", flush=True)
         game.serve_forever()

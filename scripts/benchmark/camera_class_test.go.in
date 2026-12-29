@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package main
+
+import (
+	"net"
+	"syscall"
+	"testing"
+)
+
+func TestCameraClass(t *testing.T) {
+	l, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	p, err := net.DialTCP("tcp4", nil, l.Addr().(*net.TCPAddr))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	c, err := l.AcceptTCP()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	raw, err := c.SyscallConn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.Control(func(fd uintptr) {
+		if e := syscall.SetsockoptInt(int(fd), syscall.IPPROTO_IP, syscall.IP_TOS, 32); e != nil {
+			t.Error(e)
+		}
+		if e := syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_PRIORITY, 2); e != nil {
+			t.Error(e)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	verify := func(conn *net.TCPConn, want int) {
+		actual, restore, e := cameraClass(conn, false)
+		if e != nil || actual != want {
+			t.Fatalf("got class %d err %v, expected %d", actual, e, want)
+		}
+		restore()
+	}
+	verify(c, 8)
+	class, reset, err := cameraClass(c, true)
+	if err != nil || class != 32 {
+		t.Fatalf("class %d, err %v", class, err)
+	}
+	verify(c, 32)
+	verify(p, 0)
+	reset()
+	verify(c, 8)
+	if err := raw.Control(func(fd uintptr) {
+		if value, e := syscall.GetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_PRIORITY); e != nil || value != 2 {
+			t.Errorf("priority %d err %v", value, e)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+	if _, _, err := cameraClass(c, true); err == nil {
+		t.Error("accepted a closed socket")
+	}
+}

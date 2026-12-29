@@ -2,6 +2,8 @@
 
 **PengVIn held the picture steadier on both phones. Fast pans moved closer to Vodka, especially on REDMAGIC.** The two games still respond differently. At the medium speed PengVIn went from slower than Vodka to faster. The recordings also had more pauses than in the [previous Wi-Fi test](camera-wifi.md). Enable the [optional PC copy](camera-pro.md#save-a-second-video-from-the-pc) before recording a shot you want to keep.
 
+The [follow-up traffic class test](camera-class.md) replayed the same moving Vodka pictures to both phones and measured how long the viewfinder showed old frames.
+
 ## What changed in the recordings
 
 We replayed each handset's recorded movement through that phone over router Wi-Fi into each running game. Each pair of 22-second recordings included two holds totaling 3.95 seconds, repeated with an 800 ms lead-in, then fixed pans in both directions. The table shows **previous → current** measurements of the decoded phone videos. Less travel during a hold means a steadier shot. During a turn the goal is similar response across games at the same input speed.

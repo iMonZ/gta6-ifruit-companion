@@ -367,6 +367,28 @@ For each trial, take clock probes, record both phones together for 22 seconds an
 
 The compressed archive uses one object per clip. Each has a trial number, policy and device name. Handoffs and clocks use the same local origins as the live camera traces. After checking connection continuity, use `camera:1` in place of each peer, subtract the first value from each TCP counter, and store socket sample times relative to the desktop start mark. Store the MP4 packet times in microseconds as `pts`. The replay command recomputes the age, send queue and excess interval fields of [the results](../../docs/camera-queue.csv). The source clip, credentials, device addresses and raw logs stay private.
 
+## Linux camera traffic class comparison
+
+Use a private test folder and the [camera pairing fixture](clip_source.py) with a disposable config as above. For faithful traffic replay, export 300 consecutive native JPEGs from a camera observation, in publication order. Name them `000.jpg` through `299.jpg`. Keep both APP15 segments. The fixture validates a single nonzero route, increasing timestamps and 512 × 1024 JPEGs. It replaces only the start marker, route and time, retaining the original compressed picture data. The initial MP4 replay mode still works without `--native`.
+
+```bash
+python3 scripts/benchmark/build_camera_class.py "$lab/class-relay"
+python3 scripts/benchmark/clip_source.py "$lab/frames" "$lab/fixture.json" --native --host-clock --fps 44
+```
+
+Launch the test relay in another terminal with the same fixture config and Android HTTPS pairing procedure as above. Run the same binary for both policies. Keep normal camera pacing and trace counters on. For A set `IFRUIT_TEST_CAMERA_CS4=0`, for B set it to `1`. The overlay checks the accepted secure IPv4 socket of each timed camera stream and logs the readback as `camera dscp=0` or `camera dscp=32`. Reject the window if either stream reconnects, a class is unavailable or the reported values disagree with the requested policy. Socket readback cannot verify Wi-Fi priority mapping on the network.
+
+For each of A B B A B A A B, restart the relay, fixture and two test phone processes. Record both phones together for 22 seconds, following the [clock procedure](#camera-pro-recording-clock-and-viewfinder-freshness) for decoder handoffs. Collect the [send queue samples](#linux-camera-send-queue-comparison) at the same time. Verify each file with FFmpeg. Retain all packet timestamps in microseconds, including the initial preview at zero. Count thumbnail changes with `clips.movement`.
+
+Recalculate the [traffic class comparison](../../docs/camera-class.md) from the published relative timestamps and counters.
+
+```bash
+python3 scripts/benchmark/camera_class.py docs/camera-class.json.gz
+python3 scripts/benchmark/camera_ack.py docs/camera-class.json.gz
+```
+
+The first command checks the two recording orders in each adjacent pair and reports per-device totals. The second prints each recording separately, including holds above shorter thresholds. Each trace uses a relative desktop clock with recording start at zero and a separate relative phone clock. For each device subtract the same handset uptime origin from all its clock probes and decoder handoffs. Keep one socket alias per peer and subtract the first value of each cumulative byte counter. Keep queue occupancy in bytes. Omit addresses, file names, pairing data, images and original timestamps.
+
 ## Camera JPEG size and encoding time
 
 The [JPEG measurement tool](camera_entropy.py) supports two comparisons. Both require Pillow. Use trusted test footage. Neither command writes the pictures to the report.

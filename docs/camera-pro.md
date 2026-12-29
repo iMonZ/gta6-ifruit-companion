@@ -134,6 +134,8 @@ The JVM tests cover the reserve threshold, too-short and invalid output, stale s
 
 In a separate [live test of build 28](camera-clock.md#live-game-recordings), all 24 movies passed full decoding. Long holds remained visible in every file. The longest lasted 995 ms on PengVIn and 1,647 ms on stock Vodka. A successful save confirms file integrity. Use **Details** to check gaps before relying on a take.
 
+A [Linux traffic class test](camera-class.md) replayed 300 original Vodka pictures on both phones. Marking the camera connection for interactive video increased the average time spent showing old pictures on both devices. The release keeps the system default.
+
 A [Linux send queue experiment](camera-queue.md) reduced very long recording pauses but saved fewer frames and increased the time viewers saw stale pictures. The packaged relay retains its original pacing.
 
 The [camera JPEG update](camera-jpeg.md) reduces the bytes needed for each picture while keeping the same decoded pixels. It runs in the PengVIn and Vodka VISE plugins. Existing phones, JPEG quality settings, pairing and recordings continue to work. No Android update is required for this change.
