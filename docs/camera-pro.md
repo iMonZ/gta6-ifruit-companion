@@ -9,7 +9,7 @@ Use the in-game phone camera on your Android handset. The app records the moving
 3. Tap **Record**. The app shows **Starting…** while it checks storage and prepares the encoder. After the first frame is submitted, the button turns red and shows **Stop** with elapsed time. Record at least a second. Tap **Stop**, wait for **Saving…** to finish and tap **Last clip**. The built-in player offers pause, play and replay.
 4. Find earlier videos in **Movies/iFruit** with your Android files or gallery app. Clips are ordinary shared media on the device and may be included in the device's photo backup settings. The game's photo gallery remains separate. Delete unwanted clips with the files or gallery app.
 
-See [gyro controls and build 30 measurements](camera-gyro-30.md) for sensitivity settings and pan response. The [build 50 test](camera-motion-50.md) covers small hand movements while holding a shot. Leave **Stabilize gyro camera** on for this adjustment. Switch it off and reconnect for unfiltered rotation. It cannot remove shake that comes from the game itself or restore missing frames.
+See [gyro controls and build 30 measurements](camera-gyro-30.md) for sensitivity settings and pan response. The [build 51 comparison](camera-motion-51.md) measured steadier shots on PengVIn. Vodka barely responds to small changes and speeds up sharply as you turn. Leave **Stabilize gyro camera** on for this adjustment. Switch it off and reconnect for unfiltered rotation. Stabilization cannot remove shake that comes from the game itself or restore missing frames.
 
 ## Save a second video from the PC
 

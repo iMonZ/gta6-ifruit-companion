@@ -681,3 +681,20 @@ done
 ```
 
 Run `verify` with the filter used for capture. It compares every filtered change within 0.0000001 rad. Recompile with a candidate Handset.java and use `replay` on the same file. For an APK comparison, use the DEX procedure above with GyroMotion as the entry point and the mode as its argument. Reject trials with discontinuities, missing turns or incomplete coverage. The [build 50 report](../../docs/camera-motion-50.md) defines the measurement windows.
+
+### Measure game picture movement during gyro replay
+
+[GyroMotion](GyroMotion.java) checks sensor output. [gyro_picture.py](gyro_picture.py) scores the resulting in-game pictures independently. The [build 51 experiment](../../docs/camera-motion-51.md) used isolated game profiles and a private relay on loopback. Keep source pictures and movement traces private.
+
+1. Capture a stationary scene with textured surfaces, clear of passing traffic. Leave the character on foot with the game camera open. Keep the same zoom, route and viewer throughout a comparison. Include no-input periods and opposite constant-speed pans.
+2. Replay a continuous trial through each filter from the beginning, keeping both axis states. The angle changes for a step are the return values of the two calls to `step` in GyroMotion. Select the original intervals **after** filtering. For the default gain, multiply both changes in radians by −1800. Omit a pair only if both magnitudes are below 0.05. Send `dx` and `dy` rounded to two decimals with the active `route_id` using the companion's authenticated look endpoint. Use the sensor timestamp relative to the start of the window as the target time. Each interval in these recordings exceeded 16 ms. Faster traces also need the Android batching rule.
+3. Read complete JPEGs from the companion camera stream with timing enabled. Save the files in a private scratch directory as `<arrival_us>.jpg` and record the [camera trace](camera_trace.py) header and rows in `frames.csv`. Use the same desktop monotonic clock for whole-picture arrivals and the command schedule. The publication timestamp is only checked for continuity.
+4. Write a schedule with header `label,start,end,commands,late_ms,route`. Give every trial a distinct label. Start and end are scheduled microseconds, commands is the number of look requests, late_ms is the largest dispatch delay in milliseconds and route is the active camera route. Leave 350 ms between windows. Keep recording before the first and beyond the final window.
+5. Use a Python environment with NumPy and OpenCV. Run the following from the repository root, substituting your private trial folder. Repeat with delays of 0 and 100 ms as a sensitivity check.
+
+```bash
+python3 -m unittest discover -s scripts/benchmark -p test_gyro_picture.py
+python3 scripts/benchmark/gyro_picture.py "$trial" "$trial/series.csv" --delay-ms 50
+```
+
+A route change, non-increasing publication times, missing images, an arrival gap over 150 ms, or too few consistent tracks invalidates the measurement. Confirm that opposite calibration pans move the picture in opposite directions. Inspect the scene if the subject can move independently of the camera. A tiny reported path with similarly small no-input motion cannot establish an improvement. This analysis does not measure handset display timing.

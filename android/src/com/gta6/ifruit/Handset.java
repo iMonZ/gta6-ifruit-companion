@@ -202,7 +202,18 @@ final class Handset {
             float previous = hold;
             float retain = (float) Math.exp(-seconds / .065f);
             hold = Math.max(-.0015f, Math.min(.0015f, (hold + stored) * retain));
-            return total + (previous - hold);
+            // Releasing a deferred angle into a new turn can create a
+            // larger stick command than either movement alone. Keep the
+            // larger component and defer any overlap. At rest the stored
+            // component must still be able to drain on its own.
+            float result = total + (previous - hold);
+            float ceiling = Math.max(Math.abs(total), Math.abs(previous) * (1 - retain));
+            if (Math.abs(result) > ceiling) {
+                float allowed = Math.copySign(ceiling, result);
+                hold += result - allowed;
+                return allowed;
+            }
+            return result;
         }
     }
 

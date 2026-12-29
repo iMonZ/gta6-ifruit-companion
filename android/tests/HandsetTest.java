@@ -39,6 +39,18 @@ public class HandsetTest {
         for (int i = 0; i < hz; ++i) remaining -= gyro.step(0, dt);
         check(Math.abs(remaining) < .00001);
 
+        // Moving from small alternating changes into a deliberate turn
+        // must not add stored angle on top of the new peak speed.
+        gyro.reset();
+        remaining = 0;
+        for (int i = 0; i < 3 * hz; ++i) {
+            float rate = i < hz ? (i % 2 == 0 ? .035f : .005f) : i < 2 * hz ? .12f : 0;
+            float move = gyro.step(rate * dt, dt);
+            check(Math.abs(move / dt) <= .12001f);
+            remaining += rate * dt - move;
+        }
+        check(Math.abs(remaining) < .00001);
+
         // A very slow intentional adjustment must still start immediately.
         for (float rate : new float[] {-.09f, -.02f, .02f, .09f}) {
             gyro.reset();
