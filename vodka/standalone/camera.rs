@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Time-limited camera input merged into Vodka's normal gamepad reports.
-#[path = "camera_motion.rs"]
-mod camera_motion;
-
-use camera_motion::Motion;
+use crate::server::camera_motion::{Motion, Response};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -28,7 +25,7 @@ impl Controller {
     }
 
     pub(crate) fn sample(&self, now: Instant) -> [f32; 2] {
-        self.motion.lock().unwrap_or_else(|e| e.into_inner()).sample(now)
+        self.motion.lock().unwrap_or_else(|e| e.into_inner()).sample(now, Response::default())
     }
 
     pub(crate) fn clear(&self) {

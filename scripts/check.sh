@@ -89,7 +89,7 @@ echo "==> Testing Vodka wake readiness and camera response"
     trap 'rm -f -- "$temp/wake" "$temp/camera_motion"; rmdir -- "$temp"' EXIT
     rustc --edition 2024 -D warnings --test vodka/standalone/wake.rs -o "$temp/wake"
     "$temp/wake"
-    rustc --edition 2024 -D warnings --test vodka/standalone/camera_motion.rs -o "$temp/camera_motion"
+    rustc --edition 2024 -D warnings --test pengvin/ifruit-companion/src/camera_motion.rs -o "$temp/camera_motion"
     "$temp/camera_motion"
 )
 

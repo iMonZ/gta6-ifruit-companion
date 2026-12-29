@@ -2,7 +2,29 @@
 //! Convert relative camera travel into a right-stick deflection.
 use std::time::{Duration, Instant};
 
-const EXPIRE: Duration = Duration::from_millis(45);
+pub(crate) const BURST: Duration = Duration::from_millis(6);
+pub(crate) const EXPIRE: Duration = Duration::from_millis(45);
+
+// A native game control and a physical stick reach different stages of
+// the input pipeline. Both use the same velocity and direction history.
+pub(crate) struct Response {
+    pub(crate) compensation: f32,
+    pub(crate) slow_extra: f32,
+    pub(crate) slope: f32,
+    pub(crate) fast_extra: f32,
+}
+
+impl Default for Response {
+    fn default() -> Self {
+        // Vodka merges this signal into the physical gamepad report.
+        Self {
+            compensation: 0.365,
+            slow_extra: 0.,
+            slope: 0.00046,
+            fast_extra: 0.00021,
+        }
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct Motion {
@@ -32,7 +54,7 @@ impl Motion {
         // Integrate counts with a time-based decay. Packets arriving together
         // contribute their full distance, without dividing by a tiny interval.
         // Give each part of a burst the same weight as its first packet.
-        let (decay, history) = if dt < 0.006 {
+        let (decay, history) = if dt < BURST.as_secs_f32() {
             (1., 1.)
         } else {
             self.last = Some(now);
@@ -54,7 +76,7 @@ impl Motion {
         self.distance = self.distance * keep + x.hypot(y);
     }
 
-    pub(crate) fn sample(&self, now: Instant) -> [f32; 2] {
+    pub(crate) fn sample(&self, now: Instant, curve: Response) -> [f32; 2] {
         if self
             .last
             .is_none_or(|t| now.saturating_duration_since(t) >= EXPIRE)
@@ -74,8 +96,11 @@ impl Motion {
         // A clear reversal should not have to undo the entire 160 ms history.
         let turning = ((speed - 75.) / 80.).clamp(0., 1.);
         let deliberate = straight.max(turning) * (net / 2.6).min(1.) * (speed / 24.).min(1.);
-        let strength =
-            (0.365 * deliberate + speed * 0.00046 + (speed - 300.).max(0.) * 0.00021).min(1.);
+        let strength = (curve.compensation * deliberate
+            + speed.min(150.) * curve.slow_extra
+            + speed * curve.slope
+            + (speed - 300.).max(0.) * curve.fast_extra)
+            .min(1.);
         let scale = strength / speed;
         [x * scale, y * scale]
     }
@@ -98,7 +123,7 @@ mod tests {
                 motion.add(step, 0., t);
             }
         }
-        motion.sample(start + Duration::from_secs(1))
+        motion.sample(start + Duration::from_secs(1), Response::default())
     }
 
     #[test]
@@ -142,15 +167,15 @@ mod tests {
             let mut motion = Motion::default();
             motion.add(8., 0., start);
             let later = start + Duration::from_millis(pause);
-            assert_eq!(motion.sample(later), [0.; 2]);
+            assert_eq!(motion.sample(later, Response::default()), [0.; 2]);
             motion.add(0., -7., later);
-            let [x, y] = motion.sample(later);
+            let [x, y] = motion.sample(later, Response::default());
             assert_eq!(x, 0.);
             assert!(y < 0.);
             for stop in [0., f32::NAN, f32::INFINITY] {
                 motion.add(5., 1., later);
                 motion.add(stop, 0., later);
-                assert_eq!(motion.sample(later), [0.; 2]);
+                assert_eq!(motion.sample(later, Response::default()), [0.; 2]);
             }
         }
     }
@@ -162,7 +187,7 @@ mod tests {
         for i in 0..100 {
             let t = start + Duration::from_millis(20 * i);
             motion.add(if i % 2 == 0 { 0.7 } else { -0.7 }, 0., t);
-            assert!(motion.sample(t)[0].abs() < 0.22);
+            assert!(motion.sample(t, Response::default())[0].abs() < 0.22);
         }
     }
 
@@ -173,13 +198,13 @@ mod tests {
         for i in 0..50 {
             let t = start + Duration::from_millis(20 * i);
             motion.add(6., -6., t);
-            let [x, y] = motion.sample(t);
+            let [x, y] = motion.sample(t, Response::default());
             assert!((x + y).abs() < 0.0001 && x.hypot(y) <= 1.00001);
         }
         for i in 50..56 {
             let t = start + Duration::from_millis(20 * i);
             motion.add(-6., 6., t);
-            let [x, y] = motion.sample(t);
+            let [x, y] = motion.sample(t, Response::default());
             if i >= 51 {
                 assert!(x <= 0. && y >= 0.);
             }

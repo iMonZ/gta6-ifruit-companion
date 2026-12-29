@@ -78,10 +78,9 @@ class SourceArchiveTests(unittest.TestCase):
                 builds.append(archive.read_bytes())
                 with zipfile.ZipFile(archive) as kit:
                     self.assertEqual(kit.getinfo("vodka/build.sh").external_attr >> 16 & 0o777, 0o755)
-                    for name in ("camera.rs", "camera_motion.rs"):
-                        src = Path("vodka/standalone") / name
+                    for src in (Path("vodka/standalone/camera.rs"), release.MOD / "src/camera_motion.rs"):
                         self.assertEqual(kit.read(str(src)), (release.ROOT / src).read_bytes())
-                        self.assertIn(name.encode(), kit.read("vodka/build.sh"))
+                        self.assertIn(src.name.encode(), kit.read("vodka/build.sh"))
                     self.assertEqual(kit.getinfo("README.md").external_attr >> 16 & 0o777, 0o644)
             self.assertEqual(hashlib.sha256(builds[0]).digest(), hashlib.sha256(builds[1]).digest())
 

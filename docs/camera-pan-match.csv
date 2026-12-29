@@ -1,0 +1,9 @@
+game,device,order,queued,min_spacing_us,max_abs_pts_error_us,outside_100us,median_thumbnail_mae,max_thumbnail_mae
+PengVIn,Fold7,A,520,24444,6,0,1.1722,1.2019
+PengVIn,Fold7,B,554,24211,6,0,1.1652,1.2205
+PengVIn,REDMAGIC,A,518,27456,102,1,1.1383,1.239
+PengVIn,REDMAGIC,B,511,24889,78,0,1.1445,1.2034
+Vodka,Fold7,A,427,24144,6,0,1.1775,1.2087
+Vodka,Fold7,B,410,23533,6,0,1.1741,1.2246
+Vodka,REDMAGIC,A,402,23422,87,0,1.1536,1.2231
+Vodka,REDMAGIC,B,421,23333,74,0,1.1558,1.2351

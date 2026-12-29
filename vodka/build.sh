@@ -35,12 +35,12 @@ fi
 install -m644 "$repo/vodka/standalone/phone_companion.rs" "$source_dir/crates/larp-gpu/src/phone_companion.rs"
 stage="$source_dir/crates/larp-hle/src/ifruit"
 mkdir -p -- "$stage"
-for file in camera.rs camera_motion.rs host.rs reverse.rs runtime.rs view.rs wake.rs; do
+for file in camera.rs host.rs reverse.rs runtime.rs view.rs wake.rs; do
     install -m644 "$repo/vodka/standalone/$file" "$stage/$file"
 done
 (cd "$repo/pengvin/ifruit-companion/native" &&
     CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -mod=readonly -buildvcs=false -trimpath -ldflags="-s -w" -o "$stage/ifruit-relay.exe" .)
-for file in managed.rs server.rs handset.rs handset_observer.rs gps.rs cues.rs input_queue.rs phone_touch.rs ws.rs; do
+for file in managed.rs server.rs camera_motion.rs handset.rs handset_observer.rs gps.rs cues.rs input_queue.rs phone_touch.rs ws.rs; do
     install -m644 "$repo/pengvin/ifruit-companion/src/$file" "$stage/$file"
 done
 cd -- "$source_dir"

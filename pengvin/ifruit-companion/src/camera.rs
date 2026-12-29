@@ -2,7 +2,7 @@
 //! Collect Android and browser deltas between game ticks. Only the game thread calls
 //! PAD::SET_CONTROL_VALUE_NEXT_FRAME. No desktop device is opened or driven.
 
-use crate::server::Bridge;
+use crate::server::{Bridge, camera_motion};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -11,10 +11,23 @@ const OUT_W: usize = 512;
 const OUT_H: usize = 1024;
 const LOOK_LR: u64 = 0xa987_235f; // INPUT_LOOK_LR
 const LOOK_UD: u64 = 0xd204_7988; // INPUT_LOOK_UD
+// The native control responds to smaller inputs than the gamepad path.
+// Reduce gain above 150 counts/s where the game starts accelerating.
+const NATIVE: camera_motion::Response = camera_motion::Response {
+    compensation: 0.235,
+    slow_extra: 0.00032,
+    slope: 0.00047,
+    fast_extra: 0.0002,
+};
 const MAX_AGE: Duration = Duration::from_millis(75);
 
 #[derive(Default)]
 struct Motion {
+    // Preserve the one-shot path for individual swipes. Switch to a timed
+    // stick only after a second input interval, never for a split packet.
+    pan: camera_motion::Motion,
+    first: Option<Instant>,
+    continuous: bool,
     delta: [f32; 2],
     last_input: Option<Instant>,
     last_tick: Option<Instant>,
@@ -23,17 +36,25 @@ struct Motion {
 
 impl Motion {
     fn add(&mut self, dx: f32, dy: f32, viewer: bool, now: Instant) {
-        if !dx.is_finite() || !dy.is_finite() {
+        if !dx.is_finite() || !dy.is_finite() || (dx == 0. && dy == 0.) {
+            *self = Self::default();
             return;
         }
         if self
             .last_input
-            .is_some_and(|at| now.saturating_duration_since(at) >= MAX_AGE)
+            .is_some_and(|at| now.saturating_duration_since(at) >= camera_motion::EXPIRE)
         {
             *self = Self::default();
         }
         self.last_input = Some(now);
         self.viewer_required |= viewer;
+        self.pan.add(dx, dy, now);
+        let first = *self.first.get_or_insert(now);
+        if now.saturating_duration_since(first) >= camera_motion::BURST {
+            self.continuous = true;
+            self.delta = [0.; 2];
+            return;
+        }
         for (v, d) in self.delta.iter_mut().zip([dx, dy]) {
             *v = (*v + d).clamp(-4000., 4000.);
         }
@@ -47,6 +68,9 @@ impl Motion {
         {
             *self = Self::default();
             return [0.; 2];
+        }
+        if self.continuous {
+            return self.pan.sample(now, NATIVE);
         }
         // Integrate counts over time rather than repeating the last packet.
         // Keep at most a few frames of travel, even after a large swipe.
@@ -186,6 +210,61 @@ pub fn compose_frame(src: &[u8], side: usize, out: &mut [u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn steady_turn_does_not_depend_on_game_tick_rate() {
+        for rate in [25., 150., 300.] {
+            let mut reference = None;
+            for input_ms in [10, 20, 40] {
+                for tick_ms in [8, 16, 32, 40] {
+                    let mut motion = Motion::default();
+                    let base = Instant::now();
+                    for ms in 0..1000 {
+                        let now = base + Duration::from_millis(ms);
+                        if ms % input_ms == 0 {
+                            motion.add(rate * input_ms as f32 / 1000., 0., true, now);
+                        }
+                        if ms % tick_ms == 0 {
+                            let [x, y] = motion.sample(now, true);
+                            if ms > 800 {
+                                assert_eq!(y, 0.);
+                                assert!(x > 0.22 && x < 0.5);
+                                assert!((x - *reference.get_or_insert(x)).abs() < 0.001);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn continuous_turn_releases_on_stop_expiry_or_lost_viewer() {
+        let base = Instant::now();
+        let last = base + Duration::from_millis(20);
+        for stop in [0, 1, 2] {
+            let mut motion = Motion::default();
+            motion.add(6., 0., true, base);
+            motion.add(6., 0., true, last);
+            assert!(motion.sample(last, true)[0] > 0.3);
+            let end = match stop {
+                0 => {
+                    motion.add(0., 0., true, last);
+                    last
+                }
+                1 => last + Duration::from_millis(45),
+                _ => {
+                    assert_eq!(motion.sample(last, false), [0.; 2]);
+                    last
+                }
+            };
+            assert_eq!(motion.sample(end, true), [0.; 2]);
+            motion.add(0., 5., true, end);
+            let [x, y] = motion.sample(end, true);
+            assert_eq!(x, 0.);
+            assert!(y > 0.);
+        }
+    }
 
     #[test]
     fn motion_is_finite_bounded_and_expires_without_repeating() {

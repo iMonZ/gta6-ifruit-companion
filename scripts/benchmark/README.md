@@ -723,3 +723,15 @@ Use the full filtered output from each handset. The preview stopped the real rot
 - For response, subtract the actual first callback time of each pan or reversal from the arrival time of the first admitted picture with at least 0.2 px of decoded horizontal motion in the commanded direction. Positive input moves the picture left. Use no scoring offset. Reject an untracked step before detection.
 - To score movement, also log the queue's elapsed microseconds from recording start. Map the replay origin to the MP4 by subtracting the median of admission time minus elapsed time from the origin. Score half-open windows at offsets of 100 ms (primary), 0 and 200 ms. Sum lengths of steps with **both** endpoints inside the window. Compute horizontal speed from signed displacement divided by first-to-last frame time. Sum both holds before averaging the two orders.
 - For the full desktop comparison, add the median of publication time minus queue PTS to the MP4 origin, then select all same-route publications in each 100 ms offset window. Check local delivery continuity with [gyro_picture.py](gyro_picture.py). This alignment is approximate when playback timing has been corrected.
+
+#### Reproduce the published motion comparison
+
+Run these commands from the project root. They need only the Python standard library and the anonymized delivery, motion, source and gap tables.
+
+```sh
+python3 scripts/benchmark/gyro_summary.py docs/camera-wifi
+python3 scripts/benchmark/gyro_summary.py docs/camera-pan
+python3 scripts/benchmark/gyro_summary.py docs/camera-pan --offset 200
+```
+
+Each pair of recordings has one delivery total repeated on three rows. Desktop covers all observed pictures, selected uses the source pictures admitted by the phone and video uses their decoded MP4 counterparts. The full desktop table exists only at the default 100 ms offset. Speed columns are in pixels per second. Valid counts show how many of the four pans contributed. A missing step removes that pan from the median or leaves the affected hold total blank. The optional match table supplies `outside_100us`, the number of queued timestamps outside the strict matching tolerance per pair. A blank means there is no validation table. The report checks for both recording orders, a complete set of windows and agreement between gap counts and the pause list.

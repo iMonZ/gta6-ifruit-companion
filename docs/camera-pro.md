@@ -11,6 +11,8 @@ Use the in-game phone camera on your Android handset. The app records the moving
 
 See [gyro controls and build 30 measurements](camera-gyro-30.md) for sensitivity settings and pan response. The [build 51 comparison](camera-motion-51.md) measured steadier shots on PengVIn. The [updated Vodka plugin](camera-response.md) follows slower turns and reduces the jump in speed on faster turns. This also made one Fold7 hold less steady in replay. If you raised sensitivity to get past the old dead zone, try the default first. Leave **Stabilize gyro camera** on to use the handset filter. Switch it off and reconnect for unfiltered rotation. Stabilization cannot remove shake that comes from the game itself or restore missing frames.
 
+PengVIn now uses the same timing model as Vodka for continuous turns. Try a slow turn and a stop at the default sensitivity before adjusting it. See the [pan and hold comparison on both phones](camera-pan.md).
+
 The [Wi-Fi recording comparison](camera-wifi.md) found pauses longer than 250 ms in seven of eight phone clips. For shots you want to keep, consider enabling the extra PC copy before recording.
 
 ## Save a second video from the PC

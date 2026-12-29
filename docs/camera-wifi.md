@@ -1,5 +1,7 @@
 # Camera Pro over router Wi-Fi with recorded motion
 
+For the later test with updated PengVIn controls, see [Camera Pro pan timing](camera-pan.md).
+
 Both phones controlled both running games and saved playable video. **The largest problem was missing pictures on the way to the recorder.** The eight MP4s had 21 intervals longer than 250 ms. One was the transition from the initial preview picture to the first queued frame. During the other 20, a local observer saw 377 intermediate pictures. On the slowest interval, the game supplied 30 pictures between two frames that appear 709 ms apart in the phone video.
 
 For a shot you want to keep, enable [the optional PC copy](camera-pro.md#save-a-second-video-from-the-pc) before you start. It saves a second version from the desktop stream. This experiment measured the default phone recording with that option off. It did not verify recovery of these particular pauses.

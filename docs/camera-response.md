@@ -21,7 +21,7 @@ Picture speeds are in pixels per second in the 512 × 512 game viewfinder. Each 
 | 200 | 24.99 | 72.43 | 23.79 | 24.15 |
 | 300 | 40.27 | 387.27 | 40.28 | 41.27 |
 
-The previous plugin scaled the last command by the interval since the one before it. Small movements often stayed below the game's stick dead zone. Larger movements hit a steep acceleration curve. The [new controller](../vodka/standalone/camera_motion.rs) estimates speed with a 35 ms time constant and groups arrivals less than 6 ms from the start of a burst. It compares net travel with total travel over a longer, 160 ms time scale. Consistent turns receive more help crossing the dead zone. A strong reversal resets direction history. The output vector is bounded to one stick radius and expires after 45 ms. Sending a zero vector clears it immediately.
+The previous plugin scaled the last command by the interval since the one before it. Small movements often stayed below the game's stick dead zone. Larger movements hit a steep acceleration curve. The [new controller](../pengvin/ifruit-companion/src/camera_motion.rs) estimates speed with a 35 ms time constant and groups arrivals less than 6 ms from the start of a burst. It compares net travel with total travel over a longer, 160 ms time scale. Consistent turns receive more help crossing the dead zone. A strong reversal resets direction history. The output vector is bounded to one stick radius and expires after 45 ms. Sending a zero vector clears it immediately.
 
 ## Handheld input replay
 

@@ -1,3 +1,5 @@
+#[path = "camera_motion.rs"]
+pub(crate) mod camera_motion;
 #[path = "cues.rs"]
 pub(crate) mod cues;
 #[path = "handset.rs"]
