@@ -4,12 +4,15 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const {setTimeout: sleep} = require('node:timers/promises');
-const [flag, address, count, option, value, check, file] = process.argv.slice(2);
+const [flag, address, count, option, value, check, file, repeat, gap] = process.argv.slice(2);
 const sweep = option === '--after-ready-ms';
 const delay = sweep && /^\d+$/.test(value) ? Number(value) : sweep ? NaN : 1300;
-if (option !== undefined && (!sweep || !Number.isInteger(delay) || delay < 0 || delay > 2000 ||
-    (process.argv.length !== 7 && !(process.argv.length === 9 && check === '--home-jpeg' && file)))) {
-    throw Error('Expected --after-ready-ms 0..2000 [--home-jpeg FILE]');
+const doubleExit = repeat === '--repeat-exit-ms' && /^\d+$/.test(gap) && Number(gap) <= 150;
+const hasHome = check === '--home-jpeg' && !!file;
+const validArgs = process.argv.length === 7 ||
+    (hasHome && (process.argv.length === 9 || (process.argv.length === 11 && doubleExit)));
+if (option !== undefined && (!sweep || !Number.isInteger(delay) || delay < 0 || delay > 2000 || !validArgs)) {
+    throw Error('Expected --after-ready-ms 0..2000 [--home-jpeg FILE [--repeat-exit-ms 0..150]]');
 }
 const compare = file ? require('./home_grid.cjs').homeCheck(file) : null;
 const n = Number(count);
@@ -66,11 +69,25 @@ function ready(mode) {
     return status?.game_hooked && status.viewer && status.frame_routes && status.scoped_input &&
         status.mode === mode && !status.stowing && !status.android_tile && status.route_id > 0;
 }
-async function measure(action) {
+// Read the game counter independently. WebSocket status may only update
+// on a mode change, before the final input dispatch in the old build.
+async function backCount(headers) {
+    const res = await fetch('http://' + address + '/api/status', {
+        headers, redirect:'error', signal:AbortSignal.timeout(2000)
+    });
+    if (!res.ok) throw Error('Status unavailable');
+    const value = (await res.json()).back_presses;
+    if (!Number.isSafeInteger(value) || value < 0) throw Error('Missing Back counter');
+    return value;
+}
+async function measure(action, headers) {
     phase = action;
     const open = action === 'open';
     if (!ready(open ? 'phone' : 'camera') || status.view_only) throw Error('Unexpected start screen');
     const route = status.route_id;
+    const before = !open && doubleExit ? await backCount(headers) : undefined;
+    if (before !== undefined && (!ready('camera') || status.route_id !== route ||
+        picture?.route !== route || status.view_only)) throw Error('Camera changed');
     let difference, checkUs;
     if (open && compare) {
         phase = 'home check';
@@ -95,11 +112,27 @@ async function measure(action) {
     }
     if (open) {
         for (const down of [1, 0]) send({t:'touch', x:0.19, y:0.477, down, route_id:route});
-    } else send({t:'camera', action:'exit', route_id:route});
+    } else {
+        const exit = {t:'camera', action:'exit', route_id:route};
+        send(exit);
+        if (doubleExit) {
+            if (Number(gap)) await sleep(Number(gap));
+            pending.repeatMs = Number(gap);
+            // Never retarget a delayed repeat to a new page.
+            if (ready('camera') && !status.view_only && status.route_id === route && picture?.route === route) {
+                pending.repeatUs = now() - pending.start;
+                send(exit);
+            }
+        }
+    }
     await waitFor(() => pending.after !== undefined && picture?.route === pending.after);
     if (picture.at < pending.start || picture.timed !== open) throw Error('Wrong picture');
     pending.jpeg = picture.at;
     pending.timed = picture.timed;
+    if (before !== undefined) {
+        await sleep(600);
+        pending.backs = await backCount(headers) - before;
+    }
     console.log(JSON.stringify(pending));
     pending = null;
 }
@@ -142,7 +175,7 @@ async function main() {
         await measure('open');
         wake = undefined;
         await sleep(1300);
-        await measure('exit');
+        await measure('exit', {'X-iFruit-Token':token, 'X-iFruit-Pin':pin});
         await sleep(2600);
         if (ready('phone')) send({t:'lock'});
     }

@@ -922,7 +922,7 @@ cmp docs/control-route-summary.csv /tmp/route-summary.csv
 
 Use a disposable Linux game profile on foot. Confirm a stock home grid with Camera at 19% across and 47.7% down, the in-game handset stowed, and no Android clients. This script sends real wake, touch, camera exit and lock commands. Only use a local interface address for the game relay and verify the route stays on the host. Use Node 22 or newer and a fresh private directory. The disposable pairing file goes on standard input. Keep it out of the captures and logs.
 
-Start an independent local authenticated MJPEG viewer first. For each complete JPEG in arrival order, log `arrival_us,route,published_us` in a CSV. Use Linux monotonic microseconds at receipt, parse the eight hex digits after IFRT1, and parse the twelve hex digits after IFTS1 or record zero when absent. Warm up with one pair before recording to avoid a zero initial publication timestamp. The viewer and Node must share the same monotonic clock. Stop the viewer after the run.
+Start an independent local authenticated MJPEG viewer first. For each complete JPEG in arrival order, log `arrival_us,route,published_us,timed` in a CSV. Use Linux monotonic microseconds at receipt, parse the eight hex digits after IFRT1, and parse the twelve hex digits after IFTS1 or record zero when absent. Write 1 in `timed` when the IFTS1 marker is present and 0 otherwise. A first timestamp of zero is valid. Older three-column traces cannot distinguish this from an absent marker, so warm up with one pair before comparing timings. The viewer and Node must share the same monotonic clock. Stop the viewer after the run.
 
 ```sh
 umask 077
@@ -949,6 +949,21 @@ The probe compares the latest complete picture with the reference before each op
 Use one pair per process with delays of 0, 150, 350, 50, 250, 100, 100, 250, 50, 350, 150 and 0 ms. Follow with ten zero-delay pairs on one connection. Use 20 for the final Bogdy stress run. A timeout ends the process. Inspect the route and actual game screen, preserve partial results, and return to standby before continuing. An open row without an Exit row is an incomplete pair. Keep it separate from a failed open. The normal paired report rejects both.
 
 To audit the saved numbers, run `python3 scripts/benchmark/wake_report.py docs/bogdy-wake.csv` or substitute `docs/vodka-wake.csv`. The report splits each build at 12 planned taps, then groups follow-ups by immediate or delayed input. Medians for a response use only completed transitions. Read the open and exit counts alongside the times.
+
+### Repeated Camera Exit
+
+Only use the isolated profile and viewer above. The [double-Exit check](../../docs/camera-exit.md) deliberately sends two real Exit requests. Use the same on-foot save and inspect the home reference first. Keep other users and controllers off this session. For one pair with a requested gap of 70 ms run
+
+```sh
+node scripts/benchmark/control_host.cjs --disposable "$LOCAL_IPV4_PORT" 1 \
+    --after-ready-ms 300 --home-jpeg "$HOME_JPEG" --repeat-exit-ms 70 \
+    <"$LAB_CONFIG" >commands.jsonl 2>wake.log
+python3 scripts/benchmark/control_host.py commands.jsonl frames.csv times.csv
+```
+
+Use a gap from 0 through 150 ms. The repeat uses the original Camera ID. The client skips it if the screen changes or is no longer ready. A blank `repeat_us` means no repeat went out. Keep those attempts separate. The actual gap uses send times on the host. The `backs` column is the change in the game's Back dispatch counter from just before the first request to a status read 600 ms after the matching portrait. It excludes the later scripted lock. Check the counter independently of whether a portrait arrived. The report preserves both zero dispatches and duplicates.
+
+Use a fresh output name per run. To reproduce the comparison, run one warmup at 0 ms, then 70, 110, 110, 70 and 0 ms in separate connections. Allow another 1.6 seconds between connections. Concatenate only complete measured pairs in time order from the same game session for the paired report. Preserve incomplete attempts and the wake checks separately.
 
 ### Vodka Camera timing inside the game
 

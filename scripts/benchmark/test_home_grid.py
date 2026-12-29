@@ -60,3 +60,54 @@ global.WebSocket = class {
             self.assertTrue(skip["skipped"])
             self.assertGreater(skip["difference"], 0.075)
             self.assertNotIn("at", skip)
+
+    def test_camera_repeat_stays_on_the_first_route(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            home = folder / "home.jpg"
+            subprocess.run(["magick", "-size", "512x1024", "xc:navy", str(home)], check=True)
+            fake = folder / "fake.cjs"
+            fake.write_text(r"""
+const fs = require('node:fs');
+let stream, dispatched = 0;
+global.fetch = async url => url.endsWith('/api/status')
+    ? {ok:true, json:async () => ({back_presses:12 + dispatched})}
+    : {ok:true, body:new ReadableStream({start(c) { stream = c; }})};
+const home = fs.readFileSync(__dirname+'/home.jpg');
+global.WebSocket = class {
+    constructor() { setImmediate(() => this.show('hidden', 1)); }
+    show(mode, route_id) {
+        const camera = mode === 'camera';
+        this.onmessage({data:JSON.stringify({mode,route_id,camera,game_hooked:true,viewer:true,
+            frame_routes:true,scoped_input:true,touch:true,phone_visible:mode!=='hidden'})});
+        if (mode==='hidden') return;
+        const jpeg = Buffer.concat([Buffer.from([255,216,255,239,0,16]),
+            Buffer.from('IFRT1:0000000'+route_id),
+            camera ? Buffer.from('\xff\xef\x00\x14IFTS1:000000000000','latin1') : Buffer.alloc(0),
+            home.subarray(2)]);
+        stream.enqueue(Buffer.concat([Buffer.from('Content-Length: '+jpeg.length+'\r\n\r\n'),
+            jpeg, Buffer.from('\r\n')]));
+    }
+    send(raw) {
+        const msg = JSON.parse(raw);
+        if (msg.t === 'unlock') this.show('phone', 2);
+        else if (msg.t === 'touch' && !msg.down) this.show('camera', 3);
+        else if (msg.t === 'camera') {
+            if (msg.route_id !== 3 || msg.action !== 'exit') process.exit(42);
+            if (++dispatched === 1) setImmediate(() => this.show('phone', 4));
+        }
+    }
+    close() { stream.close(); }
+};
+""")
+            for gap, count in [(0, 2), (120, 1)]:
+                with self.subTest(gap=gap):
+                    result = subprocess.run([
+                        "node", "--require", str(fake), str(HERE / "control_host.cjs"),
+                        "--disposable", "127.0.0.1:8768", "1", "--after-ready-ms", "0",
+                        "--home-jpeg", str(home), "--repeat-exit-ms", str(gap),
+                    ], input='{"token":"test","pin":"test"}', capture_output=True, text=True, timeout=12)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    _, exit_row = map(json.loads, result.stdout.splitlines())
+                    self.assertEqual(exit_row["backs"], count)
+                    self.assertEqual("repeatUs" in exit_row, count == 2)

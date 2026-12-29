@@ -1,0 +1,48 @@
+runner,build,trial,phase,camera_route,portrait_route,requested_gap_ms,sent_gap_us,backs,status_us,jpeg_us,observer_us,result
+Vodka,previous,0,warmup,6,7,0,268,2,181191,222390,,repeated
+Vodka,previous,1,measured,10,11,70,70082,2,173144,202602,202323,repeated
+Vodka,previous,2,measured,14,15,110,110938,2,185249,228397,228184,repeated
+Vodka,previous,3,measured,19,20,110,111618,2,199578,245965,245497,repeated
+Vodka,previous,4,measured,24,25,70,71221,2,189562,236524,236226,repeated
+Vodka,previous,5,measured,28,29,0,264,2,185392,227668,227504,repeated
+Vodka,guard,0,warmup,6,7,0,257,1,171759,210270,,repeated
+Vodka,guard,1,measured,10,11,70,70728,1,175914,216859,216764,repeated
+Vodka,guard,2,measured,15,16,110,110594,1,180770,226454,226256,repeated
+Vodka,guard,3,measured,20,21,110,110425,1,184511,227194,227029,repeated
+Vodka,guard,4,measured,24,25,70,70312,1,165530,194572,193986,repeated
+Vodka,guard,5,measured,28,29,0,133,1,186657,227396,227038,repeated
+Vodka,guard,6,single,33,34,,,,183212,222719,222735,single
+Vodka,final 1,0,warmup,6,7,0,189,1,186447,241271,,repeated
+Vodka,final 1,1,measured,11,12,70,70844,1,166450,199313,198921,repeated
+Vodka,final 1,2,measured,16,17,110,109944,1,180303,234022,232982,repeated
+Vodka,final 1,3,measured,21,22,110,111530,1,195512,239876,239486,repeated
+Vodka,final 1,4,measured,25,26,70,70396,1,169350,209212,208991,repeated
+Vodka,final 1,5,measured,29,30,0,319,1,186559,230028,229965,repeated
+Vodka,final 1,6,single,33,34,,,,182596,223661,223463,single
+PengVIn,previous,0,warmup,5,6,0,88,2,339053,563635,,repeated
+PengVIn,previous,1,measured,9,10,70,70653,1,141823,157309,157093,repeated
+PengVIn,previous,2,measured,13,14,110,111240,1,155572,169053,168629,repeated
+PengVIn,previous,3,measured,17,18,110,,1,100511,109983,108644,repeat skipped
+PengVIn,previous,4,measured,21,22,70,70272,1,90916,102996,102731,repeated
+PengVIn,previous,5,measured,25,26,0,243,1,143210,158699,158312,repeated
+PengVIn,guard,0,warmup,5,,0,,1,,,,timeout
+PengVIn,guard,1,measured,9,10,70,70477,1,122665,133973,133394,repeated
+PengVIn,guard,2,measured,13,14,110,109931,1,124022,137589,137382,repeated
+PengVIn,guard,3,measured,17,18,110,111152,1,118233,133582,132993,repeated
+PengVIn,guard,4,measured,21,22,70,70563,1,108621,117404,117056,repeated
+PengVIn,guard,5,measured,25,26,0,357,1,129067,143388,143116,repeated
+PengVIn,guard,6,single,29,30,,,,146098,161564,161253,single
+PengVIn,final 1,0,warmup,5,6,0,179,1,173619,200035,,repeated
+PengVIn,final 1,1,measured,9,10,70,69734,1,173671,186841,186344,repeated
+PengVIn,final 1,2,measured,13,14,110,110353,1,180734,186561,186523,repeated
+PengVIn,final 1,3,measured,17,18,110,110848,1,198707,213117,212866,repeated
+PengVIn,final 1,4,measured,21,22,70,70173,1,200721,215204,215063,repeated
+PengVIn,final 1,5,measured,25,26,0,326,1,223113,231519,231195,repeated
+PengVIn,final 1,6,single,29,30,,,,270669,284545,282912,single
+PengVIn,final 2,0,warmup,5,6,0,93,1,189241,203782,,repeated
+PengVIn,final 2,1,measured,9,10,70,70699,1,218388,230933,230821,repeated
+PengVIn,final 2,2,measured,13,14,110,110924,1,199352,213920,213364,repeated
+PengVIn,final 2,3,measured,17,18,110,110604,1,203891,218660,218484,repeated
+PengVIn,final 2,4,measured,21,22,70,70888,1,191349,206510,206384,repeated
+PengVIn,final 2,5,measured,25,26,0,235,1,222037,232521,232193,repeated
+PengVIn,final 2,6,single,29,30,,,,189740,197980,197629,single

@@ -4,6 +4,8 @@ The VISE plugin now returns to portrait on the first confirmed hidden Camera ind
 
 The change applies only after the game input queue dispatches Back. The request expires after 350 ms. A missing HUD reading, a stale screen ID or an expired request cannot trigger early confirmation. We still require a [matching picture](control-routes.md) for the new controls. The standalone source kit retains its own Back handling.
 
+See the [follow-up double-Exit tests](camera-exit.md) for request handling before the key reaches the game.
+
 ## Where the time went
 
 We instrumented two private builds on the same machine, starting with the previous plugin. Each ran in a separate game session on foot with one warmup pair followed by 12 desktop Camera and Exit pairs. The first comparison used the source at `dd7cee0`. The second included the new Exit handling. The probes followed each command from the plugin through game input, the HUD check, the matching GPU slot and the first published JPEG.

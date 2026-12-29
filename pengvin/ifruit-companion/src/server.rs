@@ -428,6 +428,7 @@ pub struct PendingControls {
     #[cfg(unix)]
     list_back: Option<Instant>,
     pub queue: VecDeque<Control>,
+    pub(crate) camera_exit_until: Option<Instant>,
     pub ready: bool,
     pub opening_until: Option<Instant>,
     // VISE can paint the home screen while its opening animation still
@@ -438,6 +439,17 @@ pub struct PendingControls {
 }
 
 impl PendingControls {
+    // A single camera Exit and a single controller Back target the same
+    // key. Preserve deliberate sequences and the separate lock/stow path.
+    fn pending_camera_exit(&self) -> Option<Json<Value>> {
+        (self.camera_exit_until.is_some()
+            || self
+                .queue
+                .iter()
+                .any(|c| matches!(c, Control::Button(0x1b, _))))
+        .then(|| Json(json!({"ok": true, "queued": self.queue.len(), "coalesced": true})))
+    }
+
     pub(crate) fn route(&self) -> u32 {
         self.route_id.load(Ordering::Acquire)
     }
@@ -483,6 +495,7 @@ impl PendingControls {
 
     pub(crate) fn advance_route(&mut self) {
         self.end_home_wait();
+        self.camera_exit_until = None;
         // Writers hold commands. The capture callbacks only need the ID.
         self.route_id
             .store(self.route().wrapping_add(1).max(1), Ordering::Release);
@@ -732,6 +745,7 @@ impl Bridge {
                 #[cfg(unix)]
                 list_back: None,
                 queue: VecDeque::with_capacity(MAX_QUEUE_LEN),
+                camera_exit_until: None,
                 ready: false,
                 opening_until: None,
                 home_wait: None,
@@ -1714,6 +1728,12 @@ impl Bridge {
                 json!({"ok": true, "stowing": true, "phone_visible": visible}),
             ));
         }
+        if manual_back
+            && self.camera_active.load(Ordering::Acquire)
+            && let Some(result) = pending.pending_camera_exit()
+        {
+            return Ok(result);
+        }
         // New actions cancel both a pending first Esc and subsequent retries.
         pending.queue.retain(|c| *c != Control::Stow);
         // Older clients wake with a single Up. Mark that intent at receipt:
@@ -2315,10 +2335,19 @@ pub(crate) fn apply_camera_action(
     if !pending.ready {
         return Err(camera_error("unfocused"));
     }
+    if vk == 0x1b
+        && let Some(result) = pending.pending_camera_exit()
+    {
+        return Ok(result);
+    }
+    // PengVIn can miss a short pulse on first opening the viewfinder.
+    // Hold a single press across more input polls. A camera change releases
+    // it early in the game tick. Keep explicit controller durations intact.
+    let hold_ms = if cfg!(unix) && vk == 0x1b { 130 } else { 55 };
     // Never send an old camera Exit through the general menu Back handler.
     if !enqueue_controls(
         &mut pending.queue,
-        &[Control::Button(vk, Duration::from_millis(55))],
+        &[Control::Button(vk, Duration::from_millis(hold_ms))],
         false,
     ) {
         return Err(CommandError(StatusCode::TOO_MANY_REQUESTS, "busy"));
@@ -5456,11 +5485,16 @@ mod tests {
         let first = bridge.status_snapshot().route_id;
         assert_eq!(request("exit", Some(first)).await, StatusCode::CONFLICT);
         bridge.publish(&[0xff, 0xd8, 0xff, 0xd9]);
-        for (action, key) in [("selfie", 0x43), ("light", 0x51), ("exit", 0x1b)] {
+        for (action, key, ms) in [
+            ("selfie", 0x43, 55),
+            ("light", 0x51, 55),
+            ("exit", 0x1b, 130),
+            ("back", 0x1b, 130),
+        ] {
             assert_eq!(request(action, Some(first)).await, StatusCode::OK);
             assert_eq!(
                 bridge.pop_command(),
-                Some(Control::Button(key, Duration::from_millis(55)))
+                Some(Control::Button(key, Duration::from_millis(ms)))
             );
         }
         // An unstamped legacy client still works while the camera is active.
@@ -5495,6 +5529,85 @@ mod tests {
         assert_eq!(request("exit", None).await, StatusCode::CONFLICT);
         assert_eq!(request("take", None).await, StatusCode::CONFLICT);
         assert!(bridge.pop_command().is_none());
+    }
+
+    #[test]
+    fn camera_exit_shares_manual_back_without_suppressing_other_controls() {
+        let bridge = native_phone();
+        let latest = crate::LatestRgba::with_route(bridge.capture_route());
+        let _viewer = bridge.latest.subscribe();
+        bridge.set_camera_mode(true, &latest);
+        let id = bridge.status_snapshot().route_id;
+        bridge.publish(&[0xff, 0xd8, 0xff, 0xd9]);
+        let back = Control::Button(0x1b, Duration::from_millis(70));
+        assert!(bridge.try_routed(&[back], false, Some(id)).is_ok());
+        let reply = apply_camera_action(&bridge, "exit", None, Some(id)).unwrap();
+        assert_eq!(reply.0["coalesced"], true);
+        assert!(apply_camera_action(&bridge, "light", None, Some(id)).is_ok());
+        assert!(apply_camera_action(&bridge, "exit", None, Some(id + 1)).is_err());
+        assert_eq!(bridge.pop_command(), Some(back));
+        assert_eq!(
+            bridge.pop_command(),
+            Some(Control::Button(b'Q', Duration::from_millis(55)))
+        );
+        assert_eq!(bridge.pop_command(), None);
+        bridge.set_camera_mode(false, &latest);
+        assert!(bridge.try_sequence(&[back, back], false, None).is_ok());
+        assert_eq!(bridge.pop_command(), Some(back));
+        assert_eq!(bridge.pop_command(), Some(back));
+    }
+
+    #[test]
+    fn camera_exit_burst_dispatches_one_back_until_retry_or_route_change() {
+        let bridge = native_phone();
+        let latest = crate::LatestRgba::with_route(bridge.capture_route());
+        let _viewer = bridge.latest.subscribe();
+        bridge.set_camera_mode(true, &latest);
+        let id = bridge.status_snapshot().route_id;
+        bridge.publish(&[0xff, 0xd8, 0xff, 0xd9]);
+        let exit = |name| {
+            apply_camera_action(&bridge, name, None, Some(id))
+                .unwrap()
+                .0
+        };
+        let start = Instant::now();
+        let mut input = crate::input_queue::InputQueue::new(start);
+        let mut tick = |ms, inject| {
+            input.tick(
+                start + Duration::from_millis(ms),
+                |_, _| inject,
+                &bridge,
+                true,
+                true,
+                true,
+            );
+        };
+        assert_eq!(exit("exit")["queued"], 1);
+        tick(0, false);
+        assert_eq!(exit("back")["queued"], 1);
+        tick(10, true);
+        assert_eq!(bridge.back_presses.load(Ordering::Relaxed), 1);
+        tick(80, true);
+        assert_eq!(exit("exit")["queued"], 0);
+        let manual = bridge
+            .try_button("B", Duration::from_millis(60), false, Some(id))
+            .unwrap();
+        assert_eq!(manual.0["queued"], 0);
+        tick(140, true);
+        assert_eq!(bridge.back_presses.load(Ordering::Relaxed), 1);
+        // A fresh request can retry if the game stayed in Camera.
+        tick(400, true);
+        assert_eq!(bridge.back_presses.load(Ordering::Relaxed), 1);
+        assert_eq!(exit("exit")["queued"], 1);
+        tick(420, true);
+        assert_eq!(bridge.back_presses.load(Ordering::Relaxed), 2);
+        bridge.set_camera_mode(false, &latest);
+        assert!(apply_camera_action(&bridge, "exit", None, Some(id)).is_err());
+        bridge.set_camera_mode(true, &latest);
+        let next = bridge.status_snapshot().route_id;
+        bridge.publish(&[0xff, 0xd8, 0xff, 0xd9]);
+        let fresh = apply_camera_action(&bridge, "exit", None, Some(next)).unwrap();
+        assert_eq!(fresh.0["queued"], 1);
     }
 
     #[test]
